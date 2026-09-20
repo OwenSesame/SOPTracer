@@ -1,0 +1,308 @@
+const express = require('express');
+const router = express.Router();
+const auth = require('../middleware/auth');
+const Alumni = require('../models/Alumni');
+const AlumniProgram = require('../models/AlumniProgram');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    const dir = 'uploads/profile/' + req.user.id;
+    if (!fs.existsSync(dir)){
+        fs.mkdirSync(dir, { recursive: true });
+    }
+    cb(null, dir);
+  },
+  filename: function (req, file, cb) {
+    cb(null, 'avatar-' + Date.now() + path.extname(file.originalname));
+  }
+});
+const upload = multer({ storage: storage });
+
+// @route   GET /api/alumni/profile
+// @desc    Get current logged in alumni profile and programs
+router.get('/profile', auth, async (req, res) => {
+  try {
+    const alumni = await Alumni.findById(req.user.id).select('-password');
+    if (!alumni) {
+      return res.status(404).json({ message: 'Alumni not found' });
+    }
+
+    // Fetch related programs
+    const programs = await AlumniProgram.find({ alumniId: req.user.id });
+
+    res.json({
+      profile: alumni,
+      programs: programs
+    });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   PUT /api/alumni/profile
+// @desc    Update alumni employment status or testimonial
+router.put('/profile', auth, async (req, res) => {
+  try {
+    const { employment_status, employment_form, employment_stage, testimonial, timeframeToJob, salaryRange, jobStability, employmentType, fieldRelevance } = req.body;
+
+    const profileFields = {};
+    if (employment_status) {
+      profileFields.employmentStatus = employment_status;
+      if (employment_status === 'Unemployed') {
+        profileFields.employmentForm = '';
+        profileFields.employmentStage = '';
+        profileFields.timeframeToJob = 'N/A';
+        profileFields.salaryRange = 'N/A';
+        profileFields.jobStability = 3;
+        profileFields.employmentType = 'N/A';
+        profileFields.fieldRelevance = 3;
+      } else {
+        if (employment_form) profileFields.employmentForm = employment_form;
+        if (employment_stage) profileFields.employmentStage = employment_stage;
+        
+        // Track B Fields
+        if (timeframeToJob) profileFields.timeframeToJob = timeframeToJob;
+        if (salaryRange) profileFields.salaryRange = salaryRange;
+        if (jobStability !== undefined) profileFields.jobStability = jobStability;
+        if (employmentType) profileFields.employmentType = employmentType;
+        if (fieldRelevance !== undefined) profileFields.fieldRelevance = fieldRelevance;
+      }
+    }
+    
+    if (testimonial !== undefined) profileFields.testimonial = testimonial; // allow clearing
+
+    let alumni = await Alumni.findByIdAndUpdate(
+      req.user.id,
+      { $set: profileFields },
+      { new: true }
+    ).select('-password');
+
+    res.json(alumni);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   POST /api/alumni/profile/avatar
+// @desc    Upload alumni profile picture
+router.post('/profile/avatar', auth, upload.single('avatar'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ message: 'No file uploaded' });
+    }
+    const imagePath = req.file.path.replace(/\\/g, '/'); // Normalize path for windows
+    const alumni = await Alumni.findByIdAndUpdate(
+      req.user.id,
+      { $set: { imagePath: imagePath } },
+      { new: true }
+    ).select('-password');
+
+    res.json(alumni);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   POST /api/alumni/programs
+// @desc    Add a new program record for the alumni
+router.post('/programs', auth, async (req, res) => {
+  try {
+    const { program_name, year_graduated, tesda_certification, timeSpentSOP, isCompleted, attainedSkills, assessmentResult, trainingSatisfaction } = req.body;
+
+    const newProgram = new AlumniProgram({
+      alumniId: req.user.id,
+      programTaken: program_name,
+      yearGraduated: year_graduated,
+      tesdaCertification: tesda_certification,
+      // Track A fields
+      timeSpentSOP: timeSpentSOP || 'N/A',
+      isCompleted: isCompleted !== undefined ? isCompleted : true,
+      attainedSkills: attainedSkills ? attainedSkills.split(',').map(s => s.trim()).filter(s => s) : [],
+      assessmentResult: assessmentResult || 'N/A',
+      trainingSatisfaction: trainingSatisfaction !== undefined ? trainingSatisfaction : 3
+    });
+
+    const program = await newProgram.save();
+    res.json(program);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   DELETE /api/alumni/programs/:id
+// @desc    Delete a program record
+router.delete('/programs/:id', auth, async (req, res) => {
+  try {
+    const program = await AlumniProgram.findById(req.params.id);
+
+    if (!program) {
+      return res.status(404).json({ message: 'Program not found' });
+    }
+
+    // Ensure the program belongs to the logged-in user
+    if (program.alumniId.toString() !== req.user.id) {
+      return res.status(401).json({ message: 'User not authorized' });
+    }
+
+    await program.deleteOne();
+    res.json({ message: 'Program removed' });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+const axios = require('axios');
+
+// @route   GET /api/alumni/analytics
+// @desc    Get ML predictions and recommendations from Python Microservice
+router.get('/analytics', auth, async (req, res) => {
+  try {
+    // 1. Get current alumni's programs to build their skill string
+    const currentPrograms = await AlumniProgram.find({ alumniId: req.user.id });
+    
+    // If alumni has no programs, we can't really recommend anything based on skills
+    if (currentPrograms.length === 0) {
+      return res.json({ prediction: null, recommendations: [] });
+    }
+    
+    const alumniSkills = currentPrograms.map(p => p.programTaken).join(' ');
+    
+    // 2. Fetch all OTHER employed alumni and their programs from MongoDB to use as "Historical Profiles"
+    const employedAlumni = await Alumni.aggregate([
+      { $match: { employmentStatus: 'Employed', _id: { $ne: req.user.id } } },
+      {
+        $lookup: {
+          from: 'alumniprograms',
+          localField: '_id',
+          foreignField: 'alumniId',
+          as: 'programs'
+        }
+      }
+    ]);
+    
+    // Create a list of text strings representing successful alumni backgrounds
+    // We combine their employment form/stage with their program names to create a "profile text"
+    const historicalProfiles = employedAlumni.map(alumni => {
+      const progs = alumni.programs.map(p => p.programTaken).join(' ');
+      return `${alumni.employmentForm || ''} ${alumni.employmentStage || ''} ${progs}`.trim();
+    }).filter(profile => profile.length > 0);
+
+    // 3. Call Python FastAPI Microservice via Axios Proxy
+    const pythonApiUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
+    
+    let recommendations = [];
+    if (historicalProfiles.length > 0) {
+      const recRes = await axios.post(`${pythonApiUrl}/recommend`, {
+        alumni_skills: alumniSkills,
+        historical_profiles: historicalProfiles
+      });
+      
+      // Parse the results. The python API now returns the matched Job Titles in profile_text
+      recommendations = recRes.data.recommendations.map(rec => {
+        return {
+          title: rec.profile_text,
+          matchScore: Math.round(rec.score * 100),
+          reason: rec.reason || "Matched based on shared vocational skillset."
+        };
+      });
+      
+      // Deduplicate recommendations just in case
+      recommendations = recommendations.filter((v,i,a)=>a.findIndex(t=>(t.title === v.title))===i);
+    }
+    
+    // Call Predict API (New /analytics/alumni-hirability)
+    const hasTesda = currentPrograms.some(p => p.tesdaCertification && p.tesdaCertification !== 'None') ? 1 : 0;
+    
+    // We pass the most recent program name or 'SOP Program' as fallback
+    const latestProgram = currentPrograms.length > 0 ? currentPrograms[currentPrograms.length - 1].programTaken : 'SOP Program';
+    
+    const predRes = await axios.post(`${pythonApiUrl}/analytics/alumni-hirability`, {
+      program_name: latestProgram,
+      has_tesda: hasTesda,
+      completed_modules: currentPrograms.length || 1
+    });
+    
+    res.json({
+      employabilityRate: predRes.data.hirability_rate,
+      hirabilityRecommendations: predRes.data.recommendations, // Actionable Steps
+      recommendations: recommendations // Old TF-IDF Career Matches
+    });
+
+  } catch (err) {
+    console.error('Error communicating with Python microservice:', err.message);
+    res.status(500).send('Analytics Microservice Error');
+  }
+});
+
+// @route   GET /api/alumni/leaderboard
+// @desc    Get aggregated metrics (Ep, Ap, Up, Tp) for MCPII calculation (Alumni view)
+router.get('/leaderboard', auth, async (req, res) => {
+  try {
+    const pipeline = [
+      {
+        $lookup: {
+          from: 'alumnis',
+          localField: 'alumniId',
+          foreignField: '_id',
+          as: 'alumniData'
+        }
+      },
+      { $unwind: '$alumniData' },
+      {
+        $group: {
+          _id: '$programTaken',
+          totalAlumni: { $sum: 1 },
+          employedCount: { 
+            $sum: { $cond: [{ $eq: ['$alumniData.employmentStatus', 'Employed'] }, 1, 0] } 
+          },
+          totalFieldRelevance: { $sum: '$alumniData.fieldRelevance' },
+          tesdaCount: { 
+            $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] } 
+          },
+          timeframeScoreSum: {
+            $sum: {
+              $switch: {
+                branches: [
+                  { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
+                  { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
+                  { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
+                  { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
+                  { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
+                ],
+                default: 0.0
+              }
+            }
+          }
+        }
+      },
+      {
+        $project: {
+          program_name: '$_id',
+          total_takers: '$totalAlumni',
+          employed_count: '$employedCount',
+          employment_rate: { $divide: ['$employedCount', '$totalAlumni'] },
+          field_alignment: { $divide: [{ $divide: ['$totalFieldRelevance', '$totalAlumni'] }, 5] },
+          tesda_rate: { $divide: ['$tesdaCount', '$totalAlumni'] },
+          avg_timeframe: { $divide: ['$timeframeScoreSum', '$totalAlumni'] },
+          _id: 0
+        }
+      }
+    ];
+
+    const results = await AlumniProgram.aggregate(pipeline);
+    res.json(results);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+module.exports = router;

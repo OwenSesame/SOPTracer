@@ -1,0 +1,232 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap');
+
+:root {
+  --primary-color: #991b1b; /* Deep Crimson Accent */
+  --accent-color: #991b1b; /* Consistent Brand Crimson */
+  --accent-hover: #701212; /* Darker Crimson for Hover states */
+  --bg-light: #f1f5f9;
+  --text-muted: #64748b;
+  --border-color: #e2e8f0;
+}
+
+body {
+  background-color: var(--bg-light);
+  font-family:
+    "Inter",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  color: #1e293b;
+}
+
+/* Container Adjustments */
+.registration-wrapper {
+  max-width: 900px;
+  margin: 4rem auto;
+}
+
+.card {
+  border: none;
+  border-radius: 16px;
+  background: #ffffff;
+}
+
+/* Custom Minimal Stepper Header Layout */
+.nav-pills {
+  border-bottom: 2px solid var(--border-color);
+  padding-bottom: 0.75rem;
+}
+
+.nav-pills .nav-link {
+  color: var(--text-muted);
+  font-weight: 500;
+  background: transparent !important;
+  border-radius: 0;
+  padding: 0.5rem 1.5rem;
+  position: relative;
+  transition: color 0.2s ease;
+}
+
+.nav-pills .nav-link.active {
+  color: var(--primary-color) !important;
+  font-weight: 700;
+}
+
+
+/* Modern Sliding Border Indicator beneath Active Tab */
+.nav-pills .nav-link.active::after {
+  content: "";
+  position: absolute;
+  bottom: -14px;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  background-color: var(--accent-color);
+  border-radius: 2px;
+}
+
+/* Elegant Form Controls */
+.form-label {
+  font-size: 0.875rem;
+  color: #334155;
+  margin-bottom: 0.4rem;
+}
+
+.form-control,
+.form-select {
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  font-size: 0.95rem;
+  transition: all 0.2s ease-in-out;
+  background-color: #f8fafc;
+}
+
+/* FIXED: Changed focus border and glow ring from blue to Crimson */
+.form-control:focus,
+.form-select:focus {
+  background-color: #ffffff;
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 4px rgba(153, 27, 27, 0.15); /* Soft crimson glow ring */
+  outline: none;
+}
+
+/* Modern Rounded Pill Badges */
+.alert {
+  border: none;
+  border-radius: 12px;
+  font-size: 0.95rem;
+}
+
+/* Button UI Variations */
+.btn-primary {
+  background-color: var(--accent-color);
+  border: none;
+  padding: 0.75rem 1.5rem;
+  border-radius: 8px;
+  font-weight: 600;
+  transition: background 0.2s ease;
+}
+
+.btn-primary:hover,
+.btn-primary:focus,
+.btn-primary:active {
+  background-color: var(--accent-hover) !important;
+  box-shadow: 0 0 0 4px rgba(153, 27, 27, 0.2) !important;
+}
+
+.btn-success {
+  background-color: var(--primary-color);
+  border: none;
+  padding: 0.75rem 2rem;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.btn-success:hover,
+.btn-success:focus,
+.btn-success:active {
+  background-color: var(--accent-hover) !important;
+  box-shadow: 0 0 0 4px rgba(153, 27, 27, 0.2) !important;
+}
+
+.btn-secondary {
+  background-color: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-muted);
+  padding: 0.75rem 1.5rem;
+  border-radius: 8px;
+}
+
+.btn-secondary:hover {
+  background-color: var(--border-color);
+  color: #1e293b;
+}
+
+/* Keeps the button outline matching nicely during input active focus states */
+.input-group:focus-within .btn-outline-secondary {
+  border-color: var(--accent-color);
+}
+
+.btn.btn-outline-secondary i {
+  font-size: 1.1rem;
+}
+
+.btn.btn-outline-secondary i:hover {
+  color: var(--accent-hover);
+}
+
+.metric-card {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.metric-value {
+  font-size: 2.25rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.navbar-brand-crimson {
+  font-weight: 700;
+  color: #ffffff !important;
+}
+
+.bg-crimson-header {
+  background-color: var(--primary-color) !important;
+}
+
+.filter-select {
+  background-color: #ffffff;
+  font-size: 0.875rem;
+}
+
+.table-card {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.badge-employed {
+  background-color: #dcfce7;
+  color: #166534;
+  font-weight: 600;
+}
+
+.badge-unemployed {
+  background-color: #fee2e2;
+  color: #991b1b;
+  font-weight: 600;
+}
+
+.dashboard-tabs .nav-link {
+  color: #64748b;
+  font-weight: 500;
+  border: none;
+  padding: 1rem 1.5rem;
+  background: transparent;
+}
+
+.dashboard-tabs .nav-link.active {
+  color: var(--primary-color) !important;
+  font-weight: 700;
+  border-bottom: 3px solid var(--primary-color);
+}
+
+/* Color for the tabs when they are NOT clicked (Inactive) */
+.dashboard-tabs .nav-link {
+    color: #64748b !important; /* Elegant slate grey (change to #7f1d1d if you want a dark red tone) */
+}
+
+/* Color for the tabs when you hover over them */
+.dashboard-tabs .nav-link:hover {
+    color: #991b1b !important; /* Crimson hover state matching your theme */
+    border-color: #e2e8f0 #e2e8f0 #fff;
+}
+
+/* Color for the tab when it IS clicked/active */
+.dashboard-tabs .nav-link.active {
+    color: #7f1d1d !important; /* Deep crimson for the active state */
+    font-weight: 600;
+}

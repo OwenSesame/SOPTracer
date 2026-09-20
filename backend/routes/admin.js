@@ -1,0 +1,442 @@
+const express = require('express');
+const router = express.Router();
+const auth = require('../middleware/auth');
+const Alumni = require('../models/Alumni');
+const AlumniProgram = require('../models/AlumniProgram');
+const mongoose = require('mongoose');
+const multer = require('multer');
+const xlsx = require('xlsx');
+const bcrypt = require('bcryptjs');
+
+const upload = multer({ storage: multer.memoryStorage() });
+
+// @route   GET /api/admin/metrics
+// @desc    Get dashboard metrics (registry counts, employment status, etc.)
+router.get('/metrics', auth, async (req, res) => {
+  try {
+    // Only admins can access this route
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+
+    const { program, year } = req.query;
+
+    // Gather distinct years for the filter dropdown
+    const distinctYears = await AlumniProgram.distinct('yearGraduated');
+    distinctYears.sort((a, b) => b - a);
+
+    // Filter Logic
+    let matchingAlumniIds = null;
+    let programMatch = {};
+    if (program) programMatch.programTaken = program;
+    if (year) programMatch.yearGraduated = year;
+
+    if (Object.keys(programMatch).length > 0) {
+      const matchedPrograms = await AlumniProgram.find(programMatch).select('alumniId');
+      matchingAlumniIds = [...new Set(matchedPrograms.map(p => p.alumniId.toString()))];
+    }
+    
+    let baseMatch = {};
+    if (matchingAlumniIds !== null) {
+      baseMatch._id = { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) };
+    }
+
+    const totalAlumni = await Alumni.countDocuments(baseMatch);
+    const employedCount = await Alumni.countDocuments({ ...baseMatch, employmentStatus: 'Employed' });
+    const unemployedCount = await Alumni.countDocuments({ ...baseMatch, employmentStatus: 'Unemployed' });
+
+    // Program Distribution (Bar Chart)
+    const programAggregation = await AlumniProgram.aggregate([
+      ...(matchingAlumniIds !== null ? [{ $match: { alumniId: { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) } } }] : []),
+      { $group: { _id: '$programTaken', count: { $sum: 1 } } },
+      { $limit: 8 }
+    ]);
+
+    // TESDA Certification (Bar Chart)
+    const tesdaAggregation = await AlumniProgram.aggregate([
+      ...(matchingAlumniIds !== null ? [{ $match: { alumniId: { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) } } }] : []),
+      {
+        $group: {
+          _id: null,
+          certified: { $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] } },
+          uncertified: { $sum: { $cond: [{ $or: [{ $eq: ['$tesdaCertification', null] }, { $eq: ['$tesdaCertification', 'None'] }, { $eq: ['$tesdaCertification', ''] }] }, 1, 0] } }
+        }
+      }
+    ]);
+    const tesdaStats = tesdaAggregation.length > 0 ? tesdaAggregation[0] : { certified: 0, uncertified: 0 };
+
+    // Graduation Timeline (Line Chart)
+    const timelineAggregation = await AlumniProgram.aggregate([
+      ...(matchingAlumniIds !== null ? [{ $match: { alumniId: { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) } } }] : []),
+      { $match: { yearGraduated: { $ne: null } } },
+      { $group: { _id: '$yearGraduated', count: { $sum: 1 } } },
+      { $sort: { _id: 1 } }
+    ]);
+
+    res.json({
+      totalAlumni,
+      employmentStats: { employed: employedCount, unemployed: unemployedCount },
+      tesdaStats,
+      timelineStats: timelineAggregation,
+      programDistribution: programAggregation,
+      distinctYears
+    });
+
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   GET /api/admin/registry
+// @desc    Get list of all alumni for the registry tab
+router.get('/registry', auth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+
+    const alumni = await Alumni.aggregate([
+      {
+        $lookup: {
+          from: 'alumniprograms',
+          localField: '_id',
+          foreignField: 'alumniId',
+          as: 'programs'
+        }
+      },
+      { $sort: { registrationDate: -1 } }
+    ]);
+    
+    res.json(alumni);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   DELETE /api/admin/alumni/:id
+// @desc    Delete an alumni and their programs
+router.delete('/alumni/:id', auth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+
+    const alumniId = req.params.id;
+    
+    // Check if alumni exists and is not admin
+    const alumni = await Alumni.findById(alumniId);
+    if (!alumni) {
+      return res.status(404).json({ message: 'Alumni not found' });
+    }
+    if (alumni.username === 'admin') {
+      return res.status(400).json({ message: 'Cannot delete admin account' });
+    }
+
+    // Delete alumni and their programs
+    await AlumniProgram.deleteMany({ alumniId });
+    await Alumni.deleteOne({ _id: alumniId });
+    
+    res.json({ message: 'Alumni record deleted successfully' });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   GET /api/admin/program-impact
+// @desc    Get aggregated metrics (Ep, Ap, Up, Tp) for MCPII calculation
+router.get('/program-impact', auth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+
+    // Step 1: Group programs and calculate baseline metrics
+    // $Ep (Employment Yield): Employed / Total
+    // $Ap (Field Alignment): Average fieldRelevance / 5
+    // $Up (TESDA Value): % with NC II
+    // $Tp (Timeframe): 1.0 for <1mo, 0.75 for 1-3mo, 0.5 for 3-6mo, 0.25 for 6-12mo, 0.0 for 12+
+    
+    // First, join AlumniProgram with Alumni to get all fields
+    const pipeline = [
+      {
+        $lookup: {
+          from: 'alumnis',
+          localField: 'alumniId',
+          foreignField: '_id',
+          as: 'alumniData'
+        }
+      },
+      { $unwind: '$alumniData' },
+      {
+        $group: {
+          _id: '$programTaken',
+          totalAlumni: { $sum: 1 },
+          employedCount: { 
+            $sum: { $cond: [{ $eq: ['$alumniData.employmentStatus', 'Employed'] }, 1, 0] } 
+          },
+          totalFieldRelevance: { $sum: '$alumniData.fieldRelevance' },
+          tesdaCount: { 
+            $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] } 
+          },
+          // Timeframe logic mapping
+          timeframeScoreSum: {
+            $sum: {
+              $switch: {
+                branches: [
+                  { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
+                  { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
+                  { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
+                  { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
+                  { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
+                ],
+                default: 0.0
+              }
+            }
+          }
+        }
+      },
+      {
+        $project: {
+          program_name: '$_id',
+          employment_rate: { $divide: ['$employedCount', '$totalAlumni'] },
+          field_alignment: { $divide: [{ $divide: ['$totalFieldRelevance', '$totalAlumni'] }, 5] }, // Normalized 0-1
+          tesda_rate: { $divide: ['$tesdaCount', '$totalAlumni'] },
+          avg_timeframe: { $divide: ['$timeframeScoreSum', '$totalAlumni'] },
+          _id: 0
+        }
+      }
+    ];
+
+    const results = await AlumniProgram.aggregate(pipeline);
+    res.json(results);
+
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+const normalizeProgramName = (raw) => {
+  if (!raw) return 'UNKNOWN PROGRAM';
+  const str = raw.toString().toUpperCase().trim();
+  
+  if (str === 'SOP_AB' || str === 'ADVANCE BAKING' || str.includes('ADVANCE BAKING')) return 'ADVANCE BAKING';
+  if (str === 'SOP_AS' || str === 'AUTOMOTIVE SERVICING' || str.includes('AUTOMOTIVE')) return 'AUTOMOTIVE SERVICING';
+  if (str === 'SOP_BAR' || str === 'BARTENDING' || str.includes('BARTENDING')) return 'BARTENDING';
+  if (str === 'SOP_BC' || str === 'BASIC COMPUTER' || str.includes('BASIC COMPUTER')) return 'BASIC COMPUTER';
+  if (str === 'SOP_CAD' || str === 'BASIC COMPUTER-AIDED DESIGN & DRAFTING' || str.includes('COMPUTER AIDED')) return 'COMPUTER AIDED DESIGN W/ APPLICATION';
+  if (str === 'SOP_BE' || str === 'BELECTRONICS' || str.includes('BASIC ELECTRONICS')) return 'BASIC ELECTRONICS';
+  if (str === 'SOP_BK' || str === 'BOOKKEEPING' || str.includes('BOOKKEEPING')) return 'BOOKKEEPING';
+  if (str === 'SOP_BPP' || str === 'BPP' || str.includes('BREAD') || str.includes('PASTRY')) return 'BREAD AND PASTRY PRODUCTION';
+  if (str === 'SOP_CP' || str === 'COMPUTER PROGRAMMING' || str.includes('COMPUTER PROGRAMMING')) return 'COMPUTER PROGRAMMING';
+  if (str === 'SOP_CSS' || str === 'CSS' || str.includes('COMPUTER SYSTEM')) return 'COMPUTER SYSTEM SERVICING';
+  if (str === 'SOP_CK' || str === 'COOKERY' || str.includes('COOKERY')) return 'COOKERY';
+  if (str === 'SOP_EIM' || str === 'EIM' || str.includes('ELECTRICAL INSTALLATION')) return 'ELECTRICAL INSTALLATION AND MAINTENANCE';
+  if (str === 'SOP_FBS' || str === 'FBS' || str.includes('FOOD AND BEVERAGE')) return 'FOOD AND BEVERAGE SERVICES';
+  if (str === 'SOP_FPP' || str === 'FOOD PROCESSING' || str.includes('FOOD PROCESSING')) return 'FOOD PROCESSING';
+  if (str === 'SOP_GFD' || str === 'GFD' || str.includes('GARMENTS') || str.includes('FASHION')) return 'GARMENTS AND FASHION DESIGN';
+  if (str === 'SOP_HH' || str.includes('HOUSEHOLD') || str.includes('HOUSEKEEPING')) return 'HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION';
+  if (str === 'SOP_AMC' || str.includes('MOTOR AND MOTOR')) return 'MOTOR AND MOTOR CONTROL';
+  if (str === 'SOP_AERAA' || str.includes('MOTORCYCLE')) return 'MOTORCYCLE AND SMALL ENGINE SERVICING';
+  if (str === 'SOP_RMT' || str.includes('REFLEXOLOGY') || str.includes('MASSAGE')) return 'REFLEXOLOGY';
+  if (str === 'SOP_RAS' || str === 'RAC' || str.includes('REFRIGERATION')) return 'REFRIGERATION AND AIR - CONDITIONING SERVICES';
+  if (str === 'SOP_SMAW' || str === 'SMAW' || str.includes('SHIELDED')) return 'SHIELDED METAL ARC WELDING';
+  if (str === 'SOP_WPD' || str === 'WEB PAGE DEVELOPMENT' || str.includes('WEB PAGE')) return 'WEB PAGE DEVELOPMENT';
+  if (str.includes('EVENTS')) return 'EVENTS MANAGEMENT';
+  if (str.includes('EMERGENCY')) return 'EMERGENCY SERVICES';
+
+  return str; // Fallback to whatever they typed
+};
+
+// @route   POST /api/admin/import-registry
+// @desc    Import alumni from an Excel file
+router.post('/import-registry', [auth, upload.single('file')], async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ message: 'No file uploaded' });
+    }
+
+    const workbook = xlsx.read(req.file.buffer, { type: 'buffer' });
+    const sheetName = workbook.SheetNames[0];
+    const sheet = workbook.Sheets[sheetName];
+    const matrix = xlsx.utils.sheet_to_json(sheet, { header: 1 });
+
+    let headerRowIndex = -1;
+    let headers = [];
+
+    // Find the header row (scan first 20 rows)
+    for (let i = 0; i < Math.min(20, matrix.length); i++) {
+      const row = matrix[i];
+      if (row && row.some) {
+         const rowStr = row.map(cell => (cell||'').toString().replace(/[^a-zA-Z0-9]/g, '').toUpperCase());
+         if (rowStr.includes('FIRSTNAME') && rowStr.includes('LASTNAME')) {
+           headerRowIndex = i;
+           headers = rowStr;
+           break;
+         }
+      }
+    }
+
+    if (headerRowIndex === -1) {
+      return res.status(400).json({ message: 'Could not find FIRST NAME and LAST NAME headers in the Excel file.' });
+    }
+
+    const data = [];
+    for (let i = headerRowIndex + 1; i < matrix.length; i++) {
+      const rowArray = matrix[i];
+      if (!rowArray || rowArray.length === 0) continue;
+      const rowObj = {};
+      for (let j = 0; j < headers.length; j++) {
+        if (headers[j]) {
+          rowObj[headers[j]] = rowArray[j];
+        }
+      }
+      // Check if it's completely empty
+      if (Object.keys(rowObj).length > 0) {
+        data.push(rowObj);
+      }
+    }
+
+    if (!data || data.length === 0) {
+      return res.status(400).json({ message: 'Excel file contains no valid data after headers.' });
+    }
+
+    const batchId = new mongoose.Types.ObjectId().toString();
+
+    let imported = 0;
+    let skipped = 0;
+
+    for (let row of data) {
+
+      // Check required fields (using normalized keys like FIRSTNAME, LASTNAME, PROGRAMTAKEN or COURSE)
+      const fName = row.FIRSTNAME;
+      const lName = row.LASTNAME;
+      const prog = row.PROGRAMTAKEN || row.COURSE;
+
+      if (!fName || !lName || !prog) {
+        skipped++;
+        continue;
+      }
+
+      // Generate missing fields
+      const firstName = fName.toString().trim();
+      const lastName = lName.toString().trim();
+      const rawProgram = prog.toString().trim();
+      const normalizedProgram = normalizeProgramName(rawProgram);
+      const studentNumber = (row.STUDENTNUMBER || row.STUDENTNO) ? (row.STUDENTNUMBER || row.STUDENTNO).toString().trim() : 'N/A';
+      
+      // Auto-generate dummy email if missing to avoid index conflicts
+      let baseUsername = `${firstName.toLowerCase().replace(/\s+/g, '')}.${lastName.toLowerCase().replace(/\s+/g, '')}`;
+      let email = row.EMAIL ? row.EMAIL.toString().trim() : `${baseUsername}@soptracer.dummy.com`;
+      
+      // Attempt to ensure username is unique if generated dummy (this is basic fallback)
+      const contactNumber = row.CONTACTNUMBER ? row.CONTACTNUMBER.toString().trim() : '00000000000';
+      // Attempt to intelligently parse graduation year from text like "2024-2025" or "2025"
+      let parsedYear = new Date().getFullYear().toString();
+      const yearText = (row.YEARGRADUATED || row.YEARLEVEL || '').toString().trim();
+      const yearMatches = yearText.match(/\d{4}\s*-\s*\d{4}|\d{4}/);
+      if (yearMatches && yearMatches.length > 0) {
+        // If they write "2024-2025", we save "2024-2025"
+        parsedYear = yearMatches[0];
+      }
+      const yearGraduated = parsedYear;
+      const birthday = row.BIRTHDAY ? new Date(row.BIRTHDAY) : new Date('2000-01-01');
+      const tesdaCertification = row.TESDACERTIFICATION ? row.TESDACERTIFICATION.toString().trim() : 'None';
+      const employmentStatus = row.EMPLOYMENTSTATUS ? row.EMPLOYMENTSTATUS.toString().trim() : 'Unemployed';
+
+      let username = baseUsername;
+
+      // Check if user already exists (by email)
+      let alumni = await Alumni.findOne({ email });
+      if (!alumni) {
+         // Create new user
+         const salt = await bcrypt.genSalt(10);
+         const hashedPassword = await bcrypt.hash('password123', salt); // default password
+         
+         // Ensure username isn't magically taken by someone else
+         let checkUser = await Alumni.findOne({ username });
+         if (checkUser) {
+           username = username + Math.floor(Math.random() * 1000);
+         }
+         
+         alumni = new Alumni({
+           username,
+           studentNumber,
+           firstName,
+           lastName,
+           email,
+           contactNumber,
+           birthday,
+           employmentStatus,
+           password: hashedPassword,
+           userType: 'graduate',
+           batchId
+         });
+         await alumni.save();
+      }
+
+      // Check if program already exists for this user
+      const existingProgram = await AlumniProgram.findOne({ 
+        alumniId: alumni._id, 
+        programTaken: normalizedProgram
+      });
+
+      if (!existingProgram) {
+         const newProgram = new AlumniProgram({
+           alumniId: alumni._id,
+           programTaken: normalizedProgram,
+           yearGraduated,
+           tesdaCertification,
+           isCompleted: true
+         });
+         await newProgram.save();
+      }
+      
+      imported++;
+    }
+
+    res.json({ message: 'Import successful', imported, skipped, batchId });
+  } catch (err) {
+    console.error('Import Error:', err.message, err.stack);
+    res.status(500).json({ message: err.message || 'Server Error' });
+  }
+});
+
+// @route   DELETE /api/admin/undo-import/:batchId
+// @desc    Undo an import by deleting all alumni with a matching batchId
+router.delete('/undo-import/:batchId', auth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+    const { batchId } = req.params;
+    
+    // Find alumni with this batchId
+    const alumniInBatch = await Alumni.find({ batchId });
+    const alumniIds = alumniInBatch.map(a => a._id);
+    
+    if (alumniIds.length === 0) {
+      return res.status(404).json({ message: 'No records found for this batch.' });
+    }
+
+    // Delete their programs first
+    await AlumniProgram.deleteMany({ alumniId: { $in: alumniIds } });
+    
+    // Delete the alumni
+    await Alumni.deleteMany({ _id: { $in: alumniIds } });
+    
+    res.json({ message: 'Undo successful. All imported records have been removed.' });
+  } catch (err) {
+    console.error('Undo Import Error:', err.message);
+    res.status(500).json({ message: 'Server Error during undo' });
+  }
+});
+
+module.exports = router;
