@@ -20,6 +20,10 @@ const AlumniProgramSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  semester: {
+    type: String,
+    default: 'N/A'
+  },
   
   // Track A: Dual-Track Questionnaire Fields (Present SOP Takers)
   timeSpentSOP: { type: String, default: 'N/A' }, // e.g. '1-3 months'

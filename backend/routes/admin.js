@@ -19,17 +19,21 @@ router.get('/metrics', auth, async (req, res) => {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
     }
 
-    const { program, year } = req.query;
+    const { program, year, semester } = req.query;
 
-    // Gather distinct years for the filter dropdown
+    // Gather distinct years and semesters for the filter dropdown
     const distinctYears = await AlumniProgram.distinct('yearGraduated');
     distinctYears.sort((a, b) => b - a);
+    
+    const distinctSemesters = await AlumniProgram.distinct('semester');
+    distinctSemesters.sort();
 
     // Filter Logic
     let matchingAlumniIds = null;
     let programMatch = {};
     if (program) programMatch.programTaken = program;
     if (year) programMatch.yearGraduated = year;
+    if (semester) programMatch.semester = semester;
 
     if (Object.keys(programMatch).length > 0) {
       const matchedPrograms = await AlumniProgram.find(programMatch).select('alumniId');
@@ -48,8 +52,7 @@ router.get('/metrics', auth, async (req, res) => {
     // Program Distribution (Bar Chart)
     const programAggregation = await AlumniProgram.aggregate([
       ...(matchingAlumniIds !== null ? [{ $match: { alumniId: { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) } } }] : []),
-      { $group: { _id: '$programTaken', count: { $sum: 1 } } },
-      { $limit: 8 }
+      { $group: { _id: '$programTaken', count: { $sum: 1 } } }
     ]);
 
     // TESDA Certification (Bar Chart)
@@ -79,7 +82,8 @@ router.get('/metrics', auth, async (req, res) => {
       tesdaStats,
       timelineStats: timelineAggregation,
       programDistribution: programAggregation,
-      distinctYears
+      distinctYears,
+      distinctSemesters
     });
 
   } catch (err) {
@@ -288,6 +292,27 @@ router.post('/import-registry', [auth, upload.single('file')], async (req, res) 
       return res.status(400).json({ message: 'Could not find FIRST NAME and LAST NAME headers in the Excel file.' });
     }
 
+    // Intelligently scan the top rows (above the headers) for a Global Batch Year and Semester (e.g. "First Semester 2024-2025")
+    let globalYear = new Date().getFullYear().toString();
+    let globalSemester = 'N/A';
+    for (let i = 0; i < headerRowIndex; i++) {
+        const topRowStr = (matrix[i] || []).join(' ').trim();
+        const yMatches = topRowStr.match(/\d{4}\s*-\s*\d{4}|\d{4}/);
+        if (yMatches && yMatches.length > 0) {
+            globalYear = yMatches[0];
+            let remainder = topRowStr.replace(globalYear, '').replace(/[-()]/g, '').trim();
+            if (remainder) {
+               const rLower = remainder.toLowerCase();
+               if (rLower.includes('1st') || rLower.includes('first')) globalSemester = '1st Semester';
+               else if (rLower.includes('2nd') || rLower.includes('second')) globalSemester = '2nd Semester';
+               else if (rLower.includes('3rd') || rLower.includes('third')) globalSemester = '3rd Semester';
+               else if (rLower.includes('summer')) globalSemester = 'Summer';
+               else globalSemester = remainder; // Fallback to raw text
+            }
+            break;
+        }
+    }
+
     const data = [];
     for (let i = headerRowIndex + 1; i < matrix.length; i++) {
       const rowArray = matrix[i];
@@ -339,16 +364,64 @@ router.post('/import-registry', [auth, upload.single('file')], async (req, res) 
       // Attempt to ensure username is unique if generated dummy (this is basic fallback)
       const contactNumber = row.CONTACTNUMBER ? row.CONTACTNUMBER.toString().trim() : '00000000000';
       // Attempt to intelligently parse graduation year from text like "2024-2025" or "2025"
-      let parsedYear = new Date().getFullYear().toString();
-      const yearText = (row.YEARGRADUATED || row.YEARLEVEL || '').toString().trim();
+      let parsedYear = globalYear;
+      const yearText = (row.YEARGRADUATED || row.YEARLEVEL || row.DATE || row.BATCHYEAR || '').toString().trim();
       const yearMatches = yearText.match(/\d{4}\s*-\s*\d{4}|\d{4}/);
       if (yearMatches && yearMatches.length > 0) {
         // If they write "2024-2025", we save "2024-2025"
         parsedYear = yearMatches[0];
       }
       const yearGraduated = parsedYear;
+      let extractedSemester = row.SEMESTER ? row.SEMESTER.toString().trim() : globalSemester === 'N/A' ? '' : globalSemester;
+      
+      // If no explicit SEMESTER column, try to extract it from the date column
+      if (!extractedSemester && yearText) {
+        let remainder = yearText.replace(parsedYear, '').replace(/[-()]/g, '').trim();
+        if (remainder) extractedSemester = remainder;
+      }
+      
+      // Standardize the extracted semester
+      if (extractedSemester) {
+         const rLower = extractedSemester.toLowerCase();
+         if (rLower.includes('1st') || rLower.includes('first')) extractedSemester = '1st Semester';
+         else if (rLower.includes('2nd') || rLower.includes('second')) extractedSemester = '2nd Semester';
+         else if (rLower.includes('3rd') || rLower.includes('third')) extractedSemester = '3rd Semester';
+         else if (rLower.includes('summer')) extractedSemester = 'Summer';
+      }
+
+      const semester = extractedSemester || 'N/A';
       const birthday = row.BIRTHDAY ? new Date(row.BIRTHDAY) : new Date('2000-01-01');
-      const tesdaCertification = row.TESDACERTIFICATION ? row.TESDACERTIFICATION.toString().trim() : 'None';
+      const programCertMap = {
+        "ADVANCE BAKING": "Bread and Pastry Production NC II",
+        "AUTOMOTIVE SERVICING": "Automotive Servicing NC II",
+        "BARTENDING": "Bartending NC II",
+        "BASIC COMPUTER": "None",
+        "BASIC COMPUTER AIDED DESIGN W/ DRAFTING": "Technical Drafting NC II",
+        "BASIC ELECTRONICS": "Electronic Products Assembly and Servicing NC II",
+        "BOOKKEEPING": "Bookkeeping NC III",
+        "BREAD AND PASTRY PRODUCTION": "Bread and Pastry Production NC II",
+        "COMPUTER AIDED DESIGN W/ APPLICATION": "Visual Graphics Design NC III",
+        "COMPUTER PROGRAMMING": "Programming NC IV",
+        "COMPUTER SYSTEM SERVICING": "Computer Systems Servicing NC II",
+        "COOKERY": "Cookery NC II",
+        "ELECTRICAL INSTALLATION AND MAINTENANCE": "Electrical Installation and Maintenance NC II",
+        "EMERGENCY SERVICES": "Emergency Medical Services NC II",
+        "EVENTS MANAGEMENT": "Events Management Services NC III",
+        "FOOD AND BEVERAGE SERVICES": "Food and Beverage Services NC II",
+        "FOOD PROCESSING": "Food Processing NC II",
+        "GARMENTS AND FASHION DESIGN": "Dressmaking NC II",
+        "HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION": "Housekeeping NC II",
+        "MOTOR AND MOTOR CONTROL": "None",
+        "MOTORCYCLE AND SMALL ENGINE SERVICING": "Motorcycle/Small Engine Servicing NC II",
+        "REFLEXOLOGY": "Massage Therapy NC II",
+        "REFRIGERATION AND AIR - CONDITIONING SERVICES": "RAC Servicing NC II",
+        "SHIELDED METAL ARC WELDING": "SMAW NC II",
+        "WEB PAGE DEVELOPMENT": "Web Development NC III"
+      };
+      let tesdaCertification = row.TESDACERTIFICATION ? row.TESDACERTIFICATION.toString().trim() : '';
+      if (!tesdaCertification || tesdaCertification === 'None' || tesdaCertification === 'N/A' || tesdaCertification.toLowerCase() === 'null') {
+        tesdaCertification = programCertMap[normalizedProgram] || 'None';
+      }
       const employmentStatus = row.EMPLOYMENTSTATUS ? row.EMPLOYMENTSTATUS.toString().trim() : 'Unemployed';
 
       let username = baseUsername;
@@ -393,6 +466,7 @@ router.post('/import-registry', [auth, upload.single('file')], async (req, res) 
            alumniId: alumni._id,
            programTaken: normalizedProgram,
            yearGraduated,
+           semester,
            tesdaCertification,
            isCompleted: true
          });

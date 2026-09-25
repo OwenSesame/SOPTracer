@@ -29,6 +29,7 @@ const Dashboard = () => {
   // Analytics Filter States
   const [analyticsProgram, setAnalyticsProgram] = useState('');
   const [analyticsYear, setAnalyticsYear] = useState('');
+  const [analyticsSemester, setAnalyticsSemester] = useState('');
 
   // Modal State
   const [selectedTestimonial, setSelectedTestimonial] = useState(null);
@@ -105,6 +106,7 @@ const Dashboard = () => {
         let url = 'http://localhost:5000/api/admin/metrics?';
         if (analyticsProgram) url += `program=${encodeURIComponent(analyticsProgram)}&`;
         if (analyticsYear) url += `year=${encodeURIComponent(analyticsYear)}&`;
+        if (analyticsSemester) url += `semester=${encodeURIComponent(analyticsSemester)}&`;
         
         const metricsRes = await axios.get(url, {
           headers: { Authorization: `Bearer ${token}` }
@@ -117,7 +119,7 @@ const Dashboard = () => {
     if (adminUser) { // only run if logged in to avoid running before mount auth completes
        fetchFilteredMetrics();
     }
-  }, [analyticsProgram, analyticsYear]);
+  }, [analyticsProgram, analyticsYear, analyticsSemester]);
 
   const handleLogout = () => {
     localStorage.clear();
@@ -293,7 +295,7 @@ const Dashboard = () => {
             <div className="tab-pane fade show active" role="tabpanel">
             <div className="card table-card shadow-sm border-0 mb-4 bg-white p-3">
               <div className="row g-2 align-items-end">
-                <div className="col-xl-5 col-md-6">
+                <div className="col-xl-4 col-md-4">
                   <label className="form-label small fw-semibold text-muted mb-1">Filter Program Metrics</label>
                   <select className="form-select form-select-sm filter-select" value={analyticsProgram} onChange={e => setAnalyticsProgram(e.target.value)}>
                     <option value="">-- All Program Tracks --</option>
@@ -324,7 +326,7 @@ const Dashboard = () => {
                     <option value="WEB PAGE DEVELOPMENT">Web page Development</option>
                   </select>
                 </div>
-                <div className="col-xl-3 col-md-4 col-sm-8">
+                <div className="col-xl-3 col-md-3 col-sm-6">
                   <label className="form-label small fw-semibold text-muted mb-1">Filter Batch Year</label>
                   <select className="form-select form-select-sm filter-select" value={analyticsYear} onChange={e => setAnalyticsYear(e.target.value)}>
                     <option value="">-- All Graduation Years --</option>
@@ -333,9 +335,18 @@ const Dashboard = () => {
                     ))}
                   </select>
                 </div>
-                <div className="col-xl-4 col-md-2 col-sm-4 d-flex justify-content-end">
-                  <button type="button" onClick={() => { setAnalyticsProgram(''); setAnalyticsYear(''); }} className="btn btn-sm btn-outline-danger w-100 fw-medium">
-                    <i className="bi bi-trash3 me-1"></i>Reset Analytical Filters
+                <div className="col-xl-3 col-md-3 col-sm-6">
+                  <label className="form-label small fw-semibold text-muted mb-1">Filter Semester</label>
+                  <select className="form-select form-select-sm filter-select" value={analyticsSemester} onChange={e => setAnalyticsSemester(e.target.value)}>
+                    <option value="">-- All Semesters --</option>
+                    {metrics?.distinctSemesters && metrics.distinctSemesters.map((sem, idx) => (
+                      <option key={idx} value={sem}>{sem}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="col-xl-2 col-md-2 col-sm-12 d-flex justify-content-end">
+                  <button type="button" onClick={() => { setAnalyticsProgram(''); setAnalyticsYear(''); setAnalyticsSemester(''); }} className="btn btn-sm btn-outline-danger w-100 fw-medium">
+                    <i className="bi bi-trash3 me-1"></i>Reset Filters
                   </button>
                 </div>
               </div>
@@ -370,27 +381,29 @@ const Dashboard = () => {
               <div className="col-xl-8">
                 <div className="card metric-card shadow-sm p-4">
                   <h6 className="fw-bold mb-3 text-dark"><i className="bi bi-bar-chart-steps me-2"></i>Registration Metrics by SOP Program Tracks</h6>
-                  <div style={{ height: '320px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc' }}>
+                  <div style={{ width: '100%', overflowX: 'auto', overflowY: 'hidden', backgroundColor: '#f8fafc', paddingBottom: '10px' }}>
                     {loading || !metrics ? (
-                      <span className="text-muted">Loading chart...</span>
+                      <div className="d-flex align-items-center justify-content-center" style={{ height: '320px' }}><span className="text-muted">Loading chart...</span></div>
                     ) : (
-                      <Bar 
-                        data={{
-                          labels: metrics.programDistribution.map(p => p._id || 'Unknown'),
-                          datasets: [{
-                            label: 'Graduates',
-                            data: metrics.programDistribution.map(p => p.count),
-                            backgroundColor: 'rgba(54, 162, 235, 0.6)',
-                            borderColor: 'rgba(54, 162, 235, 1)',
-                            borderWidth: 1
-                          }]
-                        }}
-                        options={{
-                          responsive: true,
-                          maintainAspectRatio: false,
-                          plugins: { legend: { display: false } }
-                        }}
-                      />
+                      <div style={{ position: 'relative', height: '320px', width: `${Math.max(100, metrics.programDistribution.length * 8)}%`, minWidth: '600px' }}>
+                        <Bar 
+                          data={{
+                            labels: metrics.programDistribution.map(p => p._id || 'Unknown'),
+                            datasets: [{
+                              label: 'Graduates',
+                              data: metrics.programDistribution.map(p => p.count),
+                              backgroundColor: 'rgba(54, 162, 235, 0.6)',
+                              borderColor: 'rgba(54, 162, 235, 1)',
+                              borderWidth: 1
+                            }]
+                          }}
+                          options={{
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: { legend: { display: false } }
+                          }}
+                        />
+                      </div>
                     )}
                   </div>
                 </div>
@@ -660,7 +673,7 @@ const Dashboard = () => {
                         <th>Email / Student No.</th>
                         <th>Testimonial</th>
                         <th>Program(s) Completed</th>
-                        <th>Year(s)</th>
+                        <th>Year(s) & Sem</th>
                         <th>TESDA</th>
                         <th>Status</th>
                         <th>Form</th>
@@ -718,7 +731,7 @@ const Dashboard = () => {
                                   {alumni.programs && alumni.programs.length > 0 ? (
                                       alumni.programs.map((prog, idx) => (
                                           <div key={idx} style={{ height: '28px' }} className="d-flex align-items-center">
-                                              <span className="badge bg-light text-dark border fw-bold px-2 py-1">{prog.yearGraduated}</span>
+                                              <span className="badge bg-light text-dark border fw-bold px-2 py-1">{prog.yearGraduated} {prog.semester !== 'N/A' && prog.semester ? `(${prog.semester})` : ''}</span>
                                           </div>
                                       ))
                                   ) : (
