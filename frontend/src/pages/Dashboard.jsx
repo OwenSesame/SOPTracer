@@ -39,6 +39,14 @@ const Dashboard = () => {
   const [importLoading, setImportLoading] = useState(false);
   const [lastBatchId, setLastBatchId] = useState(localStorage.getItem('lastBatchId') || null);
 
+  // Announcements State
+  const [announcements, setAnnouncements] = useState([]);
+  const [showAnnouncementModal, setShowAnnouncementModal] = useState(false);
+  const [announcementForm, setAnnouncementForm] = useState({ title: '', content: '', imagePath: '', actionLink: '' });
+  const [isEditingAnnouncement, setIsEditingAnnouncement] = useState(null);
+  const [imageUploading, setImageUploading] = useState(false);
+  const imageInputRef = useRef(null);
+
   useEffect(() => {
     const userStr = localStorage.getItem('user');
     const token = localStorage.getItem('token');
@@ -86,6 +94,12 @@ const Dashboard = () => {
 
         setMetrics(metricsRes.data);
         setRegistry(registryRes.data);
+
+        const annRes = await axios.get('http://localhost:5000/api/admin/announcements', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        setAnnouncements(annRes.data);
+
       } catch (err) {
         console.error(err);
         if (err.response && err.response.status === 401) {
@@ -144,12 +158,88 @@ const Dashboard = () => {
     }
   };
 
+  const handleSaveAnnouncement = async (e) => {
+    e.preventDefault();
+    const token = localStorage.getItem('token');
+    try {
+      if (isEditingAnnouncement) {
+        const res = await axios.put(`http://localhost:5000/api/admin/announcements/${isEditingAnnouncement}`, announcementForm, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        setAnnouncements(announcements.map(a => a._id === isEditingAnnouncement ? res.data : a));
+      } else {
+        const res = await axios.post('http://localhost:5000/api/admin/announcements', announcementForm, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        setAnnouncements([res.data, ...announcements]);
+      }
+      setShowAnnouncementModal(false);
+      setAnnouncementForm({ title: '', content: '', imagePath: '', actionLink: '' });
+      setIsEditingAnnouncement(null);
+    } catch (err) {
+      alert('Error saving announcement');
+    }
+  };
+
+  const handleToggleAnnouncement = async (id, currentStatus) => {
+    const token = localStorage.getItem('token');
+    try {
+      const res = await axios.put(`http://localhost:5000/api/admin/announcements/${id}`, { isActive: !currentStatus }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setAnnouncements(announcements.map(a => a._id === id ? res.data : a));
+    } catch (err) {
+      alert('Error toggling announcement');
+    }
+  };
+
+  const handleDeleteAnnouncement = async (id) => {
+    if (!window.confirm('Delete this announcement?')) return;
+    const token = localStorage.getItem('token');
+    try {
+      await axios.delete(`http://localhost:5000/api/admin/announcements/${id}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setAnnouncements(announcements.filter(a => a._id !== id));
+    } catch (err) {
+      alert('Error deleting announcement');
+    }
+  };
+
   const resetFilters = () => {
     setFilterSearch('');
     setFilterStatus('');
     setFilterForm('');
     setFilterStage('');
     setFilterProgram('');
+  };
+
+  const handleImageUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    setImageUploading(true);
+    const formData = new FormData();
+    formData.append('image', file);
+
+    try {
+      const res = await axios.post('http://localhost:5000/api/admin/upload-image', formData, {
+        headers: { 
+          Authorization: `Bearer ${localStorage.getItem('token')}`,
+          'Content-Type': 'multipart/form-data'
+        }
+      });
+      // Replace localhost URL to ensure it correctly resolves if accessed from other networks
+      const fullUrl = `http://localhost:5000${res.data.imageUrl}`;
+      setAnnouncementForm(prev => ({ ...prev, imagePath: fullUrl }));
+    } catch (err) {
+      alert(`Image Upload Failed: ${err.response?.data?.message || err.message}`);
+    } finally {
+      setImageUploading(false);
+      if (imageInputRef.current) {
+        imageInputRef.current.value = '';
+      }
+    }
   };
 
   const handleFileUpload = async (e) => {
@@ -240,6 +330,48 @@ const Dashboard = () => {
     return true;
   });
 
+  const exportToCSV = () => {
+    if (filteredRegistry.length === 0) {
+      alert("No data to export.");
+      return;
+    }
+    
+    const headers = ["First Name", "Last Name", "Email", "Student Number", "Employment Status", "Employment Form", "Employment Stage", "Programs Completed", "TESDA Certifications", "Year Graduated"];
+    const csvRows = [];
+    csvRows.push(headers.join(","));
+
+    filteredRegistry.forEach(alumni => {
+      const programsCompleted = alumni.programs?.map(p => p.programTaken).join("; ") || "N/A";
+      const tesdaCerts = alumni.programs?.map(p => p.tesdaCertification).filter(c => c && c !== 'None').join("; ") || "N/A";
+      const yearsGrad = alumni.programs?.map(p => p.yearGraduated).join("; ") || "N/A";
+      
+      const row = [
+        `"${alumni.firstName || ''}"`,
+        `"${alumni.lastName || ''}"`,
+        `"${alumni.email || ''}"`,
+        `"${alumni.studentNumber || ''}"`,
+        `"${alumni.employmentStatus || ''}"`,
+        `"${alumni.employmentForm || ''}"`,
+        `"${alumni.employmentStage || ''}"`,
+        `"${programsCompleted}"`,
+        `"${tesdaCerts}"`,
+        `"${yearsGrad}"`
+      ];
+      csvRows.push(row.join(","));
+    });
+
+    const csvData = csvRows.join("\n");
+    const blob = new Blob([csvData], { type: "text/csv;charset=utf-8;" });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.setAttribute("hidden", "");
+    a.setAttribute("href", url);
+    a.setAttribute("download", `SOPTracer_Export_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
   return (
     <>
       <nav className="navbar navbar-expand-lg navbar-dark bg-crimson-header shadow-sm py-3">
@@ -288,12 +420,22 @@ const Dashboard = () => {
               <i className="bi bi-table me-2"></i>Alumni Registry ({filteredRegistry.length})
             </button>
           </li>
+          <li className="nav-item" role="presentation">
+            <button 
+              className={`nav-link text-secondary ${activeTab === 'announcements' ? 'active' : ''}`} 
+              onClick={() => setActiveTab('announcements')}
+              type="button" 
+              role="tab"
+            >
+              <i className="bi bi-megaphone me-2"></i>Announcements
+            </button>
+          </li>
         </ul>
 
         <div className="tab-content" id="dashboardTabsContent">
           {activeTab === 'overview' && (
             <div className="tab-pane fade show active" role="tabpanel">
-            <div className="card table-card shadow-sm border-0 mb-4 bg-white p-3">
+            <div className="card glass-card animate-fade-up table-card shadow-sm border-0 mb-4 bg-white p-3">
               <div className="row g-2 align-items-end">
                 <div className="col-xl-4 col-md-4">
                   <label className="form-label small fw-semibold text-muted mb-1">Filter Program Metrics</label>
@@ -354,21 +496,21 @@ const Dashboard = () => {
 
             <div className="row g-3 mb-4">
               <div className="col-md-4">
-                <div className="card metric-card shadow-sm p-4 position-relative overflow-hidden">
+                <div className="card glass-card animate-fade-up metric-card shadow-sm p-4 position-relative overflow-hidden">
                   <div className="small text-uppercase tracking-wider text-muted fw-semibold">Filtered Registry Focus Count</div>
                   <div className="metric-value mt-2">{loading ? '...' : metrics?.totalAlumni || 0}</div>
                   <i className="bi bi-people position-absolute text-light opacity-25" style={{ fontSize: '4rem', right: '1.5rem', bottom: '0.5rem' }}></i>
                 </div>
               </div>
               <div className="col-md-4">
-                <div className="card metric-card shadow-sm p-4 position-relative overflow-hidden">
+                <div className="card glass-card animate-fade-up metric-card shadow-sm p-4 position-relative overflow-hidden">
                   <div className="small text-uppercase tracking-wider text-muted fw-semibold" style={{ color: '#166534 !important' }}>Employed Graduates</div>
                   <div className="metric-value mt-2 text-success">{loading ? '...' : metrics?.employmentStats?.employed || 0}</div>
                   <i className="bi bi-briefcase position-absolute text-light opacity-25" style={{ fontSize: '4rem', right: '1.5rem', bottom: '0.5rem' }}></i>
                 </div>
               </div>
               <div className="col-md-4">
-                <div className="card metric-card shadow-sm p-4 position-relative overflow-hidden">
+                <div className="card glass-card animate-fade-up metric-card shadow-sm p-4 position-relative overflow-hidden">
                   <div className="small text-uppercase tracking-wider text-muted fw-semibold" style={{ color: '#991b1b !important' }}>Unemployed Graduates</div>
                   <div className="metric-value mt-2 text-danger">{loading ? '...' : metrics?.employmentStats?.unemployed || 0}</div>
                   <i className="bi bi-exclamation-circle position-absolute text-light opacity-25" style={{ fontSize: '4rem', right: '1.5rem', bottom: '0.5rem' }}></i>
@@ -379,7 +521,7 @@ const Dashboard = () => {
             <div className="row g-4 mb-4">
               {/* Placeholders for Charts */}
               <div className="col-xl-8">
-                <div className="card metric-card shadow-sm p-4">
+                <div className="card glass-card animate-fade-up metric-card shadow-sm p-4">
                   <h6 className="fw-bold mb-3 text-dark"><i className="bi bi-bar-chart-steps me-2"></i>Registration Metrics by SOP Program Tracks</h6>
                   <div style={{ width: '100%', overflowX: 'auto', overflowY: 'hidden', backgroundColor: '#f8fafc', paddingBottom: '10px' }}>
                     {loading || !metrics ? (
@@ -409,7 +551,7 @@ const Dashboard = () => {
                 </div>
               </div>
               <div className="col-xl-4">
-                <div className="card metric-card shadow-sm p-4">
+                <div className="card glass-card animate-fade-up metric-card shadow-sm p-4">
                   <h6 className="fw-bold mb-3 text-dark"><i className="bi bi-pie-chart me-2"></i>Employment Ratio</h6>
                   <div style={{ height: '320px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc' }}>
                     {loading || !metrics ? (
@@ -436,7 +578,7 @@ const Dashboard = () => {
                 </div>
               </div>
               <div className="col-xl-7">
-                <div className="card metric-card shadow-sm p-4">
+                <div className="card glass-card animate-fade-up metric-card shadow-sm p-4">
                   <h6 className="fw-bold mb-3 text-dark"><i className="bi bi-graph-up me-2"></i>Graduation Density Production Timeline Trend</h6>
                   <div style={{ height: '300px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc' }}>
                     {loading || !metrics ? (
@@ -466,7 +608,7 @@ const Dashboard = () => {
                 </div>
               </div>
               <div className="col-xl-5">
-                <div className="card metric-card shadow-sm p-4">
+                <div className="card glass-card animate-fade-up metric-card shadow-sm p-4">
                   <h6 className="fw-bold mb-3 text-dark"><i className="bi bi-award me-2"></i>TESDA Certification Status Distribution</h6>
                   <div style={{ height: '300px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc' }}>
                     {loading || !metrics ? (
@@ -502,7 +644,7 @@ const Dashboard = () => {
                 <div className="row g-4">
                     {/* Machine Learning Confidence Card */}
                     <div className="col-12">
-                        <div className="card shadow-sm border-0" style={{ background: 'linear-gradient(135deg, #1e293b, #0f172a)', color: '#fff' }}>
+                        <div className="card animate-fade-up shadow-sm border-0" style={{ background: 'linear-gradient(135deg, #1e293b, #0f172a)', color: '#fff' }}>
                             <div className="card-body p-4 d-flex align-items-center justify-content-between">
                                 <div>
                                     <h5 className="fw-bold mb-1"><i className="bi bi-cpu me-2 text-info"></i>Algorithm Confidence Diagnostics</h5>
@@ -584,7 +726,7 @@ const Dashboard = () => {
 
           {activeTab === 'records' && (
             <div className="tab-pane fade show active" role="tabpanel">
-              <div className="card table-card shadow-sm border-0 mb-4 bg-white p-3">
+              <div className="card glass-card animate-fade-up table-card shadow-sm border-0 mb-4 bg-white p-3">
                 <form className="row g-2 align-items-end">
                     <div className="col-xl-2 col-md-6">
                         <label className="form-label small fw-semibold text-muted mb-1">Search Identity</label>
@@ -659,12 +801,15 @@ const Dashboard = () => {
                               <i className="bi bi-arrow-counterclockwise me-1"></i>Undo
                            </button>
                         )}
+                        <button type="button" onClick={exportToCSV} className="btn btn-sm btn-outline-primary flex-fill fw-semibold" title="Export Filtered Data to CSV">
+                           <i className="bi bi-file-earmark-arrow-down-fill me-1"></i>Export
+                        </button>
                         <button type="button" onClick={resetFilters} className="btn btn-sm btn-outline-secondary flex-fill" title="Reset Filters"><i className="bi bi-arrow-repeat"></i></button>
                     </div>
                 </form>
               </div>
 
-             <div className="card table-card shadow-sm border-0 overflow-hidden">
+             <div className="card glass-card animate-fade-up table-card shadow-sm border-0 overflow-hidden">
                <div className="table-responsive">
                  <table className="table table-hover align-middle mb-0 text-nowrap">
                    <thead className="table-light text-secondary">
@@ -793,6 +938,78 @@ const Dashboard = () => {
              </div>
             </div>
           )}
+
+          {activeTab === 'announcements' && (
+            <div className="tab-pane fade show active" role="tabpanel">
+              <div className="d-flex justify-content-between align-items-center mb-4">
+                <h4 className="fw-bold m-0 text-dark">Manage Announcements</h4>
+                <button 
+                  className="btn btn-primary fw-bold px-4 rounded-pill shadow-sm"
+                  onClick={() => {
+                    setAnnouncementForm({ title: '', content: '', imagePath: '', actionLink: '' });
+                    setIsEditingAnnouncement(null);
+                    setShowAnnouncementModal(true);
+                  }}
+                >
+                  <i className="bi bi-plus-lg me-2"></i>Post New Announcement
+                </button>
+              </div>
+
+              <div className="row g-4">
+                {announcements.length === 0 ? (
+                  <div className="col-12 text-center py-5 text-muted">
+                    No announcements found. Click "Post New Announcement" to create one.
+                  </div>
+                ) : (
+                  announcements.map((ann, idx) => (
+                    <div key={idx} className="col-lg-4 col-md-6">
+                      <div className="card h-100 border-0 shadow-sm glass-card overflow-hidden">
+                        {ann.imagePath && (
+                          <img src={ann.imagePath} alt={ann.title} className="card-img-top" style={{ height: '160px', objectFit: 'cover' }} />
+                        )}
+                        <div className="card-body">
+                          <div className="d-flex justify-content-between align-items-start mb-2">
+                            <h5 className="fw-bold text-dark mb-0">{ann.title}</h5>
+                            <span className={`badge ${ann.isActive ? 'bg-success' : 'bg-secondary'}`}>{ann.isActive ? 'Active' : 'Inactive'}</span>
+                          </div>
+                          <p className="text-muted small mb-3">{new Date(ann.createdAt).toLocaleDateString()}</p>
+                          <p className="text-secondary" style={{ display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                            {ann.content}
+                          </p>
+                        </div>
+                        <div className="card-footer bg-white border-top-0 d-flex justify-content-between">
+                          <button 
+                            className="btn btn-sm btn-outline-secondary"
+                            onClick={() => handleToggleAnnouncement(ann._id, ann.isActive)}
+                          >
+                            {ann.isActive ? 'Deactivate' : 'Activate'}
+                          </button>
+                          <div className="d-flex gap-2">
+                            <button 
+                              className="btn btn-sm btn-outline-primary"
+                              onClick={() => {
+                                setIsEditingAnnouncement(ann._id);
+                                setAnnouncementForm({ title: ann.title, content: ann.content, imagePath: ann.imagePath || '', actionLink: ann.actionLink || '' });
+                                setShowAnnouncementModal(true);
+                              }}
+                            >
+                              <i className="bi bi-pencil"></i>
+                            </button>
+                            <button 
+                              className="btn btn-sm btn-outline-danger"
+                              onClick={() => handleDeleteAnnouncement(ann._id)}
+                            >
+                              <i className="bi bi-trash"></i>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
       
@@ -811,6 +1028,52 @@ const Dashboard = () => {
               <div className="modal-footer border-top-0 pt-0">
                 <button type="button" className="btn btn-light text-secondary btn-sm fw-medium px-3" onClick={() => setSelectedTestimonial(null)}>Close</button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Announcement Form Modal */}
+      {showAnnouncementModal && (
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
+          <div className="modal-dialog modal-dialog-centered modal-lg">
+            <div className="modal-content border-0 shadow-lg rounded-4">
+              <div className="modal-header border-bottom-0 pb-0">
+                <h5 className="fw-bold text-dark m-0">{isEditingAnnouncement ? 'Edit Announcement' : 'Post New Announcement'}</h5>
+                <button type="button" className="btn-close" onClick={() => setShowAnnouncementModal(false)}></button>
+              </div>
+              <form onSubmit={handleSaveAnnouncement}>
+                <div className="modal-body py-4">
+                  <div className="mb-3">
+                    <label className="form-label fw-bold text-secondary">Title</label>
+                    <input type="text" className="form-control" required value={announcementForm.title} onChange={e => setAnnouncementForm({...announcementForm, title: e.target.value})} placeholder="E.g., Batch 2025 Graduation" />
+                  </div>
+                  <div className="mb-3">
+                    <label className="form-label fw-bold text-secondary">Content</label>
+                    <textarea className="form-control" rows="5" required value={announcementForm.content} onChange={e => setAnnouncementForm({...announcementForm, content: e.target.value})} placeholder="Write the announcement details here..."></textarea>
+                  </div>
+                  <div className="mb-3">
+                    <label className="form-label fw-bold text-secondary">Image (URL or Upload)</label>
+                    <div className="input-group mb-2">
+                        <input type="url" className="form-control" value={announcementForm.imagePath} onChange={e => setAnnouncementForm({...announcementForm, imagePath: e.target.value})} placeholder="https://example.com/image.png or upload a local file" />
+                        <input type="file" ref={imageInputRef} style={{ display: 'none' }} accept="image/jpeg, image/png, image/webp" onChange={handleImageUpload} />
+                        <button type="button" onClick={() => imageInputRef.current.click()} disabled={imageUploading} className="btn btn-outline-secondary">
+                           {imageUploading ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> : <><i className="bi bi-upload me-2"></i>Upload File</>}
+                        </button>
+                    </div>
+                    <div className="form-text">You can either paste an external link or upload a local .jpg/.png file. Uploading is recommended for offline setups.</div>
+                  </div>
+                  <div className="mb-3">
+                    <label className="form-label fw-bold text-secondary">Action Link URL (Optional)</label>
+                    <input type="url" className="form-control" value={announcementForm.actionLink} onChange={e => setAnnouncementForm({...announcementForm, actionLink: e.target.value})} placeholder="https://example.com/details" />
+                    <div className="form-text">If provided, users can click a button to visit this link.</div>
+                  </div>
+                </div>
+                <div className="modal-footer border-top-0 pt-0">
+                  <button type="button" className="btn btn-light text-secondary fw-medium px-4" onClick={() => setShowAnnouncementModal(false)}>Cancel</button>
+                  <button type="submit" className="btn btn-primary fw-bold px-4">{isEditingAnnouncement ? 'Save Changes' : 'Post Announcement'}</button>
+                </div>
+              </form>
             </div>
           </div>
         </div>

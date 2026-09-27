@@ -1,23 +1,49 @@
 const express = require('express');
 const router = express.Router();
-const auth = require('../middleware/auth');
+const adminAuth = require('../middleware/adminAuth');
 const Alumni = require('../models/Alumni');
 const AlumniProgram = require('../models/AlumniProgram');
+const Announcement = require('../models/Announcement');
 const mongoose = require('mongoose');
 const multer = require('multer');
 const xlsx = require('xlsx');
 const bcrypt = require('bcryptjs');
+const fs = require('fs');
+const path = require('path');
 
 const upload = multer({ storage: multer.memoryStorage() });
 
+const diskStorage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    const dir = path.join(__dirname, '..', 'uploads');
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    cb(null, dir);
+  },
+  filename: function (req, file, cb) {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    cb(null, 'announcement-' + uniqueSuffix + path.extname(file.originalname));
+  }
+});
+
+const uploadImage = multer({ 
+  storage: diskStorage, 
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only images are allowed'));
+    }
+  }
+});
+
 // @route   GET /api/admin/metrics
 // @desc    Get dashboard metrics (registry counts, employment status, etc.)
-router.get('/metrics', auth, async (req, res) => {
+router.get('/metrics', adminAuth, async (req, res) => {
   try {
-    // Only admins can access this route
-    if (req.user.role !== 'admin') {
-      return res.status(403).json({ message: 'Access denied. Admin only.' });
-    }
+
 
     const { program, year, semester } = req.query;
 
@@ -94,7 +120,7 @@ router.get('/metrics', auth, async (req, res) => {
 
 // @route   GET /api/admin/registry
 // @desc    Get list of all alumni for the registry tab
-router.get('/registry', auth, async (req, res) => {
+router.get('/registry', adminAuth, async (req, res) => {
   try {
     if (req.user.role !== 'admin') {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
@@ -121,7 +147,7 @@ router.get('/registry', auth, async (req, res) => {
 
 // @route   DELETE /api/admin/alumni/:id
 // @desc    Delete an alumni and their programs
-router.delete('/alumni/:id', auth, async (req, res) => {
+router.delete('/alumni/:id', adminAuth, async (req, res) => {
   try {
     if (req.user.role !== 'admin') {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
@@ -151,7 +177,7 @@ router.delete('/alumni/:id', auth, async (req, res) => {
 
 // @route   GET /api/admin/program-impact
 // @desc    Get aggregated metrics (Ep, Ap, Up, Tp) for MCPII calculation
-router.get('/program-impact', auth, async (req, res) => {
+router.get('/program-impact', adminAuth, async (req, res) => {
   try {
     if (req.user.role !== 'admin') {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
@@ -257,7 +283,7 @@ const normalizeProgramName = (raw) => {
 
 // @route   POST /api/admin/import-registry
 // @desc    Import alumni from an Excel file
-router.post('/import-registry', [auth, upload.single('file')], async (req, res) => {
+router.post('/import-registry', [adminAuth, upload.single('file')], async (req, res) => {
   try {
     if (req.user.role !== 'admin') {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
@@ -354,6 +380,13 @@ router.post('/import-registry', [auth, upload.single('file')], async (req, res) 
       const firstName = fName.toString().trim();
       const lastName = lName.toString().trim();
       const rawProgram = prog.toString().trim();
+      
+      // DEPRECATION: SOP_AP no longer exists. Skip importing these records.
+      if (rawProgram.toUpperCase() === 'SOP_AP' || rawProgram.toUpperCase().includes('SOP_AP')) {
+        skipped++;
+        continue;
+      }
+      
       const normalizedProgram = normalizeProgramName(rawProgram);
       const studentNumber = (row.STUDENTNUMBER || row.STUDENTNO) ? (row.STUDENTNUMBER || row.STUDENTNO).toString().trim() : 'N/A';
       
@@ -485,7 +518,7 @@ router.post('/import-registry', [auth, upload.single('file')], async (req, res) 
 
 // @route   DELETE /api/admin/undo-import/:batchId
 // @desc    Undo an import by deleting all alumni with a matching batchId
-router.delete('/undo-import/:batchId', auth, async (req, res) => {
+router.delete('/undo-import/:batchId', adminAuth, async (req, res) => {
   try {
     if (req.user.role !== 'admin') {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
@@ -510,6 +543,96 @@ router.delete('/undo-import/:batchId', auth, async (req, res) => {
   } catch (err) {
     console.error('Undo Import Error:', err.message);
     res.status(500).json({ message: 'Server Error during undo' });
+  }
+});
+
+// @route   GET /api/admin/announcements
+// @desc    Get all announcements
+router.get('/announcements', adminAuth, async (req, res) => {
+  try {
+    const announcements = await Announcement.find().sort({ createdAt: -1 });
+    res.json(announcements);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   POST /api/admin/announcements
+// @desc    Create a new announcement
+router.post('/announcements', adminAuth, async (req, res) => {
+  try {
+    const { title, content, imagePath, actionLink } = req.body;
+    const newAnnouncement = new Announcement({
+      title,
+      content,
+      imagePath,
+      actionLink
+    });
+    const announcement = await newAnnouncement.save();
+    res.json(announcement);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   POST /api/admin/upload-image
+// @desc    Upload an image for an announcement
+router.post('/upload-image', adminAuth, uploadImage.single('image'), async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ message: 'No file uploaded or invalid file format.' });
+    }
+    const imageUrl = `/uploads/${req.file.filename}`;
+    res.json({ imageUrl });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   PUT /api/admin/announcements/:id
+// @desc    Update an announcement (toggle active or edit)
+router.put('/announcements/:id', adminAuth, async (req, res) => {
+  try {
+    const { title, content, imagePath, actionLink, isActive } = req.body;
+    let announcement = await Announcement.findById(req.params.id);
+    
+    if (!announcement) {
+      return res.status(404).json({ message: 'Announcement not found' });
+    }
+
+    if (title !== undefined) announcement.title = title;
+    if (content !== undefined) announcement.content = content;
+    if (imagePath !== undefined) announcement.imagePath = imagePath;
+    if (actionLink !== undefined) announcement.actionLink = actionLink;
+    if (isActive !== undefined) announcement.isActive = isActive;
+
+    await announcement.save();
+    res.json(announcement);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   DELETE /api/admin/announcements/:id
+// @desc    Delete an announcement
+router.delete('/announcements/:id', adminAuth, async (req, res) => {
+  try {
+    const announcement = await Announcement.findById(req.params.id);
+    if (!announcement) {
+      return res.status(404).json({ message: 'Announcement not found' });
+    }
+    await announcement.deleteOne();
+    res.json({ message: 'Announcement removed' });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
   }
 });
 

@@ -11,6 +11,7 @@ const AlumniSchema = new mongoose.Schema({
   contactNumber: { type: String, required: true },
   imagePath: { type: String },
   password: { type: String, required: true },
+  requiresPasswordChange: { type: Boolean, default: true },
   employmentStatus: { type: String, default: 'Unemployed' },
   employmentForm: { type: String }, // e.g., Private, Public
   employmentStage: { type: String }, // e.g., Local, Abroad
@@ -27,5 +28,9 @@ const AlumniSchema = new mongoose.Schema({
   testimonial: { type: String },
   batchId: { type: String, default: null }
 });
+
+// --- DB Indexes for Fast Queries ---
+AlumniSchema.index({ employmentStatus: 1 });
+AlumniSchema.index({ batchId: 1 });
 
 module.exports = mongoose.model('Alumni', AlumniSchema);

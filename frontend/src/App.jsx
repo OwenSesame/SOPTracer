@@ -3,6 +3,7 @@ import Dashboard from './pages/Dashboard';
 import AlumniProfile from './pages/AlumniProfile';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import NotFound from './pages/NotFound';
 
 // Simple auth guards
 const PrivateRoute = ({ children, roleRequired }) => {
@@ -48,6 +49,9 @@ function App() {
             </PrivateRoute>
           } 
         />
+        
+        {/* Fallback 404 Route */}
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </div>
   );

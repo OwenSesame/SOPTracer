@@ -38,4 +38,9 @@ const AlumniProgramSchema = new mongoose.Schema({
   }
 });
 
+// --- DB Indexes for Fast Aggregation ---
+AlumniProgramSchema.index({ yearGraduated: 1 });
+AlumniProgramSchema.index({ programTaken: 1 });
+AlumniProgramSchema.index({ alumniId: 1 });
+
 module.exports = mongoose.model('AlumniProgram', AlumniProgramSchema);

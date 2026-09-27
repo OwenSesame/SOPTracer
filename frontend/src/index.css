@@ -1,7 +1,10 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap');
 
 :root {
   --primary-color: #991b1b; /* Deep Crimson Accent */
+  --secondary-color: #facc15; /* EARIST Yellow */
   --accent-color: #991b1b; /* Consistent Brand Crimson */
   --accent-hover: #701212; /* Darker Crimson for Hover states */
   --bg-light: #f1f5f9;
@@ -17,6 +20,36 @@ body {
     -apple-system,
     sans-serif;
   color: #1e293b;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: "Outfit", "Playfair Display", serif;
+}
+
+/* Fluid Typography */
+h1 { font-size: clamp(2.5rem, 5vw, 4rem); }
+h2 { font-size: clamp(2rem, 4vw, 3rem); }
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 0px; /* Hides horizontal scrollbar */
+}
+::-webkit-scrollbar-track {
+  background: transparent; /* Remove solid track background */
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(250, 204, 21, 0.8); /* Theme yellow */
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #ffc107;
+}
+
+/* Custom Selection */
+::selection {
+  background-color: var(--primary-color);
+  color: #ffffff;
 }
 
 /* Container Adjustments */
@@ -229,4 +262,247 @@ body {
 .dashboard-tabs .nav-link.active {
     color: #7f1d1d !important; /* Deep crimson for the active state */
     font-weight: 600;
+}
+
+/* --- ORCHESTRATED ANIMATIONS --- */
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-up {
+  opacity: 0;
+  animation: fadeSlideUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.stagger-1 { animation-delay: 0.1s; }
+.stagger-2 { animation-delay: 0.25s; }
+.stagger-3 { animation-delay: 0.4s; }
+.stagger-4 { animation-delay: 0.55s; }
+
+/* --- PREMIUM EDITORIAL INPUTS --- */
+.input-editorial {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 2px solid #e2e8f0 !important;
+  border-radius: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  transition: all 0.3s ease;
+}
+
+.input-editorial:focus {
+  box-shadow: none !important;
+  border-bottom: 2px solid var(--secondary-color) !important;
+  background: transparent !important;
+}
+
+/* Dark mode version if needed on crimson background */
+.input-editorial-dark {
+  border-bottom: 2px solid rgba(255,255,255,0.2) !important;
+  color: white !important;
+}
+.input-editorial-dark:focus {
+  border-bottom: 2px solid var(--secondary-color) !important;
+}
+
+/* Watermark integration */
+.watermark-bg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-image: url('/img/bg-watermark.jpg');
+  background-size: cover;
+  background-position: center;
+  opacity: 0.08;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+
+/* --- GLASSMORPHISM & UI POLISH --- */
+.glass-card {
+  background: rgba(255, 255, 255, 0.7) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.05) !important;
+  border-radius: 16px;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.glass-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.08) !important;
+}
+
+.glass-header {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+/* --- TRUE DARK GLASSMORPHISM (IMMERSIVE LANDING PAGE) --- */
+.true-glass {
+  background: rgba(0, 0, 0, 0.25) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3) !important;
+  border-radius: 16px;
+  transition: all 0.4s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.true-glass:hover {
+  background: rgba(0, 0, 0, 0.4) !important;
+  border: 1px solid rgba(255, 255, 255, 0.25) !important;
+  transform: translateY(-4px);
+  box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.5) !important;
+}
+
+/* --- AMBIENT GLOWS --- */
+.ambient-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(100px);
+  z-index: 0;
+  pointer-events: none;
+  animation: floatOrb 12s infinite alternate ease-in-out;
+}
+.ambient-crimson {
+  width: 45vw;
+  height: 45vw;
+  background: rgba(153, 27, 27, 0.18);
+}
+.ambient-gold {
+  width: 35vw;
+  height: 35vw;
+  background: rgba(250, 204, 21, 0.12);
+}
+
+@keyframes floatOrb {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(5%, 10%) scale(1.05); }
+  100% { transform: translate(-5%, -10%) scale(0.95); }
+}
+
+/* AOS Reveal Classes */
+.aos-element {
+  opacity: 0;
+  transform: translateY(30px);
+  transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.aos-element.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Gooey Tab (Fillet Effect for Minimized State) */
+.gooey-tab {
+  position: fixed;
+  z-index: 1048;
+  width: 90px;
+  height: 120px;
+  background-color: #fff;
+  border-top-left-radius: 60px;
+  border-bottom-left-radius: 60px;
+  filter: drop-shadow(-5px 0px 10px rgba(0,0,0,0.15));
+}
+
+.gooey-tab::before,
+.gooey-tab::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  width: 30px;
+  height: 30px;
+}
+
+/* Top Concave Curve */
+.gooey-tab::before {
+  top: -30px;
+  background: radial-gradient(circle at 0 0, transparent 30px, #fff 30.5px);
+}
+
+/* Bottom Concave Curve */
+.gooey-tab::after {
+  bottom: -30px;
+  background: radial-gradient(circle at 0 100%, transparent 30px, #fff 30.5px);
+}
+
+/* --- ATS RESUME PRINTING STYLES --- */
+@media print {
+  /* Hide unnecessary UI elements */
+  nav, .btn-group, button, .modal, .dashboard-tabs, .btn, .gooey-tab {
+    display: none !important;
+  }
+  
+  /* Make everything white background, black text */
+  body, .true-glass, .glass-card {
+    background: white !important;
+    color: black !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+  
+  /* Reformat layout for full-width A4 */
+  .col-lg-4, .col-lg-8, .row > * {
+    width: 100% !important;
+    max-width: 100% !important;
+    flex: 0 0 100% !important;
+    margin-bottom: 20px !important;
+  }
+  
+  .card {
+    padding: 0 !important;
+    margin-bottom: 20px !important;
+  }
+
+  /* Force clean printing */
+  @page {
+    margin: 1.5cm;
+    size: A4 portrait;
+  }
+}
+
+/* --- UI/UX Pro Max & Frontend Design Animations --- */
+
+/* Base animation classes */
+.animate-fade-up {
+  animation: fadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  opacity: 0; /* Starts hidden until animation finishes */
+}
+
+/* Staggered load for elements */
+.animate-fade-up-delay-1 { animation-delay: 0.1s; }
+.animate-fade-up-delay-2 { animation-delay: 0.2s; }
+.animate-fade-up-delay-3 { animation-delay: 0.3s; }
+
+@keyframes fadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Smooth hover transition for interactive elements */
+.transition-all {
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Reduced motion preference (Accessibility requirement) */
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .transition-all {
+    transition: none;
+  }
 }

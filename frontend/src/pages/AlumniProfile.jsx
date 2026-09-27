@@ -55,8 +55,11 @@ const AlumniProfile = () => {
   const [showEmpModal, setShowEmpModal] = useState(false);
   const [showTestModal, setShowTestModal] = useState(false);
   const [showProgModal, setShowProgModal] = useState(false);
+  const [showResumeModal, setShowResumeModal] = useState(false);
+  const [showForcePasswordModal, setShowForcePasswordModal] = useState(cachedUser?.requiresPasswordChange || false);
 
   // Form States - pre-seeded from cached user for instant readiness
+  const [passwordForm, setPasswordForm] = useState({ newPassword: '', confirmPassword: '' });
   const [empFormData, setEmpFormData] = useState({
     employment_status: cachedUser?.employmentStatus || 'Unemployed',
     employment_form: cachedUser?.employmentForm || 'Private',
@@ -87,6 +90,10 @@ const AlumniProfile = () => {
         setProfile(res.data.profile);
         localStorage.setItem('user', JSON.stringify(res.data.profile));
         setPrograms(res.data.programs);
+
+        if (res.data.profile.requiresPasswordChange) {
+          setShowForcePasswordModal(true);
+        }
         
         setEmpFormData({
           employment_status: res.data.profile.employmentStatus || 'Unemployed',
@@ -236,6 +243,35 @@ const AlumniProfile = () => {
     }
   };
 
+  const handleForcePasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      alert("Passwords do not match");
+      return;
+    }
+    if (passwordForm.newPassword.length < 8) {
+      alert("Password must be at least 8 characters long");
+      return;
+    }
+
+    try {
+      const token = localStorage.getItem('token');
+      await axios.post('http://localhost:5000/api/auth/change-password', {
+        newPassword: passwordForm.newPassword
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      alert('Password updated securely!');
+      setShowForcePasswordModal(false);
+      
+      const updatedUser = { ...profile, requiresPasswordChange: false };
+      setProfile(updatedUser);
+      localStorage.setItem('user', JSON.stringify(updatedUser));
+    } catch (err) {
+      alert(err.response?.data?.message || 'Error updating password');
+    }
+  };
+
   const handleAddProgram = async (e) => {
     e.preventDefault();
     try {
@@ -310,13 +346,19 @@ const AlumniProfile = () => {
             >
               <i className="bi bi-trophy-fill me-2"></i>SOP Leaderboard
             </button>
+            <button 
+              className="btn btn-sm rounded-pill fw-bold px-4 py-2 btn-light text-danger border-0 border-start"
+              onClick={() => setShowResumeModal(true)}
+            >
+              <i className="bi bi-filetype-pdf me-2"></i>ATS Resume Builder
+            </button>
           </div>
         </div>
         
         {activeTab === 'profile' ? (
         <div className="row g-4">
           <div className="col-lg-4">
-            <div className="card shadow-sm p-4 bg-white mb-4 text-center text-md-start">
+            <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4 text-center text-md-start">
               <div className="d-flex flex-column flex-md-row align-items-center gap-4 mb-3">
                 <div 
                   className="rounded-circle bg-light border shadow-sm d-flex align-items-center justify-content-center flex-shrink-0 position-relative overflow-hidden" 
@@ -350,10 +392,13 @@ const AlumniProfile = () => {
                 <div className="mb-2 small"><strong>Email:</strong> <span className="text-muted">{profile?.email}</span></div>
                 <div className="mb-2 small"><strong>Contact:</strong> <span className="text-muted">{profile?.contactNumber}</span></div>
                 <div className="mb-3 small"><strong>Birth Date:</strong> <span className="text-muted">{profile?.birthday ? new Date(profile.birthday).toLocaleDateString() : ''}</span></div>
+                <button onClick={() => setShowForcePasswordModal(true)} className="btn btn-outline-danger btn-sm w-100 fw-bold mt-2 rounded-pill">
+                  <i className="bi bi-key-fill me-1"></i> Change Password
+                </button>
               </div>
             </div>
 
-            <div className="card shadow-sm p-4 bg-white mb-4">
+            <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
               <div className="d-flex justify-content-between align-items-center mb-2">
                 <h6 className="fw-bold text-dark m-0"><i className="bi bi-star text-danger me-2"></i>Testimonial</h6>
                 <button onClick={() => setShowTestModal(true)} className={`btn btn-edit-pill ${profile?.testimonial ? 'btn-outline-danger' : 'btn-success'}`} style={{ fontSize: '0.8rem', padding: '0.35rem 0.85rem', borderRadius: '50rem', fontWeight: '600' }}>
@@ -373,7 +418,7 @@ const AlumniProfile = () => {
               </div>
             </div>
 
-            <div className="card shadow-sm p-4 bg-white mb-4">
+            <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
               <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
                 <h6 className="fw-bold text-dark m-0"><i className="bi bi-briefcase text-danger me-2"></i>Employment Status</h6>
                 <button onClick={() => setShowEmpModal(true)} className="btn btn-outline-danger btn-edit-pill" style={{ fontSize: '0.8rem', padding: '0.35rem 0.85rem', borderRadius: '50rem', fontWeight: '600' }}>
@@ -385,7 +430,7 @@ const AlumniProfile = () => {
               <div className="mb-0 small"><strong>Scope Arena:</strong> <span className="text-muted">{profile?.employmentStage || 'N/A'}</span></div>
             </div>
             
-             <div className="card shadow-sm p-4 bg-white mb-4 border-0" style={{ borderRadius: '16px' }}>
+             <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4 border-0" style={{ borderRadius: '16px' }}>
               <div className="d-flex justify-content-between align-items-center mb-3">
                 <h6 className="fw-bold text-dark m-0 d-flex align-items-center">
                   <div className="bg-danger text-white rounded-circle d-flex align-items-center justify-content-center me-2 shadow-sm" style={{ width: '28px', height: '28px' }}>
@@ -428,94 +473,19 @@ const AlumniProfile = () => {
               </div>
             </div>
             
-            {profile?.employmentStatus !== 'Employed' && (
-             <div className="card shadow-sm p-4 bg-white mb-4 border-0" style={{ borderRadius: '16px', background: 'linear-gradient(145deg, #ffffff, #f8fafc)' }}>
-              <div className="d-flex justify-content-between align-items-center mb-3">
-                <h6 className="fw-bold text-dark m-0 d-flex align-items-center">
-                  <div className="bg-primary text-white rounded-circle d-flex align-items-center justify-content-center me-2 shadow-sm" style={{ width: '28px', height: '28px' }}>
-                    <i className="bi bi-graph-up-arrow" style={{ fontSize: '0.85rem' }}></i>
-                  </div>
-                  Employability Rate
-                </h6>
-              </div>
-              <p className="text-muted mb-4 small">Based on Random Forest ML analysis of your TESDA certifications and graduation cohort.</p>
-              
-              <div className="text-center">
-                {analyticsLoading ? (
-                  <div className="py-4 border border-dashed rounded-3" style={{ backgroundColor: '#f8fafc' }}>
-                    <div className="spinner-border spinner-border-sm text-primary mb-2" role="status"></div>
-                    <div className="small text-muted fw-medium">Running MCPII Model...</div>
-                  </div>
-                ) : mlError ? (
-                  <div className="py-4 border border-danger border-dashed rounded-3 bg-danger bg-opacity-10 text-danger">
-                    <i className="bi bi-exclamation-triangle-fill mb-2 fs-3 d-block"></i>
-                    <div className="small fw-medium">Analytics Engine Offline</div>
-                  </div>
-                ) : analytics && analytics.employabilityRate !== undefined ? (
-                  <div className="p-4 rounded-4 shadow-sm position-relative overflow-hidden" style={{ backgroundColor: analytics.employabilityRate >= 75 ? '#f0fdf4' : analytics.employabilityRate >= 50 ? '#fffbeb' : '#fef2f2', border: `1px solid ${analytics.employabilityRate >= 75 ? '#bbf7d0' : analytics.employabilityRate >= 50 ? '#fef08a' : '#fecaca'}` }}>
-                    <div className="d-flex flex-column align-items-center mb-4">
-                      <div className="position-relative d-flex align-items-center justify-content-center mb-3" style={{ width: '120px', height: '120px' }}>
-                        <svg className="w-100 h-100 position-absolute" viewBox="0 0 36 36">
-                          <path
-                            className="text-white"
-                            style={{ fill: 'none', stroke: '#e2e8f0', strokeWidth: '3' }}
-                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                          />
-                          <path
-                            style={{ fill: 'none', stroke: analytics.employabilityRate >= 75 ? '#16a34a' : analytics.employabilityRate >= 50 ? '#d97706' : '#dc2626', strokeWidth: '3', strokeDasharray: `${analytics.employabilityRate}, 100`, strokeLinecap: 'round', transition: 'stroke-dasharray 1s ease-out' }}
-                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                          />
-                        </svg>
-                        <h2 className={`fw-bolder m-0 position-absolute ${analytics.employabilityRate >= 75 ? 'text-success' : analytics.employabilityRate >= 50 ? 'text-warning' : 'text-danger'}`} style={{ fontSize: '1.75rem' }}>
-                          {analytics.employabilityRate}%
-                        </h2>
-                      </div>
-                      <h5 className={`fw-bold mb-1 ${analytics.employabilityRate >= 75 ? 'text-success' : analytics.employabilityRate >= 50 ? 'text-warning' : 'text-danger'}`}>
-                        {analytics.employabilityRate >= 75 ? 'Highly Hirable' : analytics.employabilityRate >= 50 ? 'Market Ready' : 'Needs Upskilling'}
-                      </h5>
-                      <span className="small text-muted fw-medium">MCPII Algorithm Score</span>
-                    </div>
-
-                    {/* Actionable Recommendations */}
-                    {analytics.hirabilityRecommendations && analytics.hirabilityRecommendations.length > 0 && (
-                        <div className="text-start mt-2">
-                            <h6 className="fw-bold text-dark small mb-2"><i className="bi bi-lightbulb-fill text-warning me-2"></i>Steps to Boost Hirability:</h6>
-                            <div className="d-flex flex-column gap-2">
-                                {analytics.hirabilityRecommendations.map((rec, i) => (
-                                    <div key={i} className="bg-white rounded p-2 shadow-sm border">
-                                        <div className="d-flex justify-content-between align-items-center mb-1">
-                                            <span className="small fw-bold text-dark">{rec.action}</span>
-                                            <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25">{rec.boost}</span>
-                                        </div>
-                                        <div className="small text-muted" style={{fontSize: '0.75rem'}}>{rec.reason}</div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="py-4 text-muted small border border-dashed rounded-3" style={{ backgroundColor: '#f8fafc' }}>
-                    <i className="bi bi-clock-history d-block mb-2" style={{ fontSize: '1.5rem', opacity: 0.5 }}></i>
-                    Insufficient data for prediction.
-                  </div>
-                )}
-              </div>
-            </div>
-            )}
           </div>
 
           <div className="col-lg-8">
-            <div className="card shadow-sm p-4 bg-white">
+            <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
               <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
                 <h5 className="fw-bold text-dark m-0"><i className="bi bi-award text-danger me-2"></i>Registered Programs</h5>
                 <button onClick={() => setShowProgModal(true)} className="btn btn-primary btn-sm fw-semibold rounded-3 px-3">
                   <i className="bi bi-plus-circle me-1"></i>Add SOP Program
                 </button>
               </div>
-              <div className="table-responsive">
+              <div className="table-responsive rounded border" style={{ maxHeight: '300px', overflowY: 'auto' }}>
                 <table className="table table-striped table-hover align-middle mb-0">
-                  <thead className="table-light">
+                  <thead className="table-light sticky-top" style={{ zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
                     <tr>
                       <th>Program Course Track</th>
                       <th>TESDA Certification</th>
@@ -545,17 +515,133 @@ const AlumniProfile = () => {
                       ))
                     ) : (
                       <tr>
-                        <td colSpan="4" className="text-center text-muted small py-3">No programs registered yet.</td>
+                        <td colSpan="4" className="text-center text-muted small py-4">No programs registered yet.</td>
                       </tr>
                     )}
                   </tbody>
                 </table>
               </div>
             </div>
+
+            {profile?.employmentStatus !== 'Employed' && (
+             <div className="card glass-card animate-fade-up shadow-sm p-0 mb-4 border-0 overflow-hidden" style={{ borderRadius: '16px' }}>
+              <div className="p-4" style={{ background: 'linear-gradient(135deg, #1e293b, #0f172a)' }}>
+                <div className="d-flex justify-content-between align-items-center mb-1">
+                  <h5 className="fw-bold text-white m-0 d-flex align-items-center">
+                    <div className="bg-white bg-opacity-25 text-white rounded-circle d-flex align-items-center justify-content-center me-3 shadow-sm" style={{ width: '36px', height: '36px', backdropFilter: 'blur(5px)' }}>
+                      <i className="bi bi-graph-up-arrow" style={{ fontSize: '1.1rem' }}></i>
+                    </div>
+                    Dynamic Employability Rating
+                  </h5>
+                </div>
+                <p className="text-white text-opacity-75 mb-0 small ms-5 ps-1">Powered by Random Forest ML & MiniLM Semantic AI Engine</p>
+              </div>
+              
+              <div className="p-4 bg-white text-center">
+                {analyticsLoading ? (
+                  <div className="py-5">
+                    <div className="spinner-border text-primary mb-3" style={{ width: '3rem', height: '3rem' }} role="status"></div>
+                    <div className="text-muted fw-medium fs-5">Analyzing credentials...</div>
+                  </div>
+                ) : mlError ? (
+                  <div className="py-4 text-danger">
+                    <i className="bi bi-exclamation-triangle-fill mb-2 fs-1 d-block"></i>
+                    <div className="fw-medium fs-5">Analytics Engine Offline</div>
+                  </div>
+                ) : analytics && analytics.employabilityRate !== undefined ? (
+                  <div className="row g-4 align-items-center">
+                    <div className="col-md-5 border-end">
+                      <div className="d-flex flex-column align-items-center">
+                        <div className="position-relative d-flex align-items-center justify-content-center mb-3" style={{ width: '150px', height: '150px' }}>
+                          <svg className="w-100 h-100 position-absolute" viewBox="0 0 36 36">
+                            <path
+                              className="text-white"
+                              style={{ fill: 'none', stroke: '#f1f5f9', strokeWidth: '3' }}
+                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                            />
+                            <path
+                              style={{ fill: 'none', stroke: analytics.employabilityRate >= 75 ? '#10b981' : analytics.employabilityRate >= 50 ? '#f59e0b' : '#ef4444', strokeWidth: '3', strokeDasharray: `${analytics.employabilityRate}, 100`, strokeLinecap: 'round', transition: 'stroke-dasharray 1.5s ease-out' }}
+                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                            />
+                          </svg>
+                          <h1 className={`fw-bolder m-0 position-absolute ${analytics.employabilityRate >= 75 ? 'text-success' : analytics.employabilityRate >= 50 ? 'text-warning' : 'text-danger'}`} style={{ fontSize: '2.5rem' }}>
+                            {analytics.employabilityRate}%
+                          </h1>
+                        </div>
+                        <h4 className={`fw-bold mb-1 ${analytics.employabilityRate >= 75 ? 'text-success' : analytics.employabilityRate >= 50 ? 'text-warning' : 'text-danger'}`}>
+                          {analytics.employabilityRate >= 75 ? 'Highly Hirable' : analytics.employabilityRate >= 50 ? 'Market Ready' : 'Needs Upskilling'}
+                        </h4>
+                        <span className="badge bg-secondary bg-opacity-10 text-secondary border mt-1 px-3 py-2 rounded-pill">PTEI Algorithm Score</span>
+                        
+                        <div className="mt-3 px-3 text-center text-muted" style={{ fontSize: '0.7rem', lineHeight: '1.4' }}>
+                          {analytics.employabilityRate >= 75 ? (
+                            <span><i className="bi bi-info-circle me-1"></i>Exceeds baseline PQF requirements via multi-disciplinary skilling.</span>
+                          ) : analytics.employabilityRate >= 50 ? (
+                            <span><i className="bi bi-info-circle me-1"></i>Officially aligned with <strong>Philippine Qualifications Framework (PQF) Level 2</strong>. Certified for entry-level employment.</span>
+                          ) : (
+                            <span><i className="bi bi-info-circle me-1"></i>Lacks formal PQF-aligned certification required by standard industry employers.</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="col-md-7 text-start ps-md-4">
+                      {analytics.hirabilityRecommendations && analytics.hirabilityRecommendations.length > 0 && (
+                          <div>
+                              <h5 className="fw-bold text-dark mb-3"><i className="bi bi-robot text-primary me-2"></i>AI Career Action Plan</h5>
+                              <div className="accordion" id="actionPlanAccordion">
+                                  {analytics.hirabilityRecommendations.map((rec, i) => (
+                                      <div key={i} className="accordion-item position-relative bg-light rounded-4 border border-light shadow-sm mb-3 overflow-hidden" style={{ transition: 'all 0.2s ease', border: 'none' }} onMouseOver={e => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={e => e.currentTarget.style.transform = 'translateY(0)'}>
+                                          <div className="position-absolute top-0 start-0 h-100 rounded-start-4" style={{ width: '4px', backgroundColor: '#3b82f6', zIndex: 10 }}></div>
+                                          <h2 className="accordion-header" id={`headingAction${i}`}>
+                                            <button className="accordion-button collapsed bg-transparent shadow-none fw-bold text-dark ps-4 py-3" type="button" data-bs-toggle="collapse" data-bs-target={`#collapseAction${i}`} aria-expanded="false" aria-controls={`collapseAction${i}`} style={{ border: 'none' }}>
+                                              <div className="d-flex justify-content-between align-items-center w-100 pe-2">
+                                                <span className="pe-3"><i className="bi bi-check2-circle text-primary me-2"></i>Action Step {i + 1}</span>
+                                                <span className="badge bg-primary text-white shadow-sm" style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>{rec.boost} Boost</span>
+                                              </div>
+                                            </button>
+                                          </h2>
+                                          <div id={`collapseAction${i}`} className="accordion-collapse collapse" aria-labelledby={`headingAction${i}`} data-bs-parent="#actionPlanAccordion">
+                                            <div className="accordion-body border-top ps-4 py-3 small text-muted bg-white" style={{ lineHeight: '1.6' }}>
+                                              <div className="mb-3">
+                                                <strong className="text-dark d-block mb-1"><i className="bi bi-bullseye text-danger me-2"></i>What to do:</strong>
+                                                <span className="text-dark">{rec.action}</span>
+                                              </div>
+                                              <div className="mb-3">
+                                                <strong className="text-dark d-block mb-1"><i className="bi bi-lightbulb-fill text-warning me-2"></i>Why this helps:</strong>
+                                                {rec.reason}
+                                              </div>
+                                              {rec.source && (
+                                                <div className="mt-2 pt-2 border-top border-dashed">
+                                                  <span className="badge bg-secondary bg-opacity-10 text-secondary border d-inline-flex align-items-center gap-1 px-2 py-1">
+                                                    <i className="bi bi-shield-check text-success"></i>
+                                                    Verified Source: {rec.source}
+                                                  </span>
+                                                </div>
+                                              )}
+                                            </div>
+                                          </div>
+                                      </div>
+                                  ))}
+                              </div>
+                          </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="py-5 text-muted">
+                    <i className="bi bi-clock-history d-block mb-3 text-secondary" style={{ fontSize: '3rem', opacity: 0.3 }}></i>
+                    <h5 className="fw-medium">Awaiting Data</h5>
+                    <p className="small mb-0">Register a program to generate your personalized MCPII rating.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+            )}
           </div>
         </div>
         ) : (
-          <div className="card shadow-sm border-0 p-4 bg-white" style={{ borderRadius: '15px' }}>
+          <div className="card glass-card animate-fade-up shadow-sm border-0 p-4 bg-white" style={{ borderRadius: '15px' }}>
             <h4 className="fw-bold text-dark mb-4"><i className="bi bi-bar-chart-fill text-danger me-2"></i>SOP Program Leaderboard</h4>
             <p className="text-muted small mb-4">
               Programs are ranked based on the Multi-Criteria Program Impact Index (MCPII). 
@@ -890,6 +976,141 @@ const AlumniProfile = () => {
                   <button type="submit" className="btn btn-primary btn-sm fw-bold px-3 shadow-sm">Save Program</button>
                 </div>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- EDITABLE ATS RESUME BUILDER MODAL --- */}
+      {showResumeModal && (
+        <div className="position-fixed top-0 start-0 w-100 h-100 bg-white" style={{ zIndex: 9999, overflowY: 'auto' }}>
+          <div className="container py-4 d-print-none">
+            <div className="d-flex justify-content-between align-items-center mb-4">
+              <h4 className="m-0 fw-bold"><i className="bi bi-file-earmark-person me-2 text-danger"></i>ATS Resume Builder</h4>
+              <div>
+                <button onClick={() => setShowResumeModal(false)} className="btn btn-outline-secondary me-2">Close</button>
+                <button onClick={() => window.print()} className="btn btn-danger"><i className="bi bi-printer-fill me-2"></i>Download PDF</button>
+              </div>
+            </div>
+            <div className="card shadow-sm border-0 mb-4 rounded-4" style={{ backgroundColor: '#f8fafc' }}>
+              <div className="card-body p-4">
+                <h5 className="fw-bold text-dark mb-3"><i className="bi bi-robot text-primary me-2"></i>ATS Optimization Guide</h5>
+                <p className="text-muted small mb-4">Applicant Tracking Systems (ATS) are AI bots that read your resume before a human does. To ensure you pass the bot and get hired, <strong>click the text below to edit your resume</strong> using these strict rules:</p>
+                <div className="row g-4">
+                  <div className="col-md-4">
+                    <div className="d-flex gap-3">
+                      <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '40px', height: '40px' }}><i className="bi bi-text-paragraph text-danger"></i></div>
+                      <div>
+                        <h6 className="fw-bold mb-1" style={{ fontSize: '0.9rem' }}>1. Action Verbs First</h6>
+                        <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>Instead of saying "I know how to cook", type <strong>"Executed culinary operations..."</strong> Begin every bullet point with a strong action verb.</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-md-4">
+                    <div className="d-flex gap-3">
+                      <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '40px', height: '40px' }}><i className="bi bi-hash text-danger"></i></div>
+                      <div>
+                        <h6 className="fw-bold mb-1" style={{ fontSize: '0.9rem' }}>2. Use Exact Keywords</h6>
+                        <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>If a job post asks for <em>"Inventory Management"</em>, literally type <strong>"Inventory Management"</strong> in your Skills section. Don't use synonyms.</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-md-4">
+                    <div className="d-flex gap-3">
+                      <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '40px', height: '40px' }}><i className="bi bi-x-circle text-danger"></i></div>
+                      <div>
+                        <h6 className="fw-bold mb-1" style={{ fontSize: '0.9rem' }}>3. Keep it Minimal</h6>
+                        <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>ATS bots hate charts, columns, or pictures. This template is intentionally black-and-white and single-column to guarantee 100% readability by AI.</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          {/* Printable Area */}
+          <div className="resume-printable-area mx-auto bg-white mb-5" style={{ maxWidth: '800px', padding: '40px', boxShadow: '0 0 15px rgba(0,0,0,0.1)', minHeight: '1050px' }}>
+            <div contentEditable suppressContentEditableWarning className="outline-none" style={{ outline: 'none', cursor: 'text' }}>
+              <h1 className="text-center fw-bold mb-1 text-uppercase" style={{ fontSize: '2.5rem', letterSpacing: '2px', fontFamily: 'Arial, sans-serif' }}>{profile?.firstName} {profile?.lastName}</h1>
+              <p className="text-center mb-4 text-muted" style={{ fontSize: '1rem', fontFamily: 'Arial, sans-serif' }}>
+                {profile?.email} | {profile?.contactNumber || '09XX-XXX-XXXX'} | Philippines
+              </p>
+              
+              <h4 className="border-bottom border-dark pb-1 mb-3 text-uppercase fw-bold" style={{ fontSize: '1.2rem', fontFamily: 'Arial, sans-serif' }}>Professional Summary</h4>
+              <p style={{ fontFamily: 'Arial, sans-serif', lineHeight: '1.6' }}>
+                {profile?.testimonial ? profile.testimonial : "Dedicated and highly skilled vocational professional with extensive training from the EARIST Special Opportunity Program. Proven ability to adhere to industry standards and deliver high-quality results. Seeking to leverage technical competencies and problem-solving skills in a dynamic employment environment."}
+              </p>
+              
+              <h4 className="border-bottom border-dark pb-1 mb-3 mt-4 text-uppercase fw-bold" style={{ fontSize: '1.2rem', fontFamily: 'Arial, sans-serif' }}>Education & Certifications</h4>
+              {programs && programs.length > 0 ? programs.map((prog, idx) => (
+                <div key={idx} className="mb-3">
+                  <div className="d-flex justify-content-between fw-bold" style={{ fontFamily: 'Arial, sans-serif', fontSize: '1.1rem' }}>
+                    <span>{prog.programTaken}</span>
+                    <span>Class of {prog.yearGraduated}</span>
+                  </div>
+                  <div className="fst-italic mb-1 text-muted" style={{ fontFamily: 'Arial, sans-serif' }}>EARIST Special Opportunity Program</div>
+                  <ul style={{ fontFamily: 'Arial, sans-serif', margin: 0, paddingLeft: '20px', lineHeight: '1.6' }}>
+                    {prog.tesdaCertification && prog.tesdaCertification !== 'None' && (
+                      <li><strong>National Certification:</strong> {prog.tesdaCertification}</li>
+                    )}
+                    {prog.attainedSkills && (
+                      <li><strong>Core Skills Attained:</strong> {prog.attainedSkills}</li>
+                    )}
+                    {prog.assessmentResult && prog.assessmentResult !== 'N/A' && (
+                      <li><strong>Assessment Rating:</strong> {prog.assessmentResult}</li>
+                    )}
+                  </ul>
+                </div>
+              )) : (
+                <p style={{ fontFamily: 'Arial, sans-serif' }}>No formal program data available.</p>
+              )}
+              
+              <h4 className="border-bottom border-dark pb-1 mb-3 mt-4 text-uppercase fw-bold" style={{ fontSize: '1.2rem', fontFamily: 'Arial, sans-serif' }}>Core Competencies</h4>
+              <ul style={{ fontFamily: 'Arial, sans-serif', columnCount: 2, paddingLeft: '20px', lineHeight: '1.8' }}>
+                <li>Industry Standard Compliance</li>
+                <li>Technical Troubleshooting</li>
+                <li>Workplace Safety Protocols</li>
+                <li>Cross-functional Teamwork</li>
+                <li>Adaptive Problem Solving</li>
+                <li>Time Management</li>
+              </ul>
+              
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Force Change Password Modal (Phase 2 Security) */}
+      {showForcePasswordModal && (
+        <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.7)', zIndex: 1050 }}>
+          <div className="modal-dialog modal-dialog-centered animate-fade-up">
+            <div className="card shadow-lg border-0 rounded-4 overflow-hidden w-100" style={{ pointerEvents: 'auto' }}>
+              <div className="card-header bg-danger text-white border-0 py-3 d-flex justify-content-between align-items-center">
+                <h5 className="mb-0 fw-bold"><i className="bi bi-shield-lock-fill me-2"></i>Security Requirement</h5>
+                {!profile?.requiresPasswordChange && (
+                   <button type="button" className="btn-close btn-close-white" onClick={() => setShowForcePasswordModal(false)}></button>
+                )}
+              </div>
+              <div className="card-body p-4">
+                {profile?.requiresPasswordChange && (
+                  <div className="alert alert-warning mb-4">
+                    <i className="bi bi-exclamation-triangle-fill me-2"></i>
+                    For your security, you must change your auto-generated default password before accessing your dashboard.
+                  </div>
+                )}
+                <form onSubmit={handleForcePasswordSubmit}>
+                  <div className="mb-3">
+                    <label className="form-label fw-bold text-secondary">New Password</label>
+                    <input type="password" required minLength="8" className="form-control form-control-lg" value={passwordForm.newPassword} onChange={e => setPasswordForm({...passwordForm, newPassword: e.target.value})} placeholder="Minimum 8 characters" />
+                  </div>
+                  <div className="mb-4">
+                    <label className="form-label fw-bold text-secondary">Confirm New Password</label>
+                    <input type="password" required minLength="8" className="form-control form-control-lg" value={passwordForm.confirmPassword} onChange={e => setPasswordForm({...passwordForm, confirmPassword: e.target.value})} placeholder="Re-type password" />
+                  </div>
+                  <button type="submit" className="btn btn-danger btn-lg w-100 fw-bold rounded-3">Update Password & Continue <i className="bi bi-arrow-right-circle ms-2"></i></button>
+                </form>
+              </div>
             </div>
           </div>
         </div>

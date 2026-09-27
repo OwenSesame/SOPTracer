@@ -10,6 +10,16 @@ echo.
 echo [1/3] Installing Backend Dependencies (Node.js)...
 cd backend
 call npm install
+if not exist uploads (
+    echo Creating uploads directory for announcements...
+    mkdir uploads
+)
+if not exist .env (
+    echo Creating default .env file...
+    echo PORT=5000 > .env
+    echo MONGO_URI=mongodb://localhost:27017/SOPTracer >> .env
+    echo JWT_SECRET=fallback_secret_for_development_only >> .env
+)
 cd ..
 echo Backend dependencies installed successfully!
 echo.
