@@ -44,5 +44,6 @@ Thumbs.db
 SOP-Alumni.zip
 
 data/
-backend/uploads/
+backend/uploads/*
+!backend/uploads/default-banner.png
 

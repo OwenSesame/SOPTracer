@@ -7,6 +7,7 @@ const Register = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successData, setSuccessData] = useState(null);
+  const [copied, setCopied] = useState(false);
 
   // Form Data
   const [formData, setFormData] = useState({
@@ -18,6 +19,7 @@ const Register = () => {
     birthday: '',
     email: '',
     contact_number: '',
+    password: '',
     privacy_consent: false
   });
 
@@ -46,9 +48,9 @@ const Register = () => {
   };
 
   return (
-    <div className="bg-light min-vh-100">
-      <div className="container mt-5 mb-5">
-        <div className="registration-wrapper" style={{ maxWidth: '700px', margin: '0 auto' }}>
+    <div className="min-vh-100 py-4 py-md-5" style={{ backgroundColor: '#eaedf2' }}>
+      <div className="container">
+        <div className="registration-wrapper" style={{ maxWidth: '720px', margin: '0 auto' }}>
           
           {error && (
             <div className="alert alert-danger alert-dismissible fade show shadow-sm mb-4" role="alert">
@@ -57,7 +59,7 @@ const Register = () => {
             </div>
           )}
           
-          <div className="text-center mb-3">
+          <div className="text-center mb-4">
             <div className="d-flex justify-content-center align-items-center gap-3 mb-3">
               <img src="/img/earist.png" alt="earist-logo" style={{ height: '90px', width: 'auto', objectFit: 'contain' }} />
               <img src="/img/sop.png" alt="sop-logo" style={{ height: '90px', width: 'auto', objectFit: 'contain' }} />
@@ -65,10 +67,11 @@ const Register = () => {
             <h2 className="fw-bold tracking-tight" style={{ color: '#0f172a' }}>EARIST - SOP Alumni Portal</h2>
           </div>
 
-          <div className="card shadow-sm p-4 p-md-5 bg-white rounded-4 border-0">
+          <div className="card p-4 p-md-5 bg-white rounded-4 position-relative overflow-hidden" style={{ border: '1px solid #cbd5e1', boxShadow: '0 10px 30px -5px rgba(15, 23, 42, 0.08), 0 4px 12px -2px rgba(15, 23, 42, 0.05)' }}>
+            <div className="position-absolute top-0 start-0 w-100" style={{ height: '5px', backgroundColor: '#991b1b' }}></div>
             <form onSubmit={handleRegister}>
-              <h4 className="fw-bold mb-1">Create Account</h4>
-              <p className="text-muted mb-4">Register your personal profile details to setup your alumnus access tracking account parameters.</p>
+              <h4 className="fw-bold mb-1 text-dark">Create Account</h4>
+              <p className="text-muted mb-4 small">Register your personal profile details to setup your alumnus access tracking account parameters.</p>
 
               <div className="row g-3 mb-3">
                 <div className="col-md-4">
@@ -89,14 +92,14 @@ const Register = () => {
                 <div className="col-md-6">
                   <label className="form-label fw-medium">Desired Username</label>
                   <div className="input-group">
-                    <span className="input-group-text bg-light text-muted"><i className="bi bi-person"></i></span>
+                    <span className="input-group-text text-secondary" style={{ backgroundColor: '#f1f5f9', borderColor: '#cbd5e1' }}><i className="bi bi-person"></i></span>
                     <input type="text" name="username" className="form-control" placeholder="e.g., juandelacruz" required autoComplete="off" value={formData.username} onChange={handleChange} />
                   </div>
                 </div>
                 <div className="col-md-6">
                   <label className="form-label fw-medium">EARIST Student Number</label>
                   <div className="input-group">
-                    <span className="input-group-text bg-light text-muted"><i className="bi bi-hash"></i></span>
+                    <span className="input-group-text text-secondary" style={{ backgroundColor: '#f1f5f9', borderColor: '#cbd5e1' }}><i className="bi bi-hash"></i></span>
                     <input type="text" name="student_number" className="form-control" placeholder="e.g., 234-03145M" required autoComplete="off" value={formData.student_number} onChange={handleChange} />
                   </div>
                 </div>
@@ -107,7 +110,7 @@ const Register = () => {
                 <input type="date" name="birthday" className="form-control" required value={formData.birthday} onChange={handleChange} />
               </div>
 
-              <div className="row g-3 mb-4">
+              <div className="row g-3 mb-3">
                 <div className="col-md-6">
                   <label className="form-label fw-medium">Email Address</label>
                   <input type="email" name="email" className="form-control" placeholder="name@example.com" required autoComplete="off" value={formData.email} onChange={handleChange} />
@@ -118,8 +121,32 @@ const Register = () => {
                 </div>
               </div>
 
+              <div className="mb-4">
+                <label className="form-label fw-medium d-flex justify-content-between align-items-center">
+                  <span>Create Account Password</span>
+                  <span className="badge bg-light text-secondary border fw-normal">Optional</span>
+                </label>
+                <div className="input-group">
+                  <span className="input-group-text text-secondary" style={{ backgroundColor: '#f1f5f9', borderColor: '#cbd5e1' }}>
+                    <i className="bi bi-lock"></i>
+                  </span>
+                  <input 
+                    type="password" 
+                    name="password" 
+                    className="form-control" 
+                    placeholder="Enter password (e.g., password123) or leave blank to auto-generate" 
+                    autoComplete="new-password" 
+                    value={formData.password} 
+                    onChange={handleChange} 
+                  />
+                </div>
+                <div className="form-text small text-muted">
+                  If left empty, a secure temporary password will be auto-generated for you.
+                </div>
+              </div>
+
               {/* Mandatory Data Privacy Act Disclosure Box */}
-              <div className="card bg-light border p-3 mb-4 rounded-3">
+              <div className="p-3 mb-4 rounded-3 border" style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}>
                 <h6 className="fw-bold mb-2 small text-dark d-flex align-items-center">
                   <i className="bi bi-shield-lock-fill text-primary me-2"></i> Data Privacy Notice
                 </h6>
@@ -160,13 +187,27 @@ const Register = () => {
 
                 <div className="bg-light rounded p-3 mb-4 text-start border">
                   <div className="mb-2">
-                    <span className="text-muted small d-block">Username:</span>
+                    <span className="text-muted small d-block">Username / Login ID:</span>
                     <strong className="text-dark fs-5">{successData?.username}</strong>
                   </div>
-                  <div>
+                  <div className="mb-3">
                     <span className="text-muted small d-block">Password:</span>
                     <code className="text-danger fs-5 fw-bold bg-white px-2 py-1 rounded border border-danger-subtle">{successData?.password}</code>
                   </div>
+                  <button 
+                    type="button" 
+                    className="btn btn-sm btn-outline-secondary w-100"
+                    onClick={() => {
+                      if (successData) {
+                        navigator.clipboard.writeText(`Username: ${successData.username}\nPassword: ${successData.password}`);
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 2500);
+                      }
+                    }}
+                  >
+                    <i className={`bi ${copied ? 'bi-check2' : 'bi-clipboard'} me-1`}></i>
+                    {copied ? 'Copied to Clipboard!' : 'Copy Credentials'}
+                  </button>
                 </div>
 
                 <Link to="/login" className="btn btn-success w-100 btn-lg fs-6 fw-semibold shadow-sm">

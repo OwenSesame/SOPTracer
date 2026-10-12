@@ -10,8 +10,9 @@ const Login = () => {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
-    // Announcement states
+    // Announcement and Program states
     const [announcements, setAnnouncements] = useState([]);
+    const [activePrograms, setActivePrograms] = useState([]);
     const [currentAnnouncementIndex, setCurrentAnnouncementIndex] = useState(0);
     const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
 
@@ -27,33 +28,6 @@ const Login = () => {
     const [selectedProgram, setSelectedProgram] = useState(null);
     const [selectedLeader, setSelectedLeader] = useState(null);
 
-    const sopPrograms = [
-        { id: 'adv_baking', title: 'Advance Baking', icon: 'bi-cake2', brief: 'Master advanced techniques in baking.', details: 'The Advance Baking program focuses on intricate pastry arts, artisan bread making, and advanced dessert presentation. Designed for those seeking careers as professional pastry chefs. Aligned with Bread and Pastry Production NC II.' },
-        { id: 'auto_serv', title: 'Automotive Servicing', icon: 'bi-car-front', brief: 'Expertise in vehicle diagnostics and repair.', details: 'This program provides comprehensive training in automotive electrical systems, engine repair, and vehicle maintenance, preparing graduates for the fast-paced automotive service industry. Aligned with Automotive Servicing NC II.' },
-        { id: 'bartending', title: 'Bartending', icon: 'bi-cup-straw', brief: 'Art of mixology and beverage preparation.', details: 'Learn the craft of creating classic and modern cocktails. The Bartending program emphasizes beverage knowledge, customer service, and bar operations compliant with international hospitality standards. Aligned with Bartending NC II.' },
-        { id: 'basic_comp', title: 'Basic Computer', icon: 'bi-pc-display', brief: 'Fundamental digital literacy skills.', details: 'Designed for beginners, this course covers essential computer operations, internet navigation, and proficiency in standard office productivity software. Aligned with Computer Systems Servicing (CSS) NC II.' },
-        { id: 'basic_cad', title: 'Basic Computer Aided Design w/ Drafting', icon: 'bi-vector-pen', brief: 'Introduction to technical drafting.', details: 'Learn the principles of technical drawing and basic CAD software operations, essential for entering fields like architecture, engineering, and industrial design. Aligned with Technical Drafting NC II.' },
-        { id: 'basic_elec', title: 'Basic Electronics', icon: 'bi-cpu', brief: 'Core concepts in electronic circuits.', details: 'A foundational program covering circuit fundamentals, electronic component identification, soldering techniques, and basic troubleshooting. Aligned with Electronic Products Assembly and Servicing (EPAS) NC II.' },
-        { id: 'bookkeeping', title: 'Bookkeeping', icon: 'bi-journal-check', brief: 'Maintain precise financial records.', details: 'Train in financial transaction recording, ledger management, and financial reporting. This program aligns with industry accounting standards to produce reliable bookkeepers. Aligned with Bookkeeping NC III.' },
-        { id: 'bpp', title: 'Bread and Pastry Production', icon: 'bi-cake2', brief: 'Develop baking fundamentals and pastry creation.', details: 'A hands-on program focused on the preparation and presentation of breads, pastries, and other bakery products, adhering to strict hygiene and quality standards. Aligned with Bread and Pastry Production NC II.' },
-        { id: 'cad_app', title: 'Computer Aided Design w/ Application', icon: 'bi-bezier2', brief: 'Advanced digital drafting solutions.', details: 'An intensive course focusing on complex 2D and 3D modeling using industry-standard CAD applications, preparing students for professional drafting careers. Aligned with advanced Technical Drafting NC II standards.' },
-        { id: 'comp_prog', title: 'Computer Programming', icon: 'bi-code-slash', brief: 'Logic and software development.', details: 'Master core programming languages, algorithms, and software development lifecycles. This program equips learners to build reliable software solutions and is aligned with TESDA Programming NC IV standards.' },
-        { id: 'css', title: 'Computer System Servicing', icon: 'bi-motherboard', brief: 'Learn hardware troubleshooting and networking.', details: 'Equips learners with essential skills to install, configure, and troubleshoot computer systems and networks, perfectly aligned with Computer Systems Servicing NC II standards.' },
-        { id: 'cookery', title: 'Cookery', icon: 'bi-egg-fried', brief: 'Culinary skills for commercial kitchens.', details: 'Dive into commercial food preparation, hot and cold kitchen operations, and culinary techniques required to thrive in professional culinary environments. Aligned with Cookery NC II.' },
-        { id: 'eim', title: 'Electrical Installation and Maintenance', icon: 'bi-lightning-charge', brief: 'Acquire critical skills in electrical safety.', details: 'Provides robust training in residential and commercial electrical wiring. Emphasizes strict safety protocols, circuit installation, and maintenance. Aligned with Electrical Installation and Maintenance NC II.' },
-        { id: 'emerg_serv', title: 'Emergency Services', icon: 'bi-heart-pulse', brief: 'First response and disaster management.', details: 'Comprehensive training in basic life support, emergency response, and rescue operations to prepare individuals for high-stakes emergency situations. Aligned with Emergency Medical Services NC II.' },
-        { id: 'events_mgt', title: 'Events Management', icon: 'bi-calendar-event', brief: 'Plan and execute successful events.', details: 'Learn the intricacies of event planning, coordination, supplier management, and execution for corporate, social, and public events. Aligned with Events Management Services NC III.' },
-        { id: 'fbs', title: 'Food And Beverages Services', icon: 'bi-cup-hot', brief: 'Master hospitality and dining services.', details: 'Trains individuals in delivering excellent dining experiences, covering table setting, order taking, and customer relations for hotels and restaurants. Aligned with Food and Beverage Services NC II.' },
-        { id: 'food_proc', title: 'Food Processing', icon: 'bi-box-seam', brief: 'Safe food preservation techniques.', details: 'Focuses on the salting, curing, smoking, and packaging of food products, emphasizing food safety standards and shelf-life extension. Aligned with Food Processing NC II.' },
-        { id: 'garments', title: 'Garments and Fashion Design', icon: 'bi-scissors', brief: 'Apparel creation and tailoring.', details: 'A creative program teaching pattern drafting, fabric cutting, sewing techniques, and fashion design principles for the garments industry. Aligned with Dressmaking and Tailoring NC II.' },
-        { id: 'housekeeping', title: 'Household Services / Housekeeping', icon: 'bi-house-heart', brief: 'Professional cleaning and maintenance.', details: 'Covers standard procedures for residential and hotel housekeeping, including room preparation, cleaning techniques, and guest relations. Aligned with Housekeeping NC II.' },
-        { id: 'motor_control', title: 'Motor and Motor Control', icon: 'bi-gear-wide', brief: 'Industrial motor operations.', details: 'Specialized training in the installation, maintenance, and troubleshooting of electric motors and industrial control systems. Aligned with Mechatronics and Electrical Installation NC II.' },
-        { id: 'motorcycle', title: 'Motorcycle Servicing', icon: 'bi-wrench', brief: 'Small engine diagnostics and repair.', details: 'Hands-on training in the repair and maintenance of motorcycles and small engines, focusing on mechanical and electrical systems. Aligned with Motorcycle/Small Engine Servicing NC II.' },
-        { id: 'reflexology', title: 'Reflexology', icon: 'bi-person-arms-up', brief: 'Therapeutic massage and wellness.', details: 'Learn traditional and modern reflexology techniques, focusing on pressure points, anatomy, and holistic wellness practices. Aligned with Massage Therapy (Hilot) NC II.' },
-        { id: 'rac_serv', title: 'RAC Services', icon: 'bi-snow', brief: 'Refrigeration and Air-Conditioning.', details: 'Trains learners in the installation, servicing, and repair of domestic and commercial refrigeration and air-conditioning units. Aligned with RAC Servicing (DomRAC) NC II.' },
-        { id: 'smaw', title: 'SMAW', icon: 'bi-fire', brief: 'Shielded Metal Arc Welding techniques.', details: 'Rigorous industrial training in basic and advanced welding techniques, focusing on structural integrity and safety standards. Aligned with Shielded Metal Arc Welding (SMAW) NC II.' },
-        { id: 'web_dev', title: 'Web page Development', icon: 'bi-browser-edge', brief: 'Design and build modern websites.', details: 'Covers front-end and back-end web development, HTML/CSS, UI/UX principles, and responsive design for creating professional websites. Aligned with Web Development NC III.' }
-    ];
 
     useEffect(() => {
         const observer = new IntersectionObserver((entries) => {
@@ -74,7 +48,7 @@ const Login = () => {
         };
     }, [isMinimized, selectedLeader, selectedProgram, currentAnnouncementIndex]);
 
-    // Fetch announcements on mount
+    // Fetch announcements and programs on mount
     useEffect(() => {
         const fetchAnnouncements = async () => {
             try {
@@ -84,7 +58,16 @@ const Login = () => {
                 console.error("Failed to load announcements", err);
             }
         };
+        const fetchPrograms = async () => {
+            try {
+                const res = await axios.get('http://localhost:5000/api/auth/public-programs');
+                setActivePrograms(res.data);
+            } catch (err) {
+                console.error("Failed to load programs", err);
+            }
+        };
         fetchAnnouncements();
+        fetchPrograms();
     }, []);
 
     const nextAnnouncement = () => {
@@ -102,8 +85,8 @@ const Login = () => {
 
         try {
             const res = await axios.post('http://localhost:5000/api/auth/login', {
-                username,
-                password
+                username: username.trim(),
+                password: password.trim()
             });
 
             localStorage.setItem('token', res.data.token);
@@ -394,37 +377,45 @@ const Login = () => {
                             {/* Section 6: Programs Offered */}
                             <h2 className="fw-bold mb-5 text-center mt-5 pt-5 border-top border-warning border-opacity-25" style={{ fontFamily: '"Playfair Display", serif', color: '#ffc107' }}>Programs Offered</h2>
                             <div className="row g-4 mb-5 pb-5">
-                                {sopPrograms.map(prog => (
-                                    <div className="col-md-6" key={prog.id}>
-                                        <div
-                                            className="p-4 rounded-4 h-100 position-relative shadow-sm"
-                                            style={{
-                                                backgroundColor: selectedProgram === prog.id ? 'rgba(255,193,7,0.1)' : 'rgba(0,0,0,0.15)',
-                                                border: selectedProgram === prog.id ? '2px solid #ffc107' : '2px solid transparent',
-                                                transition: 'all 0.3s ease',
-                                                cursor: 'pointer'
-                                            }}
-                                            onClick={() => setSelectedProgram(selectedProgram === prog.id ? null : prog.id)}
-                                            onMouseOver={e => { if (selectedProgram !== prog.id) e.currentTarget.style.borderColor = 'rgba(255,193,7,0.5)'; }}
-                                            onMouseOut={e => { if (selectedProgram !== prog.id) e.currentTarget.style.borderColor = 'transparent'; }}
-                                        >
-                                            <div className="d-flex align-items-center mb-3">
-                                                <div className="bg-warning text-dark rounded-circle d-flex align-items-center justify-content-center me-3 flex-shrink-0" style={{ width: '48px', height: '48px' }}>
-                                                    <i className={`bi ${prog.icon} fs-4`}></i>
+                                {activePrograms.map(prog => (
+                                        <div className="col-md-6" key={prog._id}>
+                                            <div
+                                                className="p-4 rounded-4 h-100 position-relative shadow-sm"
+                                                style={{
+                                                    backgroundColor: selectedProgram === prog._id ? 'rgba(255,193,7,0.1)' : 'rgba(0,0,0,0.15)',
+                                                    border: selectedProgram === prog._id ? '2px solid #ffc107' : '2px solid transparent',
+                                                    transition: 'all 0.3s ease',
+                                                    cursor: 'pointer'
+                                                }}
+                                                onClick={() => setSelectedProgram(selectedProgram === prog._id ? null : prog._id)}
+                                                onMouseOver={e => { if (selectedProgram !== prog._id) e.currentTarget.style.borderColor = 'rgba(255,193,7,0.5)'; }}
+                                                onMouseOut={e => { if (selectedProgram !== prog._id) e.currentTarget.style.borderColor = 'transparent'; }}
+                                            >
+                                                <div className="d-flex align-items-center mb-3">
+                                                    <div className="bg-warning text-dark rounded-circle d-flex align-items-center justify-content-center me-3 flex-shrink-0" style={{ width: '48px', height: '48px' }}>
+                                                        <i className={`bi ${prog.icon || 'bi-book-half'} fs-4`}></i>
+                                                    </div>
+                                                    <h5 className="fw-bold text-white mb-0">{prog.name}</h5>
                                                 </div>
-                                                <h5 className="fw-bold text-white mb-0">{prog.title}</h5>
-                                            </div>
-                                            <p className="text-white-50 mb-0">{prog.brief}</p>
-
-                                            {/* Expandable Details */}
-                                            <div className="overflow-hidden" style={{ maxHeight: selectedProgram === prog.id ? '400px' : '0px', opacity: selectedProgram === prog.id ? 1 : 0, transition: 'all 0.4s cubic-bezier(0.25, 1, 0.5, 1)' }}>
-                                                <div className="pt-3 mt-3 border-top border-warning border-opacity-25">
-                                                    <p className="text-white fw-light" style={{ lineHeight: '1.7' }}>{prog.details}</p>
+                                                <p className="text-white-50 mb-0">{prog.brief || 'A vocational competency program offered by SOP.'}</p>
+    
+                                                {/* Expandable Details */}
+                                                <div className="overflow-hidden" style={{ maxHeight: selectedProgram === prog._id ? '400px' : '0px', opacity: selectedProgram === prog._id ? 1 : 0, transition: 'all 0.4s cubic-bezier(0.25, 1, 0.5, 1)' }}>
+                                                    <div className="pt-3 mt-3 border-top border-warning border-opacity-25">
+                                                        <p className="text-white fw-light" style={{ lineHeight: '1.7' }}>{prog.details || 'This program provides robust training and competency development.'}</p>
+                                                        {prog.defaultTesdaCert && (
+                                                            <div className="mt-2 text-warning small fw-bold">
+                                                                <i className="bi bi-award me-1"></i>Aligned with {prog.defaultTesdaCert}
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                 </div>
                                             </div>
                                         </div>
-                                    </div>
-                                ))}
+                                    ))}
+                                {activePrograms.length === 0 && (
+                                    <div className="col-12 text-center text-white-50 py-4">Loading active programs...</div>
+                                )}
                             </div>
                         </div>
                     )}
@@ -461,13 +452,13 @@ const Login = () => {
 
                     <form onSubmit={handleLogin} className="d-flex flex-column gap-4">
                         <div>
-                            <label className="form-label small fw-bold text-dark text-uppercase tracking-wider" style={{ letterSpacing: '0.05em' }}>Username</label>
+                            <label className="form-label small fw-bold text-dark text-uppercase tracking-wider" style={{ letterSpacing: '0.05em' }}>Username or Email</label>
                             <input
                                 type="text"
                                 className="form-control form-control-lg input-editorial"
                                 value={username}
                                 onChange={(e) => setUsername(e.target.value)}
-                                placeholder="Enter your registered username"
+                                placeholder="Enter username or email address"
                                 required
                                 style={{ fontSize: '1.1rem' }}
                             />

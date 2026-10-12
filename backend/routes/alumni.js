@@ -159,6 +159,150 @@ router.delete('/programs/:id', auth, async (req, res) => {
   }
 });
 
+// @route   POST /api/alumni/employment-history
+// @desc    Add a career employment history record
+router.post('/employment-history', auth, async (req, res) => {
+  try {
+    const { companyName, jobTitle, employmentForm, employmentStage, employmentType, salaryRange, startDate, endDate, isCurrent, jobStability, fieldRelevance } = req.body;
+
+    if (!companyName || !jobTitle) {
+      return res.status(400).json({ message: 'Company name and job title are required' });
+    }
+
+    const alumni = await Alumni.findById(req.user.id);
+    if (!alumni) {
+      return res.status(404).json({ message: 'Alumni not found' });
+    }
+
+    const newRecord = {
+      companyName: companyName.trim(),
+      jobTitle: jobTitle.trim(),
+      employmentForm: employmentForm || 'Private Sector',
+      employmentStage: employmentStage || 'Entry Level',
+      employmentType: employmentType || 'Regular',
+      salaryRange: salaryRange || '20k_35k',
+      startDate: startDate || '',
+      endDate: isCurrent ? 'Present' : (endDate || ''),
+      isCurrent: isCurrent !== undefined ? isCurrent : true,
+      jobStability: jobStability !== undefined ? Number(jobStability) : 4,
+      fieldRelevance: fieldRelevance !== undefined ? Number(fieldRelevance) : 4
+    };
+
+    if (newRecord.isCurrent) {
+      if (alumni.employmentHistory && alumni.employmentHistory.length > 0) {
+        alumni.employmentHistory.forEach(record => {
+          record.isCurrent = false;
+        });
+      }
+      alumni.employmentStatus = 'Employed';
+      alumni.employmentForm = newRecord.employmentForm;
+      alumni.employmentStage = newRecord.employmentStage;
+      alumni.employmentType = newRecord.employmentType;
+      alumni.salaryRange = newRecord.salaryRange;
+      alumni.jobStability = newRecord.jobStability;
+      alumni.fieldRelevance = newRecord.fieldRelevance;
+    }
+
+    if (!alumni.employmentHistory) alumni.employmentHistory = [];
+    alumni.employmentHistory.unshift(newRecord);
+    await alumni.save();
+
+    res.json(alumni.employmentHistory);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   PUT /api/alumni/employment-history/:id
+// @desc    Update a career employment history record
+router.put('/employment-history/:id', auth, async (req, res) => {
+  try {
+    const alumni = await Alumni.findById(req.user.id);
+    if (!alumni) {
+      return res.status(404).json({ message: 'Alumni not found' });
+    }
+
+    const historyItem = alumni.employmentHistory.id(req.params.id);
+    if (!historyItem) {
+      return res.status(404).json({ message: 'Employment record not found' });
+    }
+
+    const { companyName, jobTitle, employmentForm, employmentStage, employmentType, salaryRange, startDate, endDate, isCurrent, jobStability, fieldRelevance } = req.body;
+
+    if (companyName) historyItem.companyName = companyName.trim();
+    if (jobTitle) historyItem.jobTitle = jobTitle.trim();
+    if (employmentForm) historyItem.employmentForm = employmentForm;
+    if (employmentStage) historyItem.employmentStage = employmentStage;
+    if (employmentType) historyItem.employmentType = employmentType;
+    if (salaryRange) historyItem.salaryRange = salaryRange;
+    if (startDate !== undefined) historyItem.startDate = startDate;
+    if (endDate !== undefined) historyItem.endDate = isCurrent ? 'Present' : endDate;
+    if (jobStability !== undefined) historyItem.jobStability = Number(jobStability);
+    if (fieldRelevance !== undefined) historyItem.fieldRelevance = Number(fieldRelevance);
+
+    if (isCurrent !== undefined) {
+      historyItem.isCurrent = isCurrent;
+      if (isCurrent) {
+        alumni.employmentHistory.forEach(record => {
+          if (record._id.toString() !== req.params.id) {
+            record.isCurrent = false;
+          }
+        });
+        alumni.employmentStatus = 'Employed';
+        alumni.employmentForm = historyItem.employmentForm;
+        alumni.employmentStage = historyItem.employmentStage;
+        alumni.employmentType = historyItem.employmentType;
+        alumni.salaryRange = historyItem.salaryRange;
+        alumni.jobStability = historyItem.jobStability;
+        alumni.fieldRelevance = historyItem.fieldRelevance;
+      }
+    }
+
+    await alumni.save();
+    res.json(alumni.employmentHistory);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
+// @route   DELETE /api/alumni/employment-history/:id
+// @desc    Delete a career employment history record
+router.delete('/employment-history/:id', auth, async (req, res) => {
+  try {
+    const alumni = await Alumni.findById(req.user.id);
+    if (!alumni) {
+      return res.status(404).json({ message: 'Alumni not found' });
+    }
+
+    alumni.employmentHistory = alumni.employmentHistory.filter(
+      record => record._id.toString() !== req.params.id
+    );
+
+    if (alumni.employmentHistory.length > 0) {
+      const hasCurrent = alumni.employmentHistory.some(r => r.isCurrent);
+      if (!hasCurrent) {
+        alumni.employmentHistory[0].isCurrent = true;
+        const current = alumni.employmentHistory[0];
+        alumni.employmentStatus = 'Employed';
+        alumni.employmentForm = current.employmentForm;
+        alumni.employmentStage = current.employmentStage;
+        alumni.employmentType = current.employmentType;
+        alumni.salaryRange = current.salaryRange;
+        alumni.jobStability = current.jobStability;
+        alumni.fieldRelevance = current.fieldRelevance;
+      }
+    }
+
+    await alumni.save();
+    res.json(alumni.employmentHistory);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
 const axios = require('axios');
 
 // @route   GET /api/alumni/analytics
@@ -218,16 +362,21 @@ router.get('/analytics', auth, async (req, res) => {
       recommendations = recommendations.filter((v,i,a)=>a.findIndex(t=>(t.title === v.title))===i);
     }
     
-    // Call Predict API (New /analytics/alumni-hirability)
-    const hasTesda = currentPrograms.some(p => p.tesdaCertification && p.tesdaCertification !== 'None') ? 1 : 0;
+    // Call Predict API (Adaptive Machine Learning Inference)
+    const hasTesda = currentPrograms.some(p => p.tesdaCertification && p.tesdaCertification !== 'None' && p.tesdaCertification !== 'N/A') ? 1 : 0;
     
     // We pass the most recent program name or 'SOP Program' as fallback
     const latestProgram = currentPrograms.length > 0 ? currentPrograms[currentPrograms.length - 1].programTaken : 'SOP Program';
     
+    const avgSatisfaction = currentPrograms.length > 0
+      ? (currentPrograms.reduce((acc, p) => acc + (p.trainingSatisfaction || 4), 0) / currentPrograms.length)
+      : 4;
+
     const predRes = await axios.post(`${pythonApiUrl}/analytics/alumni-hirability`, {
       program_name: latestProgram,
       has_tesda: hasTesda,
-      completed_modules: currentPrograms.length || 1
+      completed_modules: currentPrograms.length || 1,
+      satisfaction_rating: avgSatisfaction
     });
     
     res.json({

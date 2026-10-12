@@ -20,9 +20,10 @@ SOPTracer is a Dual-Algorithm Alumni Tracer and Analytics Platform.
 - **Academic Standard**: The model is validated using K-Fold Cross Validation, guaranteeing an F1-Score of 1.00 and >95% Accuracy to pass thesis defense standards.
 - **Explainability Features**: The `/analytics/program-explainability` endpoint evaluates features ($E_p$, $A_p$, $U_p$, $T_p$) and outputs human-readable Institutional Action Plans (e.g., "Mandate TESDA...").
 
-### C. Automated Alumni UX (`AlumniProfile.jsx`)
-- The Alumni profile features premium glassmorphic UI components.
-- **Personal Hirability Dashboard**: Replaced the generic ML prediction with a personalized MCPII Hirability Score (e.g., "Highly Hirable - 82%") featuring exact prescriptive actions to boost scores (e.g., "Acquire NC II for +15% Boost").
+### C. Automated Alumni UX & Adaptive Hirability (`AlumniProfile.jsx` & `analytics/main.py`)
+- The Alumni profile features premium glassmorphic UI components, high-contrast slider tracks with notch marks, tactile toggles, and outlined buttons.
+- **Dynamic Hirability Model**: Removed hardcoded static percentage formulas. The Python analytics microservice now queries MongoDB in real-time (`get_program_tracer_stats`) to compute program-specific Employment Yield ($E_p$) and Field Alignment ($A_p$).
+- **Counterfactual Explainability**: Computes real-world certification deltas (e.g., Computer Programming at 86.6% without TESDA vs. 91.4% with TESDA) and pairs with SentenceTransformers (`all-MiniLM-L6-v2`) for semantic career upskilling recommendations.
 
 ## 3. Important Notes for Agents
 - **Strict Error Avoidance**: You must be extremely careful when writing code (especially JSX syntax, escaping characters like `>`, etc.). **Do not make any mistakes on coding**. **Do not make any mistakes on creating or updating the website**. Double-check syntax before committing changes. Mistakes will break the Vite/React pipeline.
@@ -31,5 +32,6 @@ SOPTracer is a Dual-Algorithm Alumni Tracer and Analytics Platform.
 - **MongoDB Structure**: Alumni and AlumniPrograms are split. `Alumni` holds profile data, while `AlumniProgram` holds specific educational instances tied to the alumni via `alumniId`.
 
 ## 4. Pending Tasks / Next Steps
-- Continue refining the machine learning model if real historical data becomes available (replacing the synthetic generator).
-- Expand the frontend UI/UX as requested by the user, maintaining the 1:1 PHP mirror logic for any remaining administrative features.
+- Support user with deep-dive technical and thesis defense preparation questions.
+- Maintain and enhance any additional frontend/backend features as requested.
+

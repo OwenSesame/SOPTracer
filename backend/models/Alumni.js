@@ -24,6 +24,22 @@ const AlumniSchema = new mongoose.Schema({
   employmentType: { type: String, enum: ['Regular', 'Contractual', 'Casual', 'Self-Employed', 'N/A'], default: 'N/A' },
   fieldRelevance: { type: Number, min: 1, max: 5, default: 3 }, // 1 to 5 scale
 
+  // Employed Career History Records
+  employmentHistory: [{
+    companyName: { type: String, required: true },
+    jobTitle: { type: String, required: true },
+    employmentForm: { type: String, default: 'Private Sector' },
+    employmentStage: { type: String, default: 'Entry Level' },
+    employmentType: { type: String, default: 'Regular' },
+    salaryRange: { type: String, default: '20k_35k' },
+    startDate: { type: String, default: '' },
+    endDate: { type: String, default: 'Present' },
+    isCurrent: { type: Boolean, default: true },
+    jobStability: { type: Number, min: 1, max: 5, default: 4 },
+    fieldRelevance: { type: Number, min: 1, max: 5, default: 4 },
+    createdAt: { type: Date, default: Date.now }
+  }],
+
   registrationDate: { type: Date, default: Date.now },
   testimonial: { type: String },
   batchId: { type: String, default: null }

@@ -1,33 +1,35 @@
 import { Link, useNavigate } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
 import axios from 'axios';
+import { toast, Toaster } from 'react-hot-toast';
 
-const programCertMap = {
-  "ADVANCE BAKING": "Bread and Pastry Production NC II",
-  "AUTOMOTIVE SERVICING": "Automotive Servicing NC II",
-  "BARTENDING": "Bartending NC II",
-  "BASIC COMPUTER": "None",
-  "BASIC COMPUTER AIDED DESIGN W/ DRAFTING": "Technical Drafting NC II",
-  "BASIC ELECTRONICS": "Electronic Products Assembly and Servicing NC II",
-  "BOOKKEEPING": "Bookkeeping NC III",
-  "BREAD AND PASTRY PRODUCTION": "Bread and Pastry Production NC II",
-  "COMPUTER AIDED DESIGN W/ APPLICATION": "Visual Graphics Design NC III",
-  "COMPUTER PROGRAMMING": "Programming NC IV",
-  "COMPUTER SYSTEM SERVICING": "Computer Systems Servicing NC II",
-  "COOKERY": "Cookery NC II",
-  "ELECTRICAL INSTALLATION AND MAINTENANCE": "Electrical Installation and Maintenance NC II",
-  "EMERGENCY SERVICES": "Emergency Medical Services NC II",
-  "EVENTS MANAGEMENT": "Events Management Services NC III",
-  "FOOD AND BEVERAGE SERVICES": "Food and Beverage Services NC II",
-  "FOOD PROCESSING": "Food Processing NC II",
-  "GARMENTS AND FASHION DESIGN": "Dressmaking NC II",
-  "HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION": "Housekeeping NC II",
-  "MOTOR AND MOTOR CONTROL": "None",
-  "MOTORCYCLE AND SMALL ENGINE SERVICING": "Motorcycle/Small Engine Servicing NC II",
-  "REFLEXOLOGY": "Massage Therapy NC II",
-  "REFRIGERATION AND AIR - CONDITIONING SERVICES": "RAC Servicing NC II",
-  "SHIELDED METAL ARC WELDING": "SMAW NC II",
-  "WEB PAGE DEVELOPMENT": "Web Development NC III"
+export const PROGRAM_TO_TESDA_MAP = {
+  'ADVANCE BAKING': 'Bread and Pastry Production NC II',
+  'AUTOMOTIVE SERVICING': 'Automotive Servicing NC II',
+  'BARTENDING': 'Bartending NC II',
+  'BASIC COMPUTER': 'Computer Systems Servicing NC II',
+  'BASIC COMPUTER AIDED DESIGN W/ DRAFTING': 'Technical Drafting NC II',
+  'BASIC ELECTRONICS': 'Electronic Products Assembly and Servicing NC II',
+  'BOOKKEEPING': 'Bookkeeping NC III',
+  'BREAD AND PASTRY PRODUCTION': 'Bread and Pastry Production NC II',
+  'COMPUTER AIDED DESIGN W/ APPLICATION': 'Technical Drafting NC II',
+  'COMPUTER PROGRAMMING': 'Programming NC IV',
+  'COMPUTER SYSTEM SERVICING': 'Computer Systems Servicing NC II',
+  'COOKERY': 'Cookery NC II',
+  'ELECTRICAL INSTALLATION AND MAINTENANCE': 'Electrical Installation and Maintenance NC II',
+  'EMERGENCY SERVICES': 'Emergency Medical Services NC II',
+  'EVENTS MANAGEMENT': 'Events Management Services NC III',
+  'FOOD AND BEVERAGE SERVICES': 'Food and Beverage Services NC II',
+  'FOOD PROCESSING': 'Food Processing NC II',
+  'GARMENTS AND FASHION DESIGN': 'Dressmaking NC II',
+  'HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION': 'Housekeeping NC II',
+  'MOTOR AND MOTOR CONTROL': 'Electronic Products Assembly and Servicing NC II',
+  'MOTORCYCLE AND SMALL ENGINE SERVICING': 'Motorcycle/Small Engine Servicing NC II',
+  'REFLEXOLOGY': 'Massage Therapy NC II',
+  'REFRIGERATION AND AIR - CONDITIONING SERVICES': 'RAC Servicing NC II',
+  'SHIELDED METAL ARC WELDING': 'SMAW NC II',
+  'WEB PAGE DEVELOPMENT': 'Web Development NC III',
+  'ARDUINO PROGRAMMING': 'None'
 };
 
 const AlumniProfile = () => {
@@ -40,6 +42,7 @@ const AlumniProfile = () => {
 
   const [profile, setProfile] = useState(cachedUser);
   const [programs, setPrograms] = useState([]);
+  const [activePrograms, setActivePrograms] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
@@ -55,7 +58,11 @@ const AlumniProfile = () => {
   const [showEmpModal, setShowEmpModal] = useState(false);
   const [showTestModal, setShowTestModal] = useState(false);
   const [showProgModal, setShowProgModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [editingHistoryId, setEditingHistoryId] = useState(null);
   const [showResumeModal, setShowResumeModal] = useState(false);
+  const [resumeBackdrop, setResumeBackdrop] = useState('slate'); // 'slate' (#475569), 'dark' (#1e293b), 'light' (#cbd5e1)
+  const [showAtsGuide, setShowAtsGuide] = useState(true);
   const [showForcePasswordModal, setShowForcePasswordModal] = useState(cachedUser?.requiresPasswordChange || false);
 
   // Form States - pre-seeded from cached user for instant readiness
@@ -75,6 +82,29 @@ const AlumniProfile = () => {
     program_name: '', year_graduated: '', tesda_certification: '',
     timeSpentSOP: 'N/A', isCompleted: true, attainedSkills: '', assessmentResult: 'N/A', trainingSatisfaction: 3
   });
+  const [historyFormData, setHistoryFormData] = useState({
+    companyName: '',
+    jobTitle: '',
+    employmentForm: 'Private Sector',
+    employmentStage: 'Entry Level',
+    employmentType: 'Regular',
+    salaryRange: '20k_35k',
+    startDate: '',
+    endDate: 'Present',
+    isCurrent: true,
+    jobStability: 4,
+    fieldRelevance: 4
+  });
+
+  const formatSalary = (code) => {
+    switch (code) {
+      case 'under_10k': return 'Under ₱10,000';
+      case '10k_20k': return '₱10,000 - ₱20,000';
+      case '20k_35k': return '₱20,000 - ₱35,000';
+      case 'above_35k': return 'Above ₱35,000';
+      default: return code || 'N/A';
+    }
+  };
 
 
   useEffect(() => {
@@ -108,6 +138,15 @@ const AlumniProfile = () => {
         }
       } finally {
         setLoading(false);
+      }
+    };
+
+    const fetchPublicPrograms = async () => {
+      try {
+        const res = await axios.get('http://localhost:5000/api/auth/public-programs');
+        setActivePrograms(res.data);
+      } catch (err) {
+        console.error("Failed to fetch public programs", err);
       }
     };
 
@@ -161,6 +200,7 @@ const AlumniProfile = () => {
     };
 
     fetchProfile();
+    fetchPublicPrograms();
     fetchAnalytics();
     fetchLeaderboard();
   }, []);
@@ -218,11 +258,19 @@ const AlumniProfile = () => {
 
   const handleProgramChange = (e) => {
     const selectedProgram = e.target.value;
-    const mappedCert = programCertMap[selectedProgram] || '';
+    const cleanKey = (selectedProgram || '').trim().toUpperCase();
+    const foundProgram = activePrograms.find(p => p.name.trim().toUpperCase() === cleanKey);
+    
+    // Auto-match certification: check explicit dictionary first, then foundProgram's defaultTesdaCert
+    let mappedCert = PROGRAM_TO_TESDA_MAP[cleanKey] || (foundProgram ? foundProgram.defaultTesdaCert : '');
+    if (!mappedCert || mappedCert === 'NC II' || mappedCert === 'NC III' || mappedCert === 'NC I / NC II') {
+      mappedCert = PROGRAM_TO_TESDA_MAP[cleanKey] || 'None';
+    }
+
     setProgFormData({
       ...progFormData,
       program_name: selectedProgram,
-      tesda_certification: mappedCert
+      tesda_certification: mappedCert || 'None'
     });
   };
 
@@ -307,6 +355,89 @@ const AlumniProfile = () => {
     refreshAnalytics();
   };
 
+  const handleOpenAddHistory = () => {
+    setEditingHistoryId(null);
+    setHistoryFormData({
+      companyName: '',
+      jobTitle: '',
+      employmentForm: profile?.employmentForm || 'Private Sector',
+      employmentStage: profile?.employmentStage || 'Entry Level',
+      employmentType: profile?.employmentType || 'Regular',
+      salaryRange: profile?.salaryRange || '20k_35k',
+      startDate: new Date().getFullYear().toString(),
+      endDate: 'Present',
+      isCurrent: true,
+      jobStability: 4,
+      fieldRelevance: 4
+    });
+    setShowHistoryModal(true);
+  };
+
+  const handleOpenEditHistory = (record) => {
+    setEditingHistoryId(record._id);
+    setHistoryFormData({
+      companyName: record.companyName || '',
+      jobTitle: record.jobTitle || '',
+      employmentForm: record.employmentForm || 'Private Sector',
+      employmentStage: record.employmentStage || 'Entry Level',
+      employmentType: record.employmentType || 'Regular',
+      salaryRange: record.salaryRange || '20k_35k',
+      startDate: record.startDate || '',
+      endDate: record.endDate || 'Present',
+      isCurrent: record.isCurrent !== undefined ? record.isCurrent : true,
+      jobStability: record.jobStability || 4,
+      fieldRelevance: record.fieldRelevance || 4
+    });
+    setShowHistoryModal(true);
+  };
+
+  const handleSaveHistory = async (e) => {
+    e.preventDefault();
+    if (!historyFormData.companyName.trim() || !historyFormData.jobTitle.trim()) {
+      alert('Please fill in both Company Name and Job Title.');
+      return;
+    }
+    try {
+      const token = localStorage.getItem('token');
+      let res;
+      if (editingHistoryId) {
+        res = await axios.put(`http://localhost:5000/api/alumni/employment-history/${editingHistoryId}`, historyFormData, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+      } else {
+        res = await axios.post('http://localhost:5000/api/alumni/employment-history', historyFormData, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+      }
+      setProfile(prev => ({
+        ...prev,
+        employmentStatus: 'Employed',
+        employmentHistory: res.data
+      }));
+      setShowHistoryModal(false);
+    } catch (err) {
+      console.error(err);
+      alert(err.response?.data?.message || 'Error saving career record');
+    }
+  };
+
+  const handleDeleteHistory = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this career history record?')) return;
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.delete(`http://localhost:5000/api/alumni/employment-history/${id}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setProfile(prev => ({
+        ...prev,
+        employmentHistory: res.data
+      }));
+    } catch (err) {
+      console.error(err);
+      alert('Error deleting career history record');
+    }
+  };
+
   if (loading && !profile) {
     return <div className="d-flex justify-content-center align-items-center min-vh-100">
       <div className="spinner-border text-primary" role="status"><span className="visually-hidden">Loading...</span></div>
@@ -314,7 +445,7 @@ const AlumniProfile = () => {
   }
 
   return (
-    <div style={{ fontFamily: "'Inter', sans-serif", backgroundColor: '#f8fafc', minHeight: '100vh' }}>
+    <div style={{ fontFamily: "'Inter', sans-serif", backgroundColor: '#eaedf2', minHeight: '100vh' }}>
       <nav className="navbar navbar-expand-lg navbar-dark bg-crimson-header shadow-sm py-3 mb-4">
         <div className="container">
           <Link className="navbar-brand d-flex align-items-center gap-2 fw-semibold" to="/">
@@ -523,6 +654,101 @@ const AlumniProfile = () => {
               </div>
             </div>
 
+            {/* Employed Career History Container - 1:1 Design Mirror of Registered Programs */}
+            {(profile?.employmentStatus === 'Employed' || (profile?.employmentHistory && profile.employmentHistory.length > 0)) && (
+              <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
+                <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                  <div className="d-flex align-items-center gap-2">
+                    <h5 className="fw-bold text-dark m-0 d-flex align-items-center">
+                      <i className="bi bi-briefcase text-danger me-2"></i>Employed Career History
+                    </h5>
+                    {profile?.employmentHistory && profile.employmentHistory.length > 0 && (
+                      <span className="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 rounded-pill px-2 py-1 small fw-semibold">
+                        {profile.employmentHistory.length} {profile.employmentHistory.length === 1 ? 'Record' : 'Records'}
+                      </span>
+                    )}
+                  </div>
+                  <button onClick={handleOpenAddHistory} className="btn btn-primary btn-sm fw-semibold rounded-3 px-3">
+                    <i className="bi bi-plus-circle me-1"></i>Add Career Record
+                  </button>
+                </div>
+
+                <div className="table-responsive rounded border" style={{ maxHeight: '300px', overflowY: 'auto' }}>
+                  <table className="table table-striped table-hover align-middle mb-0">
+                    <thead className="table-light sticky-top" style={{ zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
+                      <tr>
+                        <th>Company / Employer</th>
+                        <th>Role / Position</th>
+                        <th>Sector & Type</th>
+                        <th>Tenure / Period</th>
+                        <th>Salary Bracket</th>
+                        <th className="text-center">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {profile?.employmentHistory && profile.employmentHistory.length > 0 ? (
+                        profile.employmentHistory.map((hist, idx) => (
+                          <tr key={hist._id || idx}>
+                            <td>
+                              <span className="fw-semibold text-dark small d-block">{hist.companyName}</span>
+                              {hist.isCurrent && (
+                                <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25" style={{ fontSize: '0.65rem' }}>
+                                  Current Role
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <span className="small text-secondary fw-semibold d-block">{hist.jobTitle}</span>
+                              <span className="text-muted" style={{ fontSize: '0.75rem' }}>
+                                Stability: {hist.jobStability || 4}/5
+                              </span>
+                            </td>
+                            <td>
+                              <span className="badge bg-light text-secondary border me-1 small">{hist.employmentForm || 'Private Sector'}</span>
+                              <span className="badge bg-secondary bg-opacity-10 text-secondary border small">{hist.employmentType || 'Regular'}</span>
+                            </td>
+                            <td>
+                              <strong className="text-secondary small">
+                                {hist.startDate ? hist.startDate : '—'} &rarr; {hist.isCurrent ? <span className="text-success">Present</span> : (hist.endDate || '—')}
+                              </strong>
+                            </td>
+                            <td>
+                              <span className="badge bg-light text-dark border small fw-bold">
+                                {formatSalary(hist.salaryRange)}
+                              </span>
+                            </td>
+                            <td className="text-center">
+                              <button onClick={() => handleOpenEditHistory(hist)} className="btn btn-link link-primary btn-sm p-0 text-decoration-none fw-semibold me-3">
+                                <i className="bi bi-pencil-square me-1"></i>Edit
+                              </button>
+                              <button onClick={() => handleDeleteHistory(hist._id)} className="btn btn-link link-danger btn-sm p-0 text-decoration-none fw-semibold">
+                                <i className="bi bi-trash me-1"></i>Remove
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan="6" className="text-center text-muted small py-4">No employment history logged yet.</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {profile?.employmentHistory && profile.employmentHistory.length > 0 && (
+                  <div className="mt-3 pt-3 border-top d-flex flex-wrap align-items-center justify-content-between gap-2 small text-muted">
+                    <div className="d-flex align-items-center gap-3">
+                      <span><i className="bi bi-award-fill text-warning me-1"></i>Field Relevance: <strong>{profile.employmentHistory[0]?.fieldRelevance || 4}/5</strong></span>
+                      <span><i className="bi bi-shield-lock-fill text-info me-1"></i>Job Stability: <strong>{profile.employmentHistory[0]?.jobStability || 4}/5</strong></span>
+                    </div>
+                    <span className="badge bg-light text-secondary border">Career Trajectory Active</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* AI Employability Rating Container - Hidden when employed */}
             {profile?.employmentStatus !== 'Employed' && (
              <div className="card glass-card animate-fade-up shadow-sm p-0 mb-4 border-0 overflow-hidden" style={{ borderRadius: '16px' }}>
               <div className="p-4" style={{ background: 'linear-gradient(135deg, #1e293b, #0f172a)' }}>
@@ -806,24 +1032,54 @@ const AlumniProfile = () => {
                         </select>
                       </div>
                       <div className="mb-3">
-                        <label className="form-label small fw-medium d-flex justify-content-between">
-                          <span>Job Stability Rating</span>
-                          <span className="badge bg-primary">{empFormData.jobStability}/5</span>
+                        <label className="form-label small fw-medium d-flex justify-content-between align-items-center mb-1">
+                          <span className="fw-semibold text-dark">Job Stability Rating</span>
+                          <span className="badge bg-primary px-2 py-1 fw-bold">{empFormData.jobStability} / 5</span>
                         </label>
-                        <input type="range" className="form-range" min="1" max="5" value={empFormData.jobStability} onChange={(e) => setEmpFormData({...empFormData, jobStability: parseInt(e.target.value)})} />
+                        <input 
+                          type="range" 
+                          className="form-range" 
+                          min="1" 
+                          max="5" 
+                          step="1"
+                          value={empFormData.jobStability} 
+                          onChange={(e) => setEmpFormData({...empFormData, jobStability: parseInt(e.target.value)})} 
+                        />
+                        <div className="d-flex justify-content-between px-1 text-muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
+                          <span className={empFormData.jobStability === 1 ? 'text-primary fw-bold' : ''}>1 (Low)</span>
+                          <span className={empFormData.jobStability === 2 ? 'text-primary fw-bold' : ''}>2</span>
+                          <span className={empFormData.jobStability === 3 ? 'text-primary fw-bold' : ''}>3 (Moderate)</span>
+                          <span className={empFormData.jobStability === 4 ? 'text-primary fw-bold' : ''}>4</span>
+                          <span className={empFormData.jobStability === 5 ? 'text-primary fw-bold' : ''}>5 (High)</span>
+                        </div>
                       </div>
                       <div className="mb-3">
-                        <label className="form-label small fw-medium d-flex justify-content-between">
-                          <span>Field Relevance Rating</span>
-                          <span className="badge bg-primary">{empFormData.fieldRelevance}/5</span>
+                        <label className="form-label small fw-medium d-flex justify-content-between align-items-center mb-1">
+                          <span className="fw-semibold text-dark">Field Relevance Rating</span>
+                          <span className="badge bg-primary px-2 py-1 fw-bold">{empFormData.fieldRelevance} / 5</span>
                         </label>
-                        <input type="range" className="form-range" min="1" max="5" value={empFormData.fieldRelevance} onChange={(e) => setEmpFormData({...empFormData, fieldRelevance: parseInt(e.target.value)})} />
+                        <input 
+                          type="range" 
+                          className="form-range" 
+                          min="1" 
+                          max="5" 
+                          step="1"
+                          value={empFormData.fieldRelevance} 
+                          onChange={(e) => setEmpFormData({...empFormData, fieldRelevance: parseInt(e.target.value)})} 
+                        />
+                        <div className="d-flex justify-content-between px-1 text-muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
+                          <span className={empFormData.fieldRelevance === 1 ? 'text-primary fw-bold' : ''}>1 (Unrelated)</span>
+                          <span className={empFormData.fieldRelevance === 2 ? 'text-primary fw-bold' : ''}>2</span>
+                          <span className={empFormData.fieldRelevance === 3 ? 'text-primary fw-bold' : ''}>3 (Somewhat)</span>
+                          <span className={empFormData.fieldRelevance === 4 ? 'text-primary fw-bold' : ''}>4</span>
+                          <span className={empFormData.fieldRelevance === 5 ? 'text-primary fw-bold' : ''}>5 (Directly Aligned)</span>
+                        </div>
                       </div>
                     </>
                   )}
                 </div>
                 <div className="modal-footer border-top-0 pt-0">
-                  <button type="button" className="btn btn-light text-secondary btn-sm fw-medium px-3" onClick={() => setShowEmpModal(false)}>Cancel</button>
+                  <button type="button" className="btn btn-outline-secondary btn-sm fw-semibold px-3" onClick={() => setShowEmpModal(false)}>Cancel</button>
                   <button type="submit" className="btn btn-success btn-sm fw-bold px-3 shadow-sm">Save Changes</button>
                 </div>
               </form>
@@ -848,7 +1104,7 @@ const AlumniProfile = () => {
                   </div>
                 </div>
                 <div className="modal-footer border-top-0 pt-0">
-                  <button type="button" className="btn btn-light text-secondary btn-sm fw-medium px-3" onClick={() => setShowTestModal(false)}>Cancel</button>
+                  <button type="button" className="btn btn-outline-secondary btn-sm fw-semibold px-3" onClick={() => setShowTestModal(false)}>Cancel</button>
                   <button type="submit" className="btn btn-success btn-sm fw-bold px-3 shadow-sm">Save Testimonial</button>
                 </div>
               </form>
@@ -871,31 +1127,9 @@ const AlumniProfile = () => {
                     <label className="form-label small fw-medium">Program Track</label>
                     <select className="form-select" value={progFormData.program_name} onChange={handleProgramChange} required>
                       <option value="">Select a program...</option>
-                      <option value="ADVANCE BAKING">Advance Baking</option>
-                      <option value="AUTOMOTIVE SERVICING">Automotive Servicing</option>
-                      <option value="BARTENDING">Bartending</option>
-                      <option value="BASIC COMPUTER">Basic Computer</option>
-                      <option value="BASIC COMPUTER AIDED DESIGN W/ DRAFTING">Basic Computer Aided Design w/ Drafting</option>
-                      <option value="BASIC ELECTRONICS">Basic Electronics</option>
-                      <option value="BOOKKEEPING">Bookkeeping</option>
-                      <option value="BREAD AND PASTRY PRODUCTION">Bread and Pastry Production</option>
-                      <option value="COMPUTER AIDED DESIGN W/ APPLICATION">Computer Aided Design w/ Application</option>
-                      <option value="COMPUTER PROGRAMMING">Computer Programming</option>
-                      <option value="COMPUTER SYSTEM SERVICING">Computer System Servicing</option>
-                      <option value="COOKERY">Cookery</option>
-                      <option value="ELECTRICAL INSTALLATION AND MAINTENANCE">Electrical Installation and Maintenance</option>
-                      <option value="EMERGENCY SERVICES">Emergency Services</option>
-                      <option value="EVENTS MANAGEMENT">Events Management</option>
-                      <option value="FOOD AND BEVERAGE SERVICES">Food And Beverages Services</option>
-                      <option value="FOOD PROCESSING">Food Processing</option>
-                      <option value="GARMENTS AND FASHION DESIGN">Garments and Fashion Design</option>
-                      <option value="HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION">Household Services/ Housekeeping with hotel Operation</option>
-                      <option value="MOTOR AND MOTOR CONTROL">Motor and Motor Control</option>
-                      <option value="MOTORCYCLE AND SMALL ENGINE SERVICING">Motorcycle and small engine servicing</option>
-                      <option value="REFLEXOLOGY">Reflexology</option>
-                      <option value="REFRIGERATION AND AIR - CONDITIONING SERVICES">Refrigeration and Air - Conditioning Services</option>
-                      <option value="SHIELDED METAL ARC WELDING">Shielded metal arc welding</option>
-                      <option value="WEB PAGE DEVELOPMENT">Web page Development</option>
+                      {activePrograms.map(prog => (
+                        <option key={prog._id} value={prog.name}>{prog.name}</option>
+                      ))}
                     </select>
                   </div>
                   <div className="mb-3">
@@ -903,7 +1137,14 @@ const AlumniProfile = () => {
                     <input type="number" className="form-control" value={progFormData.year_graduated} onChange={(e) => setProgFormData({...progFormData, year_graduated: e.target.value})} min="2000" max="2099" required />
                   </div>
                   <div className="mb-3">
-                    <label className="form-label small fw-medium">TESDA Certification</label>
+                    <div className="d-flex justify-content-between align-items-center mb-1">
+                      <label className="form-label small fw-medium m-0">TESDA Certification</label>
+                      {progFormData.tesda_certification && progFormData.tesda_certification !== 'None' && (
+                        <span className="badge bg-success-subtle text-success border border-success-subtle fw-medium" style={{ fontSize: '0.75rem' }}>
+                          <i className="bi bi-check-circle-fill me-1"></i>Auto-assigned from Track
+                        </span>
+                      )}
+                    </div>
                     <select className="form-select" value={progFormData.tesda_certification} onChange={(e) => setProgFormData({...progFormData, tesda_certification: e.target.value})} required>
                       <option value="">Select certification...</option>
                       <option value="None">None</option>
@@ -929,6 +1170,33 @@ const AlumniProfile = () => {
                       <option value="Technical Drafting NC II">Technical Drafting NC II</option>
                       <option value="Visual Graphics Design NC III">Visual Graphics Design NC III</option>
                       <option value="Web Development NC III">Web Development NC III</option>
+                      {progFormData.tesda_certification && ![
+                        'None',
+                        'Automotive Servicing NC II',
+                        'Bartending NC II',
+                        'Bookkeeping NC III',
+                        'Bread and Pastry Production NC II',
+                        'Computer Systems Servicing NC II',
+                        'Cookery NC II',
+                        'Dressmaking NC II',
+                        'Electrical Installation and Maintenance NC II',
+                        'Electronic Products Assembly and Servicing NC II',
+                        'Emergency Medical Services NC II',
+                        'Events Management Services NC III',
+                        'Food Processing NC II',
+                        'Food and Beverage Services NC II',
+                        'Housekeeping NC II',
+                        'Massage Therapy NC II',
+                        'Motorcycle/Small Engine Servicing NC II',
+                        'Programming NC IV',
+                        'RAC Servicing NC II',
+                        'SMAW NC II',
+                        'Technical Drafting NC II',
+                        'Visual Graphics Design NC III',
+                        'Web Development NC III'
+                      ].includes(progFormData.tesda_certification) && (
+                        <option value={progFormData.tesda_certification}>{progFormData.tesda_certification}</option>
+                      )}
                     </select>
                   </div>
                   
@@ -945,9 +1213,34 @@ const AlumniProfile = () => {
                       <option value="N/A">N/A</option>
                     </select>
                   </div>
-                  <div className="mb-3 form-check">
-                    <input type="checkbox" className="form-check-input" id="isCompletedCheck" checked={progFormData.isCompleted} onChange={(e) => setProgFormData({...progFormData, isCompleted: e.target.checked})} />
-                    <label className="form-check-label small fw-medium" htmlFor="isCompletedCheck">Program Completed?</label>
+                  <div className="mb-3">
+                    <label className="form-label small fw-bold text-dark d-block mb-1">
+                      Program Completed?
+                    </label>
+                    <div className="btn-group w-100" role="group">
+                      <button
+                        type="button"
+                        className={`btn btn-sm py-2 fw-bold d-flex align-items-center justify-content-center gap-1 ${progFormData.isCompleted ? 'btn-success text-white shadow-sm' : 'btn-outline-secondary'}`}
+                        style={{
+                          border: progFormData.isCompleted ? '2px solid #15803d' : '1.5px solid #cbd5e1',
+                          borderRadius: '8px 0 0 8px'
+                        }}
+                        onClick={() => setProgFormData({ ...progFormData, isCompleted: true })}
+                      >
+                        <i className="bi bi-check-circle-fill"></i> YES &mdash; Completed
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm py-2 fw-bold d-flex align-items-center justify-content-center gap-1 ${!progFormData.isCompleted ? 'btn-danger text-white shadow-sm' : 'btn-outline-secondary'}`}
+                        style={{
+                          border: !progFormData.isCompleted ? '2px solid #b91c1c' : '1.5px solid #cbd5e1',
+                          borderRadius: '0 8px 8px 0'
+                        }}
+                        onClick={() => setProgFormData({ ...progFormData, isCompleted: false })}
+                      >
+                        <i className="bi bi-clock-history"></i> NO &mdash; In Progress
+                      </button>
+                    </div>
                   </div>
                   <div className="mb-3">
                     <label className="form-label small fw-medium">Attained Skills (comma separated)</label>
@@ -963,17 +1256,220 @@ const AlumniProfile = () => {
                     </select>
                   </div>
                   <div className="mb-3">
-                    <label className="form-label small fw-medium d-flex justify-content-between">
-                      <span>Training Satisfaction Rating</span>
-                      <span className="badge bg-primary">{progFormData.trainingSatisfaction}/5</span>
+                    <label className="form-label small fw-medium d-flex justify-content-between align-items-center mb-1">
+                      <span className="fw-semibold text-dark">Training Satisfaction Rating</span>
+                      <span className="badge bg-primary px-2 py-1 fw-bold">{progFormData.trainingSatisfaction} / 5</span>
                     </label>
-                    <input type="range" className="form-range" min="1" max="5" value={progFormData.trainingSatisfaction} onChange={(e) => setProgFormData({...progFormData, trainingSatisfaction: parseInt(e.target.value)})} />
+                    <input 
+                      type="range" 
+                      className="form-range" 
+                      min="1" 
+                      max="5" 
+                      step="1"
+                      value={progFormData.trainingSatisfaction} 
+                      onChange={(e) => setProgFormData({...progFormData, trainingSatisfaction: parseInt(e.target.value)})} 
+                    />
+                    <div className="d-flex justify-content-between px-1 text-muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
+                      <span className={progFormData.trainingSatisfaction === 1 ? 'text-primary fw-bold' : ''}>1 (Poor)</span>
+                      <span className={progFormData.trainingSatisfaction === 2 ? 'text-primary fw-bold' : ''}>2 (Fair)</span>
+                      <span className={progFormData.trainingSatisfaction === 3 ? 'text-primary fw-bold' : ''}>3 (Good)</span>
+                      <span className={progFormData.trainingSatisfaction === 4 ? 'text-primary fw-bold' : ''}>4 (Very Good)</span>
+                      <span className={progFormData.trainingSatisfaction === 5 ? 'text-primary fw-bold' : ''}>5 (Excellent)</span>
+                    </div>
                   </div>
 
                 </div>
                 <div className="modal-footer border-top-0 pt-0">
-                  <button type="button" className="btn btn-light text-secondary btn-sm fw-medium px-3" onClick={() => setShowProgModal(false)}>Cancel</button>
+                  <button type="button" className="btn btn-outline-secondary btn-sm fw-semibold px-3" onClick={() => setShowProgModal(false)}>Cancel</button>
                   <button type="submit" className="btn btn-primary btn-sm fw-bold px-3 shadow-sm">Save Program</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showHistoryModal && (
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
+          <div className="modal-dialog modal-dialog-centered">
+            <div className="modal-content border-0 shadow-lg" style={{ borderRadius: '16px' }}>
+              <div className="modal-header border-bottom-0 pb-0">
+                <h5 className="fw-bold text-dark m-0 d-flex align-items-center">
+                  <i className="bi bi-briefcase-fill text-danger me-2"></i>
+                  {editingHistoryId ? 'Edit Career History Record' : 'Add Career History Record'}
+                </h5>
+                <button type="button" className="btn-close" onClick={() => setShowHistoryModal(false)}></button>
+              </div>
+              <form onSubmit={handleSaveHistory}>
+                <div className="modal-body py-3">
+                  <div className="mb-3">
+                    <label className="form-label small fw-medium">Company / Employer Name</label>
+                    <input 
+                      type="text" 
+                      className="form-control" 
+                      placeholder="e.g. Apex Industrial Solutions Inc." 
+                      value={historyFormData.companyName} 
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, companyName: e.target.value })} 
+                      required 
+                    />
+                  </div>
+
+                  <div className="mb-3">
+                    <label className="form-label small fw-medium">Position / Job Title</label>
+                    <input 
+                      type="text" 
+                      className="form-control" 
+                      placeholder="e.g. Lead Technical Specialist" 
+                      value={historyFormData.jobTitle} 
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, jobTitle: e.target.value })} 
+                      required 
+                    />
+                  </div>
+
+                  <div className="row g-2 mb-3">
+                    <div className="col-6">
+                      <label className="form-label small fw-medium">Sector Type</label>
+                      <select 
+                        className="form-select text-dark" 
+                        value={historyFormData.employmentForm} 
+                        onChange={(e) => setHistoryFormData({ ...historyFormData, employmentForm: e.target.value })}
+                      >
+                        <option value="Private Sector">Private Sector</option>
+                        <option value="Public Sector">Public Sector</option>
+                        <option value="Self-Employed/Freelance">Self-Employed / Freelance</option>
+                      </select>
+                    </div>
+                    <div className="col-6">
+                      <label className="form-label small fw-medium">Operational Scope</label>
+                      <select 
+                        className="form-select text-dark" 
+                        value={historyFormData.employmentStage} 
+                        onChange={(e) => setHistoryFormData({ ...historyFormData, employmentStage: e.target.value })}
+                      >
+                        <option value="Local">Local</option>
+                        <option value="Abroad">Abroad (Overseas)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="row g-2 mb-3">
+                    <div className="col-6">
+                      <label className="form-label small fw-medium">Employment Type</label>
+                      <select 
+                        className="form-select text-dark" 
+                        value={historyFormData.employmentType} 
+                        onChange={(e) => setHistoryFormData({ ...historyFormData, employmentType: e.target.value })}
+                      >
+                        <option value="Regular">Regular / Permanent</option>
+                        <option value="Contractual">Contractual</option>
+                        <option value="Casual">Casual / Project-Based</option>
+                        <option value="Self-Employed">Self-Employed</option>
+                      </select>
+                    </div>
+                    <div className="col-6">
+                      <label className="form-label small fw-medium">Salary Range</label>
+                      <select 
+                        className="form-select text-dark" 
+                        value={historyFormData.salaryRange} 
+                        onChange={(e) => setHistoryFormData({ ...historyFormData, salaryRange: e.target.value })}
+                      >
+                        <option value="under_10k">Under ₱10,000</option>
+                        <option value="10k_20k">₱10,000 - ₱20,000</option>
+                        <option value="20k_35k">₱20,000 - ₱35,000</option>
+                        <option value="above_35k">Above ₱35,000</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="row g-2 mb-3">
+                    <div className="col-6">
+                      <label className="form-label small fw-medium">Start Year / Date</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        placeholder="e.g. 2023" 
+                        value={historyFormData.startDate} 
+                        onChange={(e) => setHistoryFormData({ ...historyFormData, startDate: e.target.value })} 
+                      />
+                    </div>
+                    <div className="col-6">
+                      <label className="form-label small fw-medium">End Year / Date</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        placeholder="e.g. 2024 or Present" 
+                        disabled={historyFormData.isCurrent} 
+                        value={historyFormData.isCurrent ? 'Present' : historyFormData.endDate} 
+                        onChange={(e) => setHistoryFormData({ ...historyFormData, endDate: e.target.value })} 
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-check mb-3">
+                    <input 
+                      type="checkbox" 
+                      className="form-check-input" 
+                      id="isCurrentCheck" 
+                      checked={historyFormData.isCurrent} 
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, isCurrent: e.target.checked, endDate: e.target.checked ? 'Present' : '' })} 
+                    />
+                    <label className="form-check-label small fw-medium text-dark" htmlFor="isCurrentCheck">
+                      I am currently working in this role
+                    </label>
+                  </div>
+
+                  <div className="mb-3">
+                    <label className="form-label small fw-medium d-flex justify-content-between align-items-center mb-1">
+                      <span className="fw-semibold text-dark">Job Stability Rating</span>
+                      <span className="badge bg-primary px-2 py-1 fw-bold">{historyFormData.jobStability} / 5</span>
+                    </label>
+                    <input 
+                      type="range" 
+                      className="form-range" 
+                      min="1" 
+                      max="5" 
+                      step="1"
+                      value={historyFormData.jobStability} 
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, jobStability: parseInt(e.target.value) })} 
+                    />
+                    <div className="d-flex justify-content-between px-1 text-muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
+                      <span className={historyFormData.jobStability === 1 ? 'text-primary fw-bold' : ''}>1 (Low)</span>
+                      <span className={historyFormData.jobStability === 2 ? 'text-primary fw-bold' : ''}>2</span>
+                      <span className={historyFormData.jobStability === 3 ? 'text-primary fw-bold' : ''}>3 (Moderate)</span>
+                      <span className={historyFormData.jobStability === 4 ? 'text-primary fw-bold' : ''}>4</span>
+                      <span className={historyFormData.jobStability === 5 ? 'text-primary fw-bold' : ''}>5 (High)</span>
+                    </div>
+                  </div>
+
+                  <div className="mb-2">
+                    <label className="form-label small fw-medium d-flex justify-content-between align-items-center mb-1">
+                      <span className="fw-semibold text-dark">Field Alignment to SOP Training</span>
+                      <span className="badge bg-primary px-2 py-1 fw-bold">{historyFormData.fieldRelevance} / 5</span>
+                    </label>
+                    <input 
+                      type="range" 
+                      className="form-range" 
+                      min="1" 
+                      max="5" 
+                      step="1"
+                      value={historyFormData.fieldRelevance} 
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, fieldRelevance: parseInt(e.target.value) })} 
+                    />
+                    <div className="d-flex justify-content-between px-1 text-muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
+                      <span className={historyFormData.fieldRelevance === 1 ? 'text-primary fw-bold' : ''}>1 (Unrelated)</span>
+                      <span className={historyFormData.fieldRelevance === 2 ? 'text-primary fw-bold' : ''}>2</span>
+                      <span className={historyFormData.fieldRelevance === 3 ? 'text-primary fw-bold' : ''}>3 (Somewhat)</span>
+                      <span className={historyFormData.fieldRelevance === 4 ? 'text-primary fw-bold' : ''}>4</span>
+                      <span className={historyFormData.fieldRelevance === 5 ? 'text-primary fw-bold' : ''}>5 (Directly Aligned)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="modal-footer border-top-0 pt-0">
+                  <button type="button" className="btn btn-outline-secondary btn-sm fw-semibold px-3" onClick={() => setShowHistoryModal(false)}>Cancel</button>
+                  <button type="submit" className="btn btn-primary btn-sm fw-bold px-3 shadow-sm">
+                    {editingHistoryId ? 'Save Changes' : 'Add Record'}
+                  </button>
                 </div>
               </form>
             </div>
@@ -983,54 +1479,176 @@ const AlumniProfile = () => {
 
       {/* --- EDITABLE ATS RESUME BUILDER MODAL --- */}
       {showResumeModal && (
-        <div className="position-fixed top-0 start-0 w-100 h-100 bg-white" style={{ zIndex: 9999, overflowY: 'auto' }}>
-          <div className="container py-4 d-print-none">
-            <div className="d-flex justify-content-between align-items-center mb-4">
-              <h4 className="m-0 fw-bold"><i className="bi bi-file-earmark-person me-2 text-danger"></i>ATS Resume Builder</h4>
-              <div>
-                <button onClick={() => setShowResumeModal(false)} className="btn btn-outline-secondary me-2">Close</button>
-                <button onClick={() => window.print()} className="btn btn-danger"><i className="bi bi-printer-fill me-2"></i>Download PDF</button>
-              </div>
+        <div 
+          className="position-fixed top-0 start-0 w-100 h-100" 
+          style={{ 
+            zIndex: 9999, 
+            overflowY: 'auto', 
+            backgroundColor: resumeBackdrop === 'dark' ? '#1e293b' : resumeBackdrop === 'cool' ? '#cbd5e1' : '#475569',
+            transition: 'background-color 0.25s ease'
+          }}
+        >
+          {/* Sticky Editor Header Toolbar */}
+          <div 
+            className="sticky-top shadow-sm py-3 px-4 d-print-none d-flex flex-wrap justify-content-between align-items-center gap-3" 
+            style={{ 
+              backgroundColor: '#0f172a', 
+              borderBottom: '1px solid #334155',
+              zIndex: 100
+            }}
+          >
+            <div className="d-flex align-items-center gap-3">
+              <h5 className="m-0 fw-bold text-white d-flex align-items-center gap-2">
+                <i className="bi bi-file-earmark-person-fill text-danger fs-4"></i>
+                <span>ATS Resume Live Editor</span>
+              </h5>
+              <span className="badge bg-secondary bg-opacity-50 text-light border border-secondary fw-normal d-none d-sm-inline-flex align-items-center gap-1">
+                <i className="bi bi-cursor-text"></i> Click text on paper to edit
+              </span>
             </div>
-            <div className="card shadow-sm border-0 mb-4 rounded-4" style={{ backgroundColor: '#f8fafc' }}>
-              <div className="card-body p-4">
-                <h5 className="fw-bold text-dark mb-3"><i className="bi bi-robot text-primary me-2"></i>ATS Optimization Guide</h5>
-                <p className="text-muted small mb-4">Applicant Tracking Systems (ATS) are AI bots that read your resume before a human does. To ensure you pass the bot and get hired, <strong>click the text below to edit your resume</strong> using these strict rules:</p>
-                <div className="row g-4">
-                  <div className="col-md-4">
-                    <div className="d-flex gap-3">
-                      <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '40px', height: '40px' }}><i className="bi bi-text-paragraph text-danger"></i></div>
-                      <div>
-                        <h6 className="fw-bold mb-1" style={{ fontSize: '0.9rem' }}>1. Action Verbs First</h6>
-                        <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>Instead of saying "I know how to cook", type <strong>"Executed culinary operations..."</strong> Begin every bullet point with a strong action verb.</p>
+
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              {/* Canvas Tone Selector */}
+              <div className="btn-group btn-group-sm me-2" role="group" title="Adjust document backdrop tone">
+                <button 
+                  type="button" 
+                  className={`btn btn-sm ${resumeBackdrop === 'slate' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
+                  onClick={() => setResumeBackdrop('slate')}
+                  title="Studio Gray (#475569) - Best Contrast"
+                >
+                  <i className="bi bi-circle-fill me-1" style={{ color: '#475569' }}></i> Studio Gray
+                </button>
+                <button 
+                  type="button" 
+                  className={`btn btn-sm ${resumeBackdrop === 'dark' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
+                  onClick={() => setResumeBackdrop('dark')}
+                  title="Deep Dark Slate (#1e293b)"
+                >
+                  <i className="bi bi-circle-fill me-1" style={{ color: '#1e293b' }}></i> Dark
+                </button>
+                <button 
+                  type="button" 
+                  className={`btn btn-sm ${resumeBackdrop === 'cool' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
+                  onClick={() => setResumeBackdrop('cool')}
+                  title="Light Canvas (#cbd5e1)"
+                >
+                  <i className="bi bi-circle-fill me-1" style={{ color: '#cbd5e1' }}></i> Light
+                </button>
+              </div>
+
+              <button 
+                onClick={() => setShowAtsGuide(!showAtsGuide)} 
+                className="btn btn-sm btn-outline-light d-flex align-items-center gap-1"
+                title="Toggle ATS Optimization Guidelines"
+              >
+                <i className={`bi ${showAtsGuide ? 'bi-eye-slash' : 'bi-info-circle'}`}></i>
+                <span className="d-none d-md-inline">{showAtsGuide ? 'Hide Guide' : 'Show Guide'}</span>
+              </button>
+
+              <button 
+                onClick={() => setShowResumeModal(false)} 
+                className="btn btn-sm btn-outline-secondary text-white border-secondary"
+              >
+                <i className="bi bi-x-lg me-1"></i> Close
+              </button>
+
+              <button 
+                onClick={() => window.print()} 
+                className="btn btn-sm btn-danger fw-bold shadow-sm d-flex align-items-center gap-1"
+              >
+                <i className="bi bi-printer-fill"></i> Download PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="container py-4 d-print-none" style={{ maxWidth: '840px' }}>
+            {/* Collapsible ATS Guide */}
+            {showAtsGuide && (
+              <div 
+                className="card shadow mb-4 rounded-4 animate-fade-in" 
+                style={{ 
+                  backgroundColor: '#ffffff', 
+                  border: '1.5px solid #cbd5e1',
+                  boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)' 
+                }}
+              >
+                <div className="card-body p-4">
+                  <div className="d-flex justify-content-between align-items-center mb-3">
+                    <h5 className="fw-bold text-dark m-0 d-flex align-items-center">
+                      <i className="bi bi-robot text-primary me-2"></i>ATS Optimization Guide
+                    </h5>
+                    <button 
+                      onClick={() => setShowAtsGuide(false)} 
+                      className="btn-close" 
+                      aria-label="Dismiss guide"
+                    ></button>
+                  </div>
+                  <p className="text-secondary small mb-4" style={{ lineHeight: '1.6' }}>
+                    Applicant Tracking Systems (ATS) scan your resume before a human recruiter sees it. This single-column, clean monochrome template guarantees 100% readability by machine bots. <strong>Click any text below to edit it directly:</strong>
+                  </p>
+                  <div className="row g-3">
+                    <div className="col-md-4">
+                      <div className="d-flex gap-3 p-3 rounded-3 bg-light border border-secondary-subtle">
+                        <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
+                          <i className="bi bi-text-paragraph text-danger"></i>
+                        </div>
+                        <div>
+                          <h6 className="fw-bold mb-1 text-dark" style={{ fontSize: '0.9rem' }}>1. Action Verbs First</h6>
+                          <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>Instead of "I know how to...", type <strong>"Executed culinary operations..."</strong></p>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="col-md-4">
-                    <div className="d-flex gap-3">
-                      <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '40px', height: '40px' }}><i className="bi bi-hash text-danger"></i></div>
-                      <div>
-                        <h6 className="fw-bold mb-1" style={{ fontSize: '0.9rem' }}>2. Use Exact Keywords</h6>
-                        <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>If a job post asks for <em>"Inventory Management"</em>, literally type <strong>"Inventory Management"</strong> in your Skills section. Don't use synonyms.</p>
+                    <div className="col-md-4">
+                      <div className="d-flex gap-3 p-3 rounded-3 bg-light border border-secondary-subtle">
+                        <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
+                          <i className="bi bi-hash text-danger"></i>
+                        </div>
+                        <div>
+                          <h6 className="fw-bold mb-1 text-dark" style={{ fontSize: '0.9rem' }}>2. Exact Keywords</h6>
+                          <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>If a job post asks for <em>"Inventory"</em>, literally type <strong>"Inventory Management"</strong>.</p>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="col-md-4">
-                    <div className="d-flex gap-3">
-                      <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '40px', height: '40px' }}><i className="bi bi-x-circle text-danger"></i></div>
-                      <div>
-                        <h6 className="fw-bold mb-1" style={{ fontSize: '0.9rem' }}>3. Keep it Minimal</h6>
-                        <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>ATS bots hate charts, columns, or pictures. This template is intentionally black-and-white and single-column to guarantee 100% readability by AI.</p>
+                    <div className="col-md-4">
+                      <div className="d-flex gap-3 p-3 rounded-3 bg-light border border-secondary-subtle">
+                        <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
+                          <i className="bi bi-x-circle text-danger"></i>
+                        </div>
+                        <div>
+                          <h6 className="fw-bold mb-1 text-dark" style={{ fontSize: '0.9rem' }}>3. Keep it Minimal</h6>
+                          <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>Single-column, zero complex tables, black-and-white to pass automated screening.</p>
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* Paper Sheet Frame Header Indicator */}
+            <div className="d-flex justify-content-between align-items-center text-white small mb-2 px-1" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.6)' }}>
+              <span className="fw-medium">
+                <i className="bi bi-file-earmark-text-fill text-warning me-1"></i> Standard A4 Document (210 × 297 mm)
+              </span>
+              <span className="badge bg-dark bg-opacity-75 border border-secondary text-light">
+                <i className="bi bi-pencil-fill me-1 text-info"></i> Click text on sheet to edit
+              </span>
             </div>
           </div>
           
-          {/* Printable Area */}
-          <div className="resume-printable-area mx-auto bg-white mb-5" style={{ maxWidth: '800px', padding: '40px', boxShadow: '0 0 15px rgba(0,0,0,0.1)', minHeight: '1050px' }}>
+          {/* Printable Area - High Contrast Physical Paper Sheet */}
+          <div 
+            className="resume-printable-area mx-auto bg-white mb-5 position-relative" 
+            style={{ 
+              maxWidth: '820px', 
+              padding: '52px 64px', 
+              minHeight: '1100px',
+              backgroundColor: '#ffffff',
+              border: '2px solid #94a3b8',
+              borderRadius: '4px',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.12)'
+            }}
+          >
             <div contentEditable suppressContentEditableWarning className="outline-none" style={{ outline: 'none', cursor: 'text' }}>
               <h1 className="text-center fw-bold mb-1 text-uppercase" style={{ fontSize: '2.5rem', letterSpacing: '2px', fontFamily: 'Arial, sans-serif' }}>{profile?.firstName} {profile?.lastName}</h1>
               <p className="text-center mb-4 text-muted" style={{ fontSize: '1rem', fontFamily: 'Arial, sans-serif' }}>
