@@ -5,7 +5,7 @@ echo ===================================================
 
 
 echo [1/3] Starting Python Analytics Engine...
-start "SOPTracer Analytics" cmd /k "cd analytics && .\venv\Scripts\uvicorn main:app --reload --port 8000"
+start "SOPTracer Analytics" cmd /k "cd analytics && .\venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000"
 
 echo [2/3] Starting Node.js Backend...
 start "SOPTracer Backend" cmd /k "cd backend && node server.js"

@@ -15,10 +15,16 @@ if not exist uploads (
     mkdir uploads
 )
 if not exist .env (
-    echo Creating default .env file...
-    echo PORT=5000 > .env
-    echo MONGO_URI=mongodb://localhost:27017/SOPTracer >> .env
-    echo JWT_SECRET=fallback_secret_for_development_only >> .env
+    if exist .env.example (
+        echo Creating .env file from .env.example...
+        copy .env.example .env >nul
+    ) else (
+        echo Creating default .env file...
+        echo PORT=5000 > .env
+        echo MONGO_URI=mongodb://127.0.0.1:27017/soptracer >> .env
+        echo JWT_SECRET=soptracer_secret_key >> .env
+        echo PYTHON_API_URL=http://127.0.0.1:8000 >> .env
+    )
 )
 cd ..
 echo Backend dependencies installed successfully!
@@ -37,10 +43,9 @@ if not exist venv (
     echo Creating Python Virtual Environment...
     python -m venv venv
 )
-echo Installing Python dependencies...
-call .\venv\Scripts\activate.bat
-pip install -r requirements.txt
-deactivate
+echo Installing Python dependencies into virtual environment...
+call .\venv\Scripts\python.exe -m pip install --upgrade pip
+call .\venv\Scripts\python.exe -m pip install -r requirements.txt
 cd ..
 echo Python dependencies installed successfully!
 echo.
