@@ -66,5 +66,9 @@ const AlumniSchema = new mongoose.Schema({
 // --- DB Indexes for Fast Queries ---
 AlumniSchema.index({ employmentStatus: 1 });
 AlumniSchema.index({ batchId: 1 });
+AlumniSchema.index({ approvalStatus: 1 });
+AlumniSchema.index({ isVerified: 1 });
+AlumniSchema.index({ registrationDate: -1 });
+AlumniSchema.index({ studentNumber: 1 });
 
 module.exports = mongoose.model('Alumni', AlumniSchema);

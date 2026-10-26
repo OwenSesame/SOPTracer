@@ -324,7 +324,22 @@ const AlumniProfile = () => {
           resumeRef.current.innerHTML = generateDefaultResumeHtml();
         }
       }, 50);
-      return () => clearTimeout(timer);
+
+      // Keyboard shortcuts: Esc to close, Ctrl+S for session save feedback
+      const handleModalKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          setShowResumeModal(false);
+        } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+          e.preventDefault();
+          toast.success('Resume draft is live in session! Click "Download PDF" to export.', { id: 'resume-save-hint' });
+        }
+      };
+      window.addEventListener('keydown', handleModalKeyDown);
+
+      return () => {
+        clearTimeout(timer);
+        window.removeEventListener('keydown', handleModalKeyDown);
+      };
     } else {
       document.body.classList.remove('resume-open');
       document.body.classList.remove('printing-resume-document');

@@ -632,28 +632,31 @@ const Dashboard = () => {
     const csvRows = [];
     csvRows.push(headers.join(","));
 
+    const escapeCSV = (val) => `"${(val ?? '').toString().replace(/"/g, '""')}"`;
+
     filteredRegistry.forEach(alumni => {
       const programsCompleted = alumni.programs?.map(p => p.programTaken).join("; ") || "N/A";
       const tesdaCerts = alumni.programs?.map(p => p.tesdaCertification).filter(c => c && c !== 'None').join("; ") || "N/A";
       const yearsGrad = alumni.programs?.map(p => p.yearGraduated).join("; ") || "N/A";
       
       const row = [
-        `"${alumni.firstName || ''}"`,
-        `"${alumni.lastName || ''}"`,
-        `"${alumni.email || ''}"`,
-        `"${alumni.studentNumber || ''}"`,
-        `"${alumni.employmentStatus || ''}"`,
-        `"${alumni.employmentForm || ''}"`,
-        `"${alumni.employmentStage || ''}"`,
-        `"${programsCompleted}"`,
-        `"${tesdaCerts}"`,
-        `"${yearsGrad}"`
+        escapeCSV(alumni.firstName),
+        escapeCSV(alumni.lastName),
+        escapeCSV(alumni.email),
+        escapeCSV(alumni.studentNumber),
+        escapeCSV(alumni.employmentStatus),
+        escapeCSV(alumni.employmentForm),
+        escapeCSV(alumni.employmentStage),
+        escapeCSV(programsCompleted),
+        escapeCSV(tesdaCerts),
+        escapeCSV(yearsGrad)
       ];
       csvRows.push(row.join(","));
     });
 
     const csvData = csvRows.join("\n");
-    const blob = new Blob([csvData], { type: "text/csv;charset=utf-8;" });
+    // UTF-8 BOM (\uFEFF) ensures Excel renders accented Filipino characters without garbled symbols
+    const blob = new Blob(["\uFEFF" + csvData], { type: "text/csv;charset=utf-8;" });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.setAttribute("hidden", "");

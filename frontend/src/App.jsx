@@ -1,5 +1,6 @@
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
+import axios from 'axios';
 import toast, { Toaster, ToastBar } from 'react-hot-toast';
 import Dashboard from './pages/Dashboard';
 import AlumniProfile from './pages/AlumniProfile';
@@ -26,12 +27,28 @@ const PrivateRoute = ({ children, roleRequired }) => {
 };
 
 function App() {
-  const location = useLocation();
+  const navigate = useNavigate();
 
-  // Dismiss all active popups/toasts immediately upon navigating to another page/route
+  // Global Axios 401 Session Interceptor
   useEffect(() => {
-    toast.dismiss();
-  }, [location.pathname]);
+    const interceptor = axios.interceptors.response.use(
+      (response) => response,
+      (error) => {
+        if (error.response && error.response.status === 401) {
+          const hadToken = localStorage.getItem('token');
+          if (hadToken && !window.location.pathname.includes('/login')) {
+            localStorage.removeItem('token');
+            localStorage.removeItem('role');
+            localStorage.removeItem('user');
+            toast.error('Your session has expired. Please sign in again.', { id: 'session-expired' });
+            navigate('/login', { replace: true });
+          }
+        }
+        return Promise.reject(error);
+      }
+    );
+    return () => axios.interceptors.response.eject(interceptor);
+  }, [navigate]);
 
   return (
     <div className="min-vh-100 bg-light">

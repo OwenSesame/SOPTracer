@@ -9,11 +9,9 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GridSearchCV, cross_val_score, StratifiedKFold
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.metrics.pairwise import cosine_similarity
-from sklearn.metrics.pairwise import cosine_similarity
 from sentence_transformers import SentenceTransformer, util
 import os
 from pymongo import MongoClient
-import os
 from dotenv import load_dotenv
 
 # Ensure we always load the correct .env regardless of starting directory

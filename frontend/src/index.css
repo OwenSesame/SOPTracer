@@ -36,21 +36,20 @@ h1, h2, h3, h4, h5, h6 {
 h1 { font-size: clamp(2.5rem, 5vw, 4rem); }
 h2 { font-size: clamp(2rem, 4vw, 3rem); }
 
-/* Custom Scrollbar - Responsive & Visible */
+/* Custom Scrollbar - Responsive & Theme Gold */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px; /* Enables clean, visible horizontal scrollbar */
 }
 ::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.05); /* Clean track background */
-  border-radius: 10px;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1; /* Subtle modern slate scrollbar */
+  background: rgba(250, 204, 21, 0.85); /* Signature EARIST Theme Yellow */
   border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #eab308; /* Vibrant theme gold */
 }
 
 /* Horizontal scroll styling for tables and charts */
@@ -58,7 +57,7 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
 .chart-horizontal-scroll {
   overflow-x: auto !important;
   scrollbar-width: thin;
-  scrollbar-color: #94a3b8 rgba(15, 23, 42, 0.05);
+  scrollbar-color: rgba(250, 204, 21, 0.85) rgba(15, 23, 42, 0.05);
 }
 
 .table-responsive::-webkit-scrollbar,
@@ -74,13 +73,13 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
 
 .table-responsive::-webkit-scrollbar-thumb,
 .chart-horizontal-scroll::-webkit-scrollbar-thumb {
-  background: #94a3b8 !important;
+  background: rgba(250, 204, 21, 0.85) !important;
   border-radius: 6px;
 }
 
 .table-responsive::-webkit-scrollbar-thumb:hover,
 .chart-horizontal-scroll::-webkit-scrollbar-thumb:hover {
-  background: #64748b !important;
+  background: #eab308 !important;
 }
 
 /* Custom Selection */
