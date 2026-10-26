@@ -62,8 +62,267 @@ const AlumniProfile = () => {
   const [editingHistoryId, setEditingHistoryId] = useState(null);
   const [showResumeModal, setShowResumeModal] = useState(false);
   const [resumeBackdrop, setResumeBackdrop] = useState('slate'); // 'slate' (#475569), 'dark' (#1e293b), 'light' (#cbd5e1)
-  const [showAtsGuide, setShowAtsGuide] = useState(true);
+  const [showAtsGuide, setShowAtsGuide] = useState(false);
   const [showForcePasswordModal, setShowForcePasswordModal] = useState(cachedUser?.requiresPasswordChange || false);
+
+  // --- Word-Style ATS Resume Editor State & Handlers ---
+  const resumeRef = useRef(null);
+  const [selectedFont, setSelectedFont] = useState('Arial, sans-serif');
+  const [selectedFontSize, setSelectedFontSize] = useState('11pt');
+  const [selectedHeading, setSelectedHeading] = useState('p');
+  const [textColor, setTextColor] = useState('#000000');
+  const [highlightColor, setHighlightColor] = useState('transparent');
+  const [showColorPalette, setShowColorPalette] = useState(false);
+  const [showHighlightPalette, setShowHighlightPalette] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
+
+  const executeEditorCommand = (command, value = null) => {
+    document.execCommand(command, false, value);
+    if (resumeRef.current) resumeRef.current.focus();
+  };
+
+  const handleFontChange = (font) => {
+    setSelectedFont(font);
+    executeEditorCommand('fontName', font);
+  };
+
+  const handleFontSizeChange = (size) => {
+    setSelectedFontSize(size);
+    executeEditorCommand('fontSize', '7');
+    if (resumeRef.current) {
+      const fontTags = resumeRef.current.querySelectorAll('font[size="7"]');
+      fontTags.forEach(el => {
+        el.removeAttribute('size');
+        el.style.fontSize = size;
+      });
+    }
+  };
+
+  const handleHeadingChange = (tag) => {
+    setSelectedHeading(tag);
+    executeEditorCommand('formatBlock', tag);
+  };
+
+  const handleTextColorChange = (color) => {
+    setTextColor(color);
+    executeEditorCommand('foreColor', color);
+    setShowColorPalette(false);
+  };
+
+  const handleHighlightColorChange = (color) => {
+    setHighlightColor(color);
+    executeEditorCommand('hiliteColor', color);
+    setShowHighlightPalette(false);
+  };
+
+  // Global print listener ensuring toolbar unmounts even on Ctrl+P
+  useEffect(() => {
+    let savedTitle = '';
+    const onBeforePrint = () => {
+      savedTitle = document.title;
+      document.title = '';
+      setIsPrinting(true);
+      document.body.classList.add('printing-resume-document');
+    };
+    const onAfterPrint = () => {
+      if (savedTitle) document.title = savedTitle;
+      setIsPrinting(false);
+      document.body.classList.remove('printing-resume-document');
+    };
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+  }, []);
+
+  const handlePrintResume = () => {
+    const originalTitle = document.title;
+    document.title = ''; // Strips document title so browser header doesn't print "SOPTracer"
+    setIsPrinting(true);
+    document.body.classList.add('printing-resume-document');
+    
+    // Allow React render tick to completely unmount the toolbar from DOM
+    setTimeout(() => {
+      window.print();
+      const cleanUp = () => {
+        document.title = originalTitle;
+        setIsPrinting(false);
+        document.body.classList.remove('printing-resume-document');
+        window.removeEventListener('afterprint', cleanUp);
+      };
+      window.addEventListener('afterprint', cleanUp);
+      setTimeout(cleanUp, 1500);
+    }, 120);
+  };
+
+  const insertExperienceBlock = () => {
+    const html = `
+      <div class="resume-entry mb-2" style="page-break-inside: avoid;">
+        <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 1.05rem;">
+          <span>Role / Job Title</span>
+          <span style="font-weight: 500; color: #475569;">Year — Present</span>
+        </div>
+        <div style="font-style: italic; color: #334155; margin-bottom: 3px;">Company Name • Industry Sector</div>
+        <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
+          <li>Delivered core project deliverables meeting exact client specifications and quality benchmarks.</li>
+          <li>Applied technical troubleshooting protocols to streamline team workflows.</li>
+        </ul>
+      </div>
+    `;
+    executeEditorCommand('insertHTML', html);
+  };
+
+  const insertEducationBlock = () => {
+    const html = `
+      <div class="resume-entry mb-2" style="page-break-inside: avoid;">
+        <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 1.05rem;">
+          <span>Program / Training Course</span>
+          <span style="font-weight: 500; color: #475569;">Class of ${new Date().getFullYear()}</span>
+        </div>
+        <div style="font-style: italic; color: #334155; margin-bottom: 3px;">Eulogio "Amang" Rodriguez Institute of Science and Technology (EARIST)</div>
+        <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
+          <li><strong>Certification:</strong> National Certificate (TESDA NC II)</li>
+          <li><strong>Skills Attained:</strong> Industry compliance, equipment operation, and occupational safety.</li>
+        </ul>
+      </div>
+    `;
+    executeEditorCommand('insertHTML', html);
+  };
+
+  const insertSkillBullet = () => {
+    executeEditorCommand('insertHTML', '<li>New Technical Competency / Skill</li>');
+  };
+
+  const generateDefaultResumeHtml = () => {
+    const fullName = `${profile?.firstName || ''} ${profile?.lastName || ''}`.trim() || 'ALUMNI NAME';
+    const email = profile?.email || 'email@example.com';
+    const contact = profile?.contactNumber || '09XX-XXX-XXXX';
+    const summary = profile?.testimonial 
+      ? profile.testimonial 
+      : "Dedicated and highly skilled vocational professional with extensive training from the EARIST Special Opportunity Program. Proven ability to adhere to industry standards and deliver high-quality results. Seeking to leverage technical competencies and problem-solving skills in a dynamic employment environment.";
+
+    const historyItems = (profile?.employmentHistory && profile.employmentHistory.length > 0)
+      ? profile.employmentHistory.map(item => `
+        <div class="resume-entry mb-2" style="page-break-inside: avoid;">
+          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 1.05rem;">
+            <span>${item.jobTitle || 'Role / Position'}</span>
+            <span style="font-weight: 500; color: #475569;">${item.startDate ? new Date(item.startDate).getFullYear() : '2022'} — ${item.isCurrent ? 'Present' : (item.endDate ? new Date(item.endDate).getFullYear() : 'Present')}</span>
+          </div>
+          <div style="font-style: italic; color: #334155; margin-bottom: 3px;">
+            ${item.companyName || 'Employer / Company'} • ${item.employmentForm || 'Private Sector'} (${item.employmentType || 'Regular'})
+          </div>
+          <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
+            <li>Maintained high operational standards, field alignment, and task accuracy.</li>
+            <li>Collaborated with teams and adhered strictly to occupational safety protocols.</li>
+          </ul>
+        </div>
+      `).join('')
+      : `
+        <div class="resume-entry mb-2" style="page-break-inside: avoid;">
+          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 1.05rem;">
+            <span>Vocational Trainee / Apprentice</span>
+            <span style="font-weight: 500; color: #475569;">2023 — Present</span>
+          </div>
+          <div style="font-style: italic; color: #334155; margin-bottom: 3px;">
+            Industry Practice & Hands-On Apprenticeship • EARIST SOP
+          </div>
+          <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
+            <li>Applied technical competencies and industry compliance protocols in workplace environment.</li>
+            <li>Maintained equipment, ensured safety regulations, and achieved consistent performance benchmarks.</li>
+          </ul>
+        </div>
+      `;
+
+    const progItems = (programs && programs.length > 0)
+      ? programs.map(prog => `
+        <div class="resume-entry mb-2" style="page-break-inside: avoid;">
+          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 1.05rem;">
+            <span>${prog.programTaken}</span>
+            <span style="font-weight: 500; color: #475569;">Class of ${prog.yearGraduated || new Date().getFullYear()}</span>
+          </div>
+          <div style="font-style: italic; color: #334155; margin-bottom: 3px;">Eulogio "Amang" Rodriguez Institute of Science and Technology (EARIST)</div>
+          <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
+            ${prog.tesdaCertification && prog.tesdaCertification !== 'None' ? `<li><strong>National Certification:</strong> ${prog.tesdaCertification}</li>` : ''}
+            ${prog.attainedSkills ? `<li><strong>Core Skills Attained:</strong> ${prog.attainedSkills}</li>` : ''}
+            ${prog.assessmentResult && prog.assessmentResult !== 'N/A' ? `<li><strong>Assessment Rating:</strong> ${prog.assessmentResult}</li>` : ''}
+          </ul>
+        </div>
+      `).join('')
+      : `
+        <div class="resume-entry mb-2" style="page-break-inside: avoid;">
+          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 1.05rem;">
+            <span>Special Opportunity Program (SOP)</span>
+            <span style="font-weight: 500; color: #475569;">Class of ${new Date().getFullYear()}</span>
+          </div>
+          <div style="font-style: italic; color: #334155; margin-bottom: 3px;">Eulogio "Amang" Rodriguez Institute of Science and Technology (EARIST)</div>
+          <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
+            <li>Comprehensive vocational curriculum adhering strictly to TESDA competency standards.</li>
+          </ul>
+        </div>
+      `;
+
+    return `
+      <div class="resume-header text-center mb-3" style="page-break-inside: avoid;">
+        <h1 class="fw-bold mb-1 text-uppercase" style="font-size: 2.2rem; letter-spacing: 1.5px; margin: 0;">${fullName}</h1>
+        <p class="text-secondary mb-2" style="font-size: 0.95rem; margin: 0;">
+          ${email} | ${contact} | Philippines
+        </p>
+      </div>
+
+      <div class="resume-section mb-3" style="page-break-inside: avoid;">
+        <h4 class="border-bottom border-dark pb-1 mb-2 text-uppercase fw-bold" style="font-size: 1.15rem;">Professional Summary</h4>
+        <p style="line-height: 1.6; margin-bottom: 0;">${summary}</p>
+      </div>
+
+      <div class="resume-section mb-3" style="page-break-inside: avoid;">
+        <h4 class="border-bottom border-dark pb-1 mb-2 text-uppercase fw-bold" style="font-size: 1.15rem;">Work Experience</h4>
+        ${historyItems}
+      </div>
+
+      <div class="resume-section mb-3" style="page-break-inside: avoid;">
+        <h4 class="border-bottom border-dark pb-1 mb-2 text-uppercase fw-bold" style="font-size: 1.15rem;">Education & Certifications</h4>
+        ${progItems}
+      </div>
+
+      <div class="resume-section mb-3" style="page-break-inside: avoid;">
+        <h4 class="border-bottom border-dark pb-1 mb-2 text-uppercase fw-bold" style="font-size: 1.15rem;">Core Competencies & Skills</h4>
+        <ul style="column-count: 2; padding-left: 20px; line-height: 1.8; margin-bottom: 0;">
+          <li>Industry Standard Compliance</li>
+          <li>Technical Troubleshooting</li>
+          <li>Workplace Safety Protocols</li>
+          <li>Cross-functional Teamwork</li>
+          <li>Adaptive Problem Solving</li>
+          <li>Time Management</li>
+        </ul>
+      </div>
+    `;
+  };
+
+  const handleResetResume = () => {
+    if (window.confirm('Reset resume to auto-filled profile template? Any manual edits will be refreshed.')) {
+      if (resumeRef.current) {
+        resumeRef.current.innerHTML = generateDefaultResumeHtml();
+        toast.success('Resume template reloaded!');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (showResumeModal) {
+      document.body.classList.add('resume-open');
+      const timer = setTimeout(() => {
+        if (resumeRef.current && (!resumeRef.current.innerHTML || resumeRef.current.innerHTML.trim() === '')) {
+          resumeRef.current.innerHTML = generateDefaultResumeHtml();
+        }
+      }, 50);
+      return () => clearTimeout(timer);
+    } else {
+      document.body.classList.remove('resume-open');
+      document.body.classList.remove('printing-resume-document');
+    }
+  }, [showResumeModal, profile, programs]);
 
   // Form States - pre-seeded from cached user for instant readiness
   const [passwordForm, setPasswordForm] = useState({ newPassword: '', confirmPassword: '' });
@@ -471,7 +730,7 @@ const AlumniProfile = () => {
 
   return (
     <div style={{ fontFamily: "'Inter', sans-serif", backgroundColor: '#eaedf2', minHeight: '100vh' }}>
-      <nav className="navbar navbar-expand-lg navbar-dark bg-crimson-header shadow-sm py-3 mb-4">
+      <nav className="navbar navbar-expand-lg navbar-dark bg-crimson-header shadow-sm py-3 mb-4 d-print-none">
         <div className="container">
           <Link className="navbar-brand d-flex align-items-center gap-2 fw-semibold" to="/">
             <img src="/img/earist.png" alt="logo" style={{ height: '35px', width: 'auto' }} />
@@ -485,7 +744,7 @@ const AlumniProfile = () => {
         </div>
       </nav>
 
-      <div className="container mb-5">
+      <div className="container mb-5 profile-main-content d-print-none">
         
         {/* Tab Navigation */}
         <div className="d-flex justify-content-center mb-4">
@@ -1502,10 +1761,10 @@ const AlumniProfile = () => {
         </div>
       )}
 
-      {/* --- EDITABLE ATS RESUME BUILDER MODAL --- */}
+      {/* --- WORD-STYLE ATS RESUME BUILDER & LIVE EDITOR --- */}
       {showResumeModal && (
         <div 
-          className="position-fixed top-0 start-0 w-100 h-100" 
+          className="resume-modal-portal position-fixed top-0 start-0 w-100 h-100" 
           style={{ 
             zIndex: 9999, 
             overflowY: 'auto', 
@@ -1514,212 +1773,518 @@ const AlumniProfile = () => {
           }}
         >
           {/* Sticky Editor Header Toolbar */}
-          <div 
-            className="sticky-top shadow-sm py-3 px-4 d-print-none d-flex flex-wrap justify-content-between align-items-center gap-3" 
-            style={{ 
-              backgroundColor: '#0f172a', 
-              borderBottom: '1px solid #334155',
-              zIndex: 100
-            }}
-          >
-            <div className="d-flex align-items-center gap-3">
-              <h5 className="m-0 fw-bold text-white d-flex align-items-center gap-2">
-                <i className="bi bi-file-earmark-person-fill text-danger fs-4"></i>
-                <span>ATS Resume Live Editor</span>
-              </h5>
-              <span className="badge bg-secondary bg-opacity-50 text-light border border-secondary fw-normal d-none d-sm-inline-flex align-items-center gap-1">
-                <i className="bi bi-cursor-text"></i> Click text on paper to edit
-              </span>
-            </div>
+          {!isPrinting && (
+            <div className="resume-editor-toolbar sticky-top shadow-sm d-print-none" style={{ zIndex: 100 }}>
+              {/* Main Title Bar */}
+              <div 
+                className="py-2.5 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2" 
+                style={{ backgroundColor: '#0f172a', borderBottom: '1px solid #1e293b' }}
+              >
+                <div className="d-flex align-items-center gap-3">
+                  <div className="d-flex align-items-center gap-2 text-white">
+                    <i className="bi bi-file-earmark-word-fill text-danger fs-4"></i>
+                    <div>
+                      <div className="fw-bold fs-6 lh-1">SOP Resume Document Editor</div>
+                      <div className="small text-muted" style={{ fontSize: '0.75rem' }}>{profile?.firstName} {profile?.lastName} • Standard A4</div>
+                    </div>
+                  </div>
+                  <span className="badge bg-secondary bg-opacity-25 text-light border border-secondary border-opacity-50 fw-normal d-none d-lg-inline-flex align-items-center gap-1">
+                    <i className="bi bi-check2-circle text-success"></i> Word Ribbon Active
+                  </span>
+                </div>
 
-            <div className="d-flex align-items-center gap-2 flex-wrap">
-              {/* Canvas Tone Selector */}
-              <div className="btn-group btn-group-sm me-2" role="group" title="Adjust document backdrop tone">
-                <button 
-                  type="button" 
-                  className={`btn btn-sm ${resumeBackdrop === 'slate' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
-                  onClick={() => setResumeBackdrop('slate')}
-                  title="Studio Gray (#475569) - Best Contrast"
-                >
-                  <i className="bi bi-circle-fill me-1" style={{ color: '#475569' }}></i> Studio Gray
-                </button>
-                <button 
-                  type="button" 
-                  className={`btn btn-sm ${resumeBackdrop === 'dark' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
-                  onClick={() => setResumeBackdrop('dark')}
-                  title="Deep Dark Slate (#1e293b)"
-                >
-                  <i className="bi bi-circle-fill me-1" style={{ color: '#1e293b' }}></i> Dark
-                </button>
-                <button 
-                  type="button" 
-                  className={`btn btn-sm ${resumeBackdrop === 'cool' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
-                  onClick={() => setResumeBackdrop('cool')}
-                  title="Light Canvas (#cbd5e1)"
-                >
-                  <i className="bi bi-circle-fill me-1" style={{ color: '#cbd5e1' }}></i> Light
-                </button>
+                <div className="d-flex align-items-center gap-2 flex-wrap">
+                  {/* Canvas Tone Selector */}
+                  <div className="btn-group btn-group-sm me-1" role="group" title="Canvas tone">
+                    <button 
+                      type="button" 
+                      className={`btn btn-sm ${resumeBackdrop === 'slate' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
+                      onClick={() => setResumeBackdrop('slate')}
+                      title="Studio Gray (#475569)"
+                    >
+                      <i className="bi bi-circle-fill me-1" style={{ color: '#475569' }}></i> Gray
+                    </button>
+                    <button 
+                      type="button" 
+                      className={`btn btn-sm ${resumeBackdrop === 'dark' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
+                      onClick={() => setResumeBackdrop('dark')}
+                      title="Dark Slate (#1e293b)"
+                    >
+                      <i className="bi bi-circle-fill me-1" style={{ color: '#1e293b' }}></i> Dark
+                    </button>
+                    <button 
+                      type="button" 
+                      className={`btn btn-sm ${resumeBackdrop === 'cool' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
+                      onClick={() => setResumeBackdrop('cool')}
+                      title="Light Canvas (#cbd5e1)"
+                    >
+                      <i className="bi bi-circle-fill me-1" style={{ color: '#cbd5e1' }}></i> Light
+                    </button>
+                  </div>
+
+                  <button 
+                    type="button"
+                    onClick={() => setShowAtsGuide(!showAtsGuide)} 
+                    className="btn btn-sm btn-outline-secondary text-light border-secondary d-flex align-items-center gap-1"
+                    title="Toggle ATS Optimization Guidelines"
+                  >
+                    <i className={`bi ${showAtsGuide ? 'bi-eye-slash' : 'bi-info-circle'}`}></i>
+                    <span className="d-none d-md-inline">{showAtsGuide ? 'Hide Guide' : 'ATS Guide'}</span>
+                  </button>
+
+                  <button 
+                    type="button"
+                    onClick={handleResetResume} 
+                    className="btn btn-sm btn-outline-warning d-flex align-items-center gap-1"
+                    title="Reload resume content from profile"
+                  >
+                    <i className="bi bi-arrow-repeat"></i>
+                    <span className="d-none d-md-inline">Reload Template</span>
+                  </button>
+
+                  <button 
+                    type="button"
+                    onClick={() => setShowResumeModal(false)} 
+                    className="btn btn-sm btn-outline-secondary text-white border-secondary"
+                  >
+                    <i className="bi bi-x-lg me-1"></i> Close
+                  </button>
+
+                  <button 
+                    type="button"
+                    onClick={handlePrintResume} 
+                    className="btn btn-sm btn-danger fw-bold shadow d-flex align-items-center gap-1 px-3"
+                    title="Print or Save as Pristine A4 PDF"
+                  >
+                    <i className="bi bi-printer-fill"></i> Download PDF
+                  </button>
+                </div>
               </div>
 
-              <button 
-                onClick={() => setShowAtsGuide(!showAtsGuide)} 
-                className="btn btn-sm btn-outline-light d-flex align-items-center gap-1"
-                title="Toggle ATS Optimization Guidelines"
-              >
-                <i className={`bi ${showAtsGuide ? 'bi-eye-slash' : 'bi-info-circle'}`}></i>
-                <span className="d-none d-md-inline">{showAtsGuide ? 'Hide Guide' : 'Show Guide'}</span>
-              </button>
-
-              <button 
-                onClick={() => setShowResumeModal(false)} 
-                className="btn btn-sm btn-outline-secondary text-white border-secondary"
-              >
-                <i className="bi bi-x-lg me-1"></i> Close
-              </button>
-
-              <button 
-                onClick={() => window.print()} 
-                className="btn btn-sm btn-danger fw-bold shadow-sm d-flex align-items-center gap-1"
-              >
-                <i className="bi bi-printer-fill"></i> Download PDF
-              </button>
-            </div>
-          </div>
-
-          <div className="container py-4 d-print-none" style={{ maxWidth: '840px' }}>
-            {/* Collapsible ATS Guide */}
-            {showAtsGuide && (
+              {/* Microsoft Word-Style Ribbon Toolbar */}
               <div 
-                className="card shadow mb-4 rounded-4 animate-fade-in" 
-                style={{ 
-                  backgroundColor: '#ffffff', 
-                  border: '1.5px solid #cbd5e1',
-                  boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)' 
-                }}
+                className="word-ribbon-bar py-2 px-3 d-flex flex-wrap align-items-center gap-1 border-bottom border-secondary border-opacity-25" 
+                style={{ backgroundColor: '#1e293b' }}
               >
-                <div className="card-body p-4">
-                  <div className="d-flex justify-content-between align-items-center mb-3">
-                    <h5 className="fw-bold text-dark m-0 d-flex align-items-center">
-                      <i className="bi bi-robot text-primary me-2"></i>ATS Optimization Guide
-                    </h5>
-                    <button 
-                      onClick={() => setShowAtsGuide(false)} 
-                      className="btn-close" 
-                      aria-label="Dismiss guide"
-                    ></button>
-                  </div>
-                  <p className="text-secondary small mb-4" style={{ lineHeight: '1.6' }}>
-                    Applicant Tracking Systems (ATS) scan your resume before a human recruiter sees it. This single-column, clean monochrome template guarantees 100% readability by machine bots. <strong>Click any text below to edit it directly:</strong>
-                  </p>
-                  <div className="row g-3">
-                    <div className="col-md-4">
-                      <div className="d-flex gap-3 p-3 rounded-3 bg-light border border-secondary-subtle">
-                        <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
-                          <i className="bi bi-text-paragraph text-danger"></i>
-                        </div>
-                        <div>
-                          <h6 className="fw-bold mb-1 text-dark" style={{ fontSize: '0.9rem' }}>1. Action Verbs First</h6>
-                          <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>Instead of "I know how to...", type <strong>"Executed culinary operations..."</strong></p>
-                        </div>
+                {/* Undo / Redo */}
+                <div className="d-flex align-items-center">
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('undo'); }} 
+                    title="Undo (Ctrl+Z)"
+                  >
+                    <i className="bi bi-arrow-counterclockwise fs-6"></i>
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('redo'); }} 
+                    title="Redo (Ctrl+Y)"
+                  >
+                    <i className="bi bi-arrow-clockwise fs-6"></i>
+                  </button>
+                </div>
+
+                <div className="word-tool-divider"></div>
+
+                {/* Font Family Selector */}
+                <select 
+                  className="word-select" 
+                  value={selectedFont} 
+                  onChange={(e) => handleFontChange(e.target.value)}
+                  title="Font Family"
+                  style={{ minWidth: '130px' }}
+                >
+                  <option value="Arial, sans-serif">Arial (ATS Standard)</option>
+                  <option value="Calibri, Candara, Segoe, sans-serif">Calibri</option>
+                  <option value="'Times New Roman', Times, serif">Times New Roman</option>
+                  <option value="Georgia, serif">Georgia</option>
+                  <option value="Garamond, serif">Garamond</option>
+                  <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
+                  <option value="'Inter', sans-serif">Inter</option>
+                </select>
+
+                {/* Font Size Selector */}
+                <select 
+                  className="word-select" 
+                  value={selectedFontSize} 
+                  onChange={(e) => handleFontSizeChange(e.target.value)}
+                  title="Font Size"
+                  style={{ width: '70px' }}
+                >
+                  <option value="9pt">9 pt</option>
+                  <option value="10pt">10 pt</option>
+                  <option value="11pt">11 pt</option>
+                  <option value="12pt">12 pt</option>
+                  <option value="14pt">14 pt</option>
+                  <option value="16pt">16 pt</option>
+                  <option value="18pt">18 pt</option>
+                  <option value="22pt">22 pt</option>
+                  <option value="26pt">26 pt</option>
+                </select>
+
+                {/* Heading Style Selector */}
+                <select 
+                  className="word-select" 
+                  value={selectedHeading} 
+                  onChange={(e) => handleHeadingChange(e.target.value)}
+                  title="Paragraph Style / Heading"
+                  style={{ width: '100px' }}
+                >
+                  <option value="p">Paragraph</option>
+                  <option value="h1">Name / Title</option>
+                  <option value="h2">Section (H2)</option>
+                  <option value="h3">Sub-title (H3)</option>
+                </select>
+
+                <div className="word-tool-divider"></div>
+
+                {/* Bold, Italic, Underline, Strikethrough */}
+                <div className="d-flex align-items-center">
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('bold'); }} 
+                    title="Bold (Ctrl+B)"
+                  >
+                    <i className="bi bi-type-bold fs-6"></i>
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('italic'); }} 
+                    title="Italic (Ctrl+I)"
+                  >
+                    <i className="bi bi-type-italic fs-6"></i>
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('underline'); }} 
+                    title="Underline (Ctrl+U)"
+                  >
+                    <i className="bi bi-type-underline fs-6"></i>
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('strikeThrough'); }} 
+                    title="Strikethrough"
+                  >
+                    <i className="bi bi-type-strikethrough fs-6"></i>
+                  </button>
+                </div>
+
+                <div className="word-tool-divider"></div>
+
+                {/* Text Color Picker */}
+                <div className="position-relative d-inline-block">
+                  <button 
+                    type="button" 
+                    className="word-tool-btn d-flex align-items-center gap-1" 
+                    onClick={() => setShowColorPalette(!showColorPalette)}
+                    title="Text Color"
+                  >
+                    <span className="d-inline-flex flex-column align-items-center">
+                      <span className="fw-bold" style={{ fontSize: '0.85rem' }}>A</span>
+                      <span style={{ width: '12px', height: '3px', backgroundColor: textColor, borderRadius: '1px' }}></span>
+                    </span>
+                    <i className="bi bi-caret-down-fill" style={{ fontSize: '0.6rem' }}></i>
+                  </button>
+                  {showColorPalette && (
+                    <div 
+                      className="position-absolute bg-dark p-2 rounded shadow-lg border border-secondary" 
+                      style={{ top: '100%', left: 0, zIndex: 110, width: '160px' }}
+                    >
+                      <div className="small text-muted mb-1" style={{ fontSize: '0.7rem' }}>Text Color</div>
+                      <div className="d-flex flex-wrap gap-1 mb-2">
+                        {['#000000', '#1e293b', '#475569', '#1e3a8a', '#991b1b', '#166534', '#d97706', '#6b21a8'].map(c => (
+                          <div 
+                            key={c} 
+                            onMouseDown={(e) => { e.preventDefault(); handleTextColorChange(c); }}
+                            style={{ width: '20px', height: '20px', backgroundColor: c, cursor: 'pointer', borderRadius: '3px', border: textColor === c ? '2px solid #fff' : '1px solid rgba(255,255,255,0.2)' }}
+                            title={c}
+                          />
+                        ))}
+                      </div>
+                      <div className="d-flex align-items-center gap-1 pt-1 border-top border-secondary">
+                        <span className="small text-muted" style={{ fontSize: '0.7rem' }}>Custom:</span>
+                        <input 
+                          type="color" 
+                          value={textColor} 
+                          onChange={(e) => handleTextColorChange(e.target.value)} 
+                          style={{ width: '32px', height: '22px', border: 'none', background: 'transparent', cursor: 'pointer' }} 
+                        />
                       </div>
                     </div>
-                    <div className="col-md-4">
-                      <div className="d-flex gap-3 p-3 rounded-3 bg-light border border-secondary-subtle">
-                        <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
-                          <i className="bi bi-hash text-danger"></i>
-                        </div>
-                        <div>
-                          <h6 className="fw-bold mb-1 text-dark" style={{ fontSize: '0.9rem' }}>2. Exact Keywords</h6>
-                          <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>If a job post asks for <em>"Inventory"</em>, literally type <strong>"Inventory Management"</strong>.</p>
-                        </div>
+                  )}
+                </div>
+
+                {/* Highlight Color Picker */}
+                <div className="position-relative d-inline-block">
+                  <button 
+                    type="button" 
+                    className="word-tool-btn d-flex align-items-center gap-1" 
+                    onClick={() => setShowHighlightPalette(!showHighlightPalette)}
+                    title="Text Highlight Color"
+                  >
+                    <i className="bi bi-highlighter fs-6"></i>
+                    <i className="bi bi-caret-down-fill" style={{ fontSize: '0.6rem' }}></i>
+                  </button>
+                  {showHighlightPalette && (
+                    <div 
+                      className="position-absolute bg-dark p-2 rounded shadow-lg border border-secondary" 
+                      style={{ top: '100%', left: 0, zIndex: 110, width: '150px' }}
+                    >
+                      <div className="small text-muted mb-1" style={{ fontSize: '0.7rem' }}>Highlight</div>
+                      <div className="d-flex flex-wrap gap-1 mb-1">
+                        <button 
+                          type="button" 
+                          className="btn btn-sm btn-outline-secondary w-100 py-0 mb-1 text-light" 
+                          style={{ fontSize: '0.75rem' }} 
+                          onMouseDown={(e) => { e.preventDefault(); handleHighlightColorChange('transparent'); }}
+                        >
+                          No Color
+                        </button>
+                        {['#fef08a', '#bbf7d0', '#bae6fd', '#fed7aa', '#fbcfe8'].map(c => (
+                          <div 
+                            key={c} 
+                            onMouseDown={(e) => { e.preventDefault(); handleHighlightColorChange(c); }}
+                            style={{ width: '22px', height: '22px', backgroundColor: c, cursor: 'pointer', borderRadius: '3px', border: '1px solid rgba(0,0,0,0.2)' }}
+                            title={c}
+                          />
+                        ))}
                       </div>
                     </div>
-                    <div className="col-md-4">
-                      <div className="d-flex gap-3 p-3 rounded-3 bg-light border border-secondary-subtle">
-                        <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
-                          <i className="bi bi-x-circle text-danger"></i>
+                  )}
+                </div>
+
+                <div className="word-tool-divider"></div>
+
+                {/* Alignment */}
+                <div className="d-flex align-items-center">
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyLeft'); }} 
+                    title="Align Left"
+                  >
+                    <i className="bi bi-text-left fs-6"></i>
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyCenter'); }} 
+                    title="Align Center"
+                  >
+                    <i className="bi bi-text-center fs-6"></i>
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyRight'); }} 
+                    title="Align Right"
+                  >
+                    <i className="bi bi-text-right fs-6"></i>
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyFull'); }} 
+                    title="Justify"
+                  >
+                    <i className="bi bi-justify fs-6"></i>
+                  </button>
+                </div>
+
+                <div className="word-tool-divider"></div>
+
+                {/* Lists & Indentation */}
+                <div className="d-flex align-items-center">
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('insertUnorderedList'); }} 
+                    title="Bullet List"
+                  >
+                    <i className="bi bi-list-ul fs-6"></i>
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('insertOrderedList'); }} 
+                    title="Numbered List"
+                  >
+                    <i className="bi bi-list-ol fs-6"></i>
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('outdent'); }} 
+                    title="Decrease Indent"
+                  >
+                    <i className="bi bi-text-indent-left fs-6"></i>
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('indent'); }} 
+                    title="Increase Indent"
+                  >
+                    <i className="bi bi-text-indent-right fs-6"></i>
+                  </button>
+                </div>
+
+                <div className="word-tool-divider"></div>
+
+                {/* Insert Quick Blocks */}
+                <div className="d-flex align-items-center gap-1">
+                  <button 
+                    type="button" 
+                    className="word-tool-btn" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('insertHorizontalRule'); }} 
+                    title="Insert Horizontal Divider Line"
+                  >
+                    <i className="bi bi-hr fs-6"></i>
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn text-warning" 
+                    onMouseDown={(e) => { e.preventDefault(); insertExperienceBlock(); }} 
+                    title="Insert Work Experience Block"
+                  >
+                    <i className="bi bi-briefcase-fill me-1"></i>+ Job
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn text-info" 
+                    onMouseDown={(e) => { e.preventDefault(); insertEducationBlock(); }} 
+                    title="Insert Education Block"
+                  >
+                    <i className="bi bi-mortarboard-fill me-1"></i>+ Edu
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn text-success" 
+                    onMouseDown={(e) => { e.preventDefault(); insertSkillBullet(); }} 
+                    title="Insert Skill Item"
+                  >
+                    <i className="bi bi-check-circle-fill me-1"></i>+ Skill
+                  </button>
+                  <button 
+                    type="button" 
+                    className="word-tool-btn text-danger" 
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('removeFormat'); }} 
+                    title="Clear Formatting"
+                  >
+                    <i className="bi bi-eraser fs-6"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!isPrinting && (
+            <div className="container py-3 d-print-none resume-guide-bar" style={{ maxWidth: '840px' }}>
+              {/* Collapsible ATS Guide */}
+              {showAtsGuide && (
+                <div 
+                  className="card shadow mb-4 rounded-4 animate-fade-in" 
+                  style={{ 
+                    backgroundColor: '#ffffff', 
+                    border: '1.5px solid #cbd5e1',
+                    boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)' 
+                  }}
+                >
+                  <div className="card-body p-4">
+                    <div className="d-flex justify-content-between align-items-center mb-3">
+                      <h5 className="fw-bold text-dark m-0 d-flex align-items-center">
+                        <i className="bi bi-robot text-primary me-2"></i>ATS Optimization Guide
+                      </h5>
+                      <button 
+                        onClick={() => setShowAtsGuide(false)} 
+                        className="btn-close" 
+                        aria-label="Dismiss guide"
+                      ></button>
+                    </div>
+                    <p className="text-secondary small mb-4" style={{ lineHeight: '1.6' }}>
+                      Applicant Tracking Systems (ATS) scan your resume before a human recruiter sees it. This single-column, clean monochrome template guarantees 100% readability by machine bots. <strong>Select any text below to format with the Word ribbon:</strong>
+                    </p>
+                    <div className="row g-3">
+                      <div className="col-md-4">
+                        <div className="d-flex gap-3 p-3 rounded-3 bg-light border border-secondary-subtle">
+                          <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
+                            <i className="bi bi-text-paragraph text-danger"></i>
+                          </div>
+                          <div>
+                            <h6 className="fw-bold mb-1 text-dark" style={{ fontSize: '0.9rem' }}>1. Action Verbs First</h6>
+                            <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>Instead of "I know how to...", type <strong>"Executed culinary operations..."</strong></p>
+                          </div>
                         </div>
-                        <div>
-                          <h6 className="fw-bold mb-1 text-dark" style={{ fontSize: '0.9rem' }}>3. Keep it Minimal</h6>
-                          <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>Single-column, zero complex tables, black-and-white to pass automated screening.</p>
+                      </div>
+                      <div className="col-md-4">
+                        <div className="d-flex gap-3 p-3 rounded-3 bg-light border border-secondary-subtle">
+                          <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
+                            <i className="bi bi-hash text-danger"></i>
+                          </div>
+                          <div>
+                            <h6 className="fw-bold mb-1 text-dark" style={{ fontSize: '0.9rem' }}>2. Exact Keywords</h6>
+                            <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>If a job post asks for <em>"Inventory"</em>, literally type <strong>"Inventory Management"</strong>.</p>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="col-md-4">
+                        <div className="d-flex gap-3 p-3 rounded-3 bg-light border border-secondary-subtle">
+                          <div className="bg-white rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
+                            <i className="bi bi-x-circle text-danger"></i>
+                          </div>
+                          <div>
+                            <h6 className="fw-bold mb-1 text-dark" style={{ fontSize: '0.9rem' }}>3. Keep it Minimal</h6>
+                            <p className="small text-muted mb-0" style={{ lineHeight: '1.4' }}>Single-column, zero complex tables, black-and-white to pass automated screening.</p>
+                          </div>
                         </div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* Paper Sheet Frame Header Indicator */}
-            <div className="d-flex justify-content-between align-items-center text-white small mb-2 px-1" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.6)' }}>
-              <span className="fw-medium">
-                <i className="bi bi-file-earmark-text-fill text-warning me-1"></i> Standard A4 Document (210 × 297 mm)
-              </span>
-              <span className="badge bg-dark bg-opacity-75 border border-secondary text-light">
-                <i className="bi bi-pencil-fill me-1 text-info"></i> Click text on sheet to edit
-              </span>
+              {/* Paper Sheet Frame Header Indicator */}
+              <div className="d-flex justify-content-between align-items-center text-white small mb-2 px-1" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.6)' }}>
+                <span className="fw-medium">
+                  <i className="bi bi-file-earmark-text-fill text-warning me-1"></i> Standard A4 Document (210 × 297 mm)
+                </span>
+                <span className="badge bg-dark bg-opacity-75 border border-secondary text-light">
+                  <i className="bi bi-cursor-text me-1 text-info"></i> Click text on sheet to edit with Word ribbon
+                </span>
+              </div>
             </div>
-          </div>
+          )}
           
           {/* Printable Area - High Contrast Physical Paper Sheet */}
           <div 
+            id="resume-printable-sheet"
             className="resume-printable-area mx-auto bg-white mb-5 position-relative" 
             style={{ 
               maxWidth: '820px', 
-              padding: '52px 64px', 
+              padding: '48px 56px', 
               minHeight: '1100px',
               backgroundColor: '#ffffff',
               border: '2px solid #94a3b8',
               borderRadius: '4px',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.12)'
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.12)',
+              fontFamily: selectedFont,
+              color: '#0f172a'
             }}
           >
-            <div contentEditable suppressContentEditableWarning className="outline-none" style={{ outline: 'none', cursor: 'text' }}>
-              <h1 className="text-center fw-bold mb-1 text-uppercase" style={{ fontSize: '2.5rem', letterSpacing: '2px', fontFamily: 'Arial, sans-serif' }}>{profile?.firstName} {profile?.lastName}</h1>
-              <p className="text-center mb-4 text-muted" style={{ fontSize: '1rem', fontFamily: 'Arial, sans-serif' }}>
-                {profile?.email} | {profile?.contactNumber || '09XX-XXX-XXXX'} | Philippines
-              </p>
-              
-              <h4 className="border-bottom border-dark pb-1 mb-3 text-uppercase fw-bold" style={{ fontSize: '1.2rem', fontFamily: 'Arial, sans-serif' }}>Professional Summary</h4>
-              <p style={{ fontFamily: 'Arial, sans-serif', lineHeight: '1.6' }}>
-                {profile?.testimonial ? profile.testimonial : "Dedicated and highly skilled vocational professional with extensive training from the EARIST Special Opportunity Program. Proven ability to adhere to industry standards and deliver high-quality results. Seeking to leverage technical competencies and problem-solving skills in a dynamic employment environment."}
-              </p>
-              
-              <h4 className="border-bottom border-dark pb-1 mb-3 mt-4 text-uppercase fw-bold" style={{ fontSize: '1.2rem', fontFamily: 'Arial, sans-serif' }}>Education & Certifications</h4>
-              {programs && programs.length > 0 ? programs.map((prog, idx) => (
-                <div key={idx} className="mb-3">
-                  <div className="d-flex justify-content-between fw-bold" style={{ fontFamily: 'Arial, sans-serif', fontSize: '1.1rem' }}>
-                    <span>{prog.programTaken}</span>
-                    <span>Class of {prog.yearGraduated}</span>
-                  </div>
-                  <div className="fst-italic mb-1 text-muted" style={{ fontFamily: 'Arial, sans-serif' }}>EARIST Special Opportunity Program</div>
-                  <ul style={{ fontFamily: 'Arial, sans-serif', margin: 0, paddingLeft: '20px', lineHeight: '1.6' }}>
-                    {prog.tesdaCertification && prog.tesdaCertification !== 'None' && (
-                      <li><strong>National Certification:</strong> {prog.tesdaCertification}</li>
-                    )}
-                    {prog.attainedSkills && (
-                      <li><strong>Core Skills Attained:</strong> {prog.attainedSkills}</li>
-                    )}
-                    {prog.assessmentResult && prog.assessmentResult !== 'N/A' && (
-                      <li><strong>Assessment Rating:</strong> {prog.assessmentResult}</li>
-                    )}
-                  </ul>
-                </div>
-              )) : (
-                <p style={{ fontFamily: 'Arial, sans-serif' }}>No formal program data available.</p>
-              )}
-              
-              <h4 className="border-bottom border-dark pb-1 mb-3 mt-4 text-uppercase fw-bold" style={{ fontSize: '1.2rem', fontFamily: 'Arial, sans-serif' }}>Core Competencies</h4>
-              <ul style={{ fontFamily: 'Arial, sans-serif', columnCount: 2, paddingLeft: '20px', lineHeight: '1.8' }}>
-                <li>Industry Standard Compliance</li>
-                <li>Technical Troubleshooting</li>
-                <li>Workplace Safety Protocols</li>
-                <li>Cross-functional Teamwork</li>
-                <li>Adaptive Problem Solving</li>
-                <li>Time Management</li>
-              </ul>
-              
-            </div>
+            <div 
+              ref={resumeRef}
+              contentEditable 
+              suppressContentEditableWarning 
+              className="outline-none" 
+              style={{ outline: 'none', cursor: 'text' }}
+            />
           </div>
         </div>
       )}

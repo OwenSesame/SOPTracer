@@ -839,12 +839,15 @@ const Dashboard = () => {
               {/* Placeholders for Charts */}
               <div className="col-xl-8">
                 <div className="card glass-card animate-fade-up metric-card shadow-sm p-4">
-                  <h6 className="fw-bold mb-3 text-dark"><i className="bi bi-bar-chart-steps me-2"></i>Registration Metrics by SOP Program Tracks</h6>
-                  <div style={{ width: '100%', overflowX: 'auto', overflowY: 'hidden', backgroundColor: '#f8fafc', paddingBottom: '10px' }}>
+                  <div className="d-flex align-items-center justify-content-between mb-3">
+                    <h6 className="fw-bold mb-0 text-dark"><i className="bi bi-bar-chart-steps me-2"></i>Registration Metrics by SOP Program Tracks</h6>
+                    <span className="small text-muted fw-normal d-none d-sm-inline"><i className="bi bi-arrows-expand me-1"></i>Scroll horizontally for all tracks</span>
+                  </div>
+                  <div className="chart-horizontal-scroll" style={{ width: '100%', overflowX: 'auto', overflowY: 'hidden', backgroundColor: '#f8fafc', paddingBottom: '12px' }}>
                     {loading || !metrics ? (
                       <div className="d-flex align-items-center justify-content-center" style={{ height: '320px' }}><span className="text-muted">Loading chart...</span></div>
                     ) : (
-                      <div style={{ position: 'relative', height: '320px', width: `${Math.max(100, metrics.programDistribution.length * 8)}%`, minWidth: '600px' }}>
+                      <div style={{ position: 'relative', height: '320px', width: `${Math.max(1050, (metrics.programDistribution?.length || 0) * 75)}px`, minWidth: '1050px' }}>
                         <Bar 
                           data={{
                             labels: metrics.programDistribution.map(p => p._id || 'Unknown'),
@@ -1023,8 +1026,8 @@ const Dashboard = () => {
                   <i className="bi bi-clock-history me-1"></i>Recent Employed Alumni Career Placements ({employedHistoryList.length})
                 </span>
               </div>
-              <div className="table-responsive rounded border" style={{ maxHeight: '360px', overflowY: 'auto' }}>
-                <table className="table table-hover align-middle mb-0">
+              <div className="table-responsive chart-horizontal-scroll rounded border" style={{ maxHeight: '360px', overflowY: 'auto' }}>
+                <table className="table table-hover align-middle mb-0 text-nowrap" style={{ minWidth: '850px' }}>
                   <thead className="table-light sticky-top" style={{ zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
                     <tr>
                       <th className="py-2">Alumnus Identity</th>
@@ -1380,8 +1383,8 @@ const Dashboard = () => {
 
                 return (
                  <div className="card glass-card animate-fade-up table-card shadow-sm border-0 overflow-hidden">
-               <div className="table-responsive">
-                 <table className="table table-hover align-middle mb-0 text-nowrap">
+               <div className="table-responsive chart-horizontal-scroll" style={{ overflowX: 'auto' }}>
+                 <table className="table table-hover align-middle mb-0 text-nowrap" style={{ minWidth: '1200px' }}>
                    <thead className="table-light text-secondary">
                      <tr>
                         <th className="ps-4">Full Name Profile</th>

@@ -36,20 +36,51 @@ h1, h2, h3, h4, h5, h6 {
 h1 { font-size: clamp(2.5rem, 5vw, 4rem); }
 h2 { font-size: clamp(2rem, 4vw, 3rem); }
 
-/* Custom Scrollbar */
+/* Custom Scrollbar - Responsive & Visible */
 ::-webkit-scrollbar {
   width: 8px;
-  height: 0px; /* Hides horizontal scrollbar */
+  height: 8px; /* Enables clean, visible horizontal scrollbar */
 }
 ::-webkit-scrollbar-track {
-  background: transparent; /* Remove solid track background */
+  background: rgba(15, 23, 42, 0.05); /* Clean track background */
+  border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(250, 204, 21, 0.8); /* Theme yellow */
+  background: #cbd5e1; /* Subtle modern slate scrollbar */
   border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #ffc107;
+  background: #94a3b8;
+}
+
+/* Horizontal scroll styling for tables and charts */
+.table-responsive,
+.chart-horizontal-scroll {
+  overflow-x: auto !important;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 rgba(15, 23, 42, 0.05);
+}
+
+.table-responsive::-webkit-scrollbar,
+.chart-horizontal-scroll::-webkit-scrollbar {
+  height: 8px !important;
+}
+
+.table-responsive::-webkit-scrollbar-track,
+.chart-horizontal-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.05) !important;
+  border-radius: 6px;
+}
+
+.table-responsive::-webkit-scrollbar-thumb,
+.chart-horizontal-scroll::-webkit-scrollbar-thumb {
+  background: #94a3b8 !important;
+  border-radius: 6px;
+}
+
+.table-responsive::-webkit-scrollbar-thumb:hover,
+.chart-horizontal-scroll::-webkit-scrollbar-thumb:hover {
+  background: #64748b !important;
 }
 
 /* Custom Selection */
@@ -723,7 +754,68 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
   background: radial-gradient(circle at 0 100%, transparent 30px, #fff 30.5px);
 }
 
-/* --- ATS RESUME BUILDER & PRINTING STYLES --- */
+/* --- WORD-STYLE ATS RESUME BUILDER & SPOTLESS PRINT STYLES --- */
+.word-ribbon-bar {
+  background-color: #0f172a;
+  border-bottom: 1px solid #334155;
+  user-select: none;
+}
+
+.word-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: #e2e8f0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  line-height: 1;
+  min-height: 28px;
+}
+
+.word-tool-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.word-tool-btn:active, .word-tool-btn.active {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #b91c1c;
+}
+
+.word-tool-divider {
+  width: 1px;
+  height: 22px;
+  background: #334155;
+  margin: 0 4px;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.word-select {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  cursor: pointer;
+  outline: none;
+}
+
+.word-select:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+}
+
 .resume-printable-area {
   background: #ffffff !important;
   color: #0f172a !important;
@@ -738,56 +830,137 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
   box-shadow: 0 30px 60px -15px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(0, 0, 0, 0.12) !important;
 }
 
+/* Spotless Clean Print Stylesheet */
 @media print {
-  /* Hide unnecessary UI elements */
-  nav, .btn-group, button, .modal, .dashboard-tabs, .btn, .gooey-tab, .d-print-none, .resume-editor-toolbar {
-    display: none !important;
-  }
-  
-  /* Make everything white background, black text */
-  html, body, .true-glass, .glass-card {
-    background: white !important;
-    color: black !important;
-    box-shadow: none !important;
-    border: none !important;
-  }
-  
-  .position-fixed {
-    position: static !important;
-    background: white !important;
-    overflow: visible !important;
-    height: auto !important;
-    width: 100% !important;
+  @page {
+    size: A4 portrait;
+    margin: 0 !important; /* Strips browser top headers (timestamp, title) and bottom footers (URL, page numbers) */
   }
 
-  .resume-printable-area {
-    background: white !important;
-    color: black !important;
-    border: none !important;
-    box-shadow: none !important;
+  html, body {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    font-size: 11pt !important;
+    line-height: 1.4 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    width: 100% !important;
+    min-height: 100% !important;
+  }
+
+  /* Completely suppress all background profile cards, navigation, and website UI */
+  nav,
+  footer,
+  .navbar,
+  .profile-main-content,
+  .container:not(.resume-print-container),
+  .d-print-none,
+  .btn,
+  .btn-group,
+  .card:not(#resume-printable-sheet),
+  .modal-backdrop,
+  .true-glass,
+  .glass-card,
+  .sticky-top,
+  .resume-editor-toolbar,
+  .resume-guide-bar,
+  .word-ribbon-bar,
+  .resume-editor-header,
+  .resume-paper-badge,
+  .ats-guide-container,
+  .toast,
+  .toaster {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  /* Full screen modal resets to pure white zero-padding flow document */
+  .resume-modal-portal {
+    position: static !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    overflow: visible !important;
+    width: 100% !important;
+    height: auto !important;
     padding: 0 !important;
     margin: 0 !important;
-    max-width: 100% !important;
-    min-height: auto !important;
+    display: block !important;
   }
 
-  /* Reformat layout for full-width A4 */
-  .col-lg-4, .col-lg-8, .row > * {
+  /* Explicitly suppress every child of resume-modal-portal except the printable sheet */
+  .resume-editor-toolbar,
+  .resume-editor-toolbar *,
+  .resume-guide-bar,
+  .resume-guide-bar *,
+  .resume-modal-portal > *:not(#resume-printable-sheet),
+  .resume-modal-portal > *:not(#resume-printable-sheet) * {
+    display: none !important;
+    visibility: hidden !important;
+    position: absolute !important;
+    left: -9999px !important;
+    top: -9999px !important;
+    width: 0 !important;
+    height: 0 !important;
+    max-width: 0 !important;
+    max-height: 0 !important;
+    overflow: hidden !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  /* Pristine printable resume paper with internal padding acting as standard page margin */
+  #resume-printable-sheet,
+  .resume-printable-area {
+    display: block !important;
+    visibility: visible !important;
+    position: static !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 auto !important;
+    padding: 14mm 18mm 14mm 18mm !important;
     width: 100% !important;
     max-width: 100% !important;
-    flex: 0 0 100% !important;
-    margin-bottom: 20px !important;
-  }
-  
-  .card {
-    padding: 0 !important;
-    margin-bottom: 20px !important;
+    min-height: auto !important;
+    height: auto !important;
+    box-sizing: border-box !important;
   }
 
-  /* Force clean printing */
-  @page {
-    margin: 1.5cm;
-    size: A4 portrait;
+  #resume-printable-sheet *,
+  .resume-printable-area * {
+    visibility: visible !important;
+  }
+
+  /* Section and Entry break avoidance */
+  .resume-section {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    margin-bottom: 12pt !important;
+  }
+
+  .resume-entry {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    margin-bottom: 8pt !important;
+  }
+
+  .resume-header {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    margin-bottom: 12pt !important;
+  }
+
+  /* Remove any browser link suffixes */
+  a[href]:after {
+    content: none !important;
   }
 }
 
