@@ -115,10 +115,16 @@ const AlumniProfile = () => {
     setShowHighlightPalette(false);
   };
 
-  // Global print listener ensuring toolbar unmounts even on Ctrl+P
+  // Dismiss active toasts whenever switching tabs
+  useEffect(() => {
+    toast.dismiss();
+  }, [activeTab]);
+
+  // Global print listener ensuring toolbar unmounts and toasts vanish even on Ctrl+P
   useEffect(() => {
     let savedTitle = '';
     const onBeforePrint = () => {
+      toast.dismiss();
       savedTitle = document.title;
       document.title = '';
       setIsPrinting(true);
@@ -138,6 +144,7 @@ const AlumniProfile = () => {
   }, []);
 
   const handlePrintResume = () => {
+    toast.dismiss(); // Clean up any active toast immediately
     const originalTitle = document.title;
     document.title = ''; // Strips document title so browser header doesn't print "SOPTracer"
     setIsPrinting(true);
@@ -763,7 +770,10 @@ const AlumniProfile = () => {
             </button>
             <button 
               className="btn btn-sm rounded-pill fw-bold px-4 py-2 btn-light text-danger border-0 border-start"
-              onClick={() => setShowResumeModal(true)}
+              onClick={() => {
+                toast.dismiss();
+                setShowResumeModal(true);
+              }}
             >
               <i className="bi bi-filetype-pdf me-2"></i>ATS Resume Builder
             </button>

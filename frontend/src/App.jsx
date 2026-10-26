@@ -1,5 +1,6 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { Toaster } from 'react-hot-toast';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
+import toast, { Toaster, ToastBar } from 'react-hot-toast';
 import Dashboard from './pages/Dashboard';
 import AlumniProfile from './pages/AlumniProfile';
 import Login from './pages/Login';
@@ -25,6 +26,13 @@ const PrivateRoute = ({ children, roleRequired }) => {
 };
 
 function App() {
+  const location = useLocation();
+
+  // Dismiss all active popups/toasts immediately upon navigating to another page/route
+  useEffect(() => {
+    toast.dismiss();
+  }, [location.pathname]);
+
   return (
     <div className="min-vh-100 bg-light">
       {/* Global Top-Right Toast Notifications for all alerts across the system */}
@@ -38,7 +46,7 @@ function App() {
           zIndex: 99999
         }}
         toastOptions={{
-          duration: 4500,
+          duration: 3500,
           style: {
             background: '#ffffff',
             color: '#0f172a',
@@ -48,7 +56,8 @@ function App() {
             padding: '14px 18px',
             fontSize: '0.92rem',
             fontWeight: '600',
-            maxWidth: '420px'
+            maxWidth: '420px',
+            cursor: 'pointer'
           },
           success: {
             style: {
@@ -69,7 +78,25 @@ function App() {
             }
           }
         }}
-      />
+      >
+        {(t) => (
+          <div
+            onMouseEnter={() => toast.dismiss(t.id)}
+            onClick={() => toast.dismiss(t.id)}
+            style={{ cursor: 'pointer', transition: 'all 0.15s ease' }}
+            title="Hover or click to dismiss"
+          >
+            <ToastBar toast={t}>
+              {({ icon, message }) => (
+                <>
+                  {icon}
+                  {message}
+                </>
+              )}
+            </ToastBar>
+          </div>
+        )}
+      </Toaster>
 
       <Routes>
         <Route path="/login" element={<Login />} />

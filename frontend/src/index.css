@@ -872,9 +872,19 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
   .resume-paper-badge,
   .ats-guide-container,
   .toast,
-  .toaster {
+  .toaster,
+  [data-toaster],
+  [role="status"],
+  [role="alert"],
+  div:has(> [role="status"]),
+  div:has(> [role="alert"]) {
     display: none !important;
     visibility: hidden !important;
+    position: absolute !important;
+    left: -9999px !important;
+    width: 0 !important;
+    height: 0 !important;
+    opacity: 0 !important;
   }
 
   /* Full screen modal resets to pure white zero-padding flow document */
