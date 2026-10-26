@@ -272,7 +272,10 @@ const Login = () => {
             localStorage.setItem('role', res.data.role);
             localStorage.setItem('user', JSON.stringify(res.data.user));
 
-            toast.success(`Welcome back, ${res.data.user?.firstName || 'Alumni'}!`);
+            toast.success(`Welcome back, ${res.data.user?.firstName || 'Alumni'}!`, {
+                duration: 3000,
+                id: 'welcome-toast'
+            });
 
             if (res.data.role === 'admin') {
                 navigate('/');

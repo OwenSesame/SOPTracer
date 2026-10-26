@@ -115,10 +115,7 @@ const AlumniProfile = () => {
     setShowHighlightPalette(false);
   };
 
-  // Dismiss active toasts whenever switching tabs
-  useEffect(() => {
-    toast.dismiss();
-  }, [activeTab]);
+
 
   // Global print listener ensuring toolbar unmounts and toasts vanish even on Ctrl+P
   useEffect(() => {

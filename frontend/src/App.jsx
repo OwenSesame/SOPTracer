@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import axios from 'axios';
 import toast, { Toaster, ToastBar } from 'react-hot-toast';
 import Dashboard from './pages/Dashboard';
@@ -24,6 +24,40 @@ const PrivateRoute = ({ children, roleRequired }) => {
   }
 
   return children;
+};
+
+// Custom Toast Component with a 500ms grace period so it doesn't instantly dismiss on render under an existing cursor
+const DismissibleToast = ({ toastObj }) => {
+  const [canHoverDismiss, setCanHoverDismiss] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setCanHoverDismiss(true);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <div
+      onMouseEnter={() => {
+        if (canHoverDismiss) {
+          toast.dismiss(toastObj.id);
+        }
+      }}
+      onClick={() => toast.dismiss(toastObj.id)}
+      style={{ cursor: 'pointer', transition: 'all 0.15s ease' }}
+      title="Hover or click to dismiss"
+    >
+      <ToastBar toast={toastObj}>
+        {({ icon, message }) => (
+          <>
+            {icon}
+            {message}
+          </>
+        )}
+      </ToastBar>
+    </div>
+  );
 };
 
 function App() {
@@ -63,7 +97,7 @@ function App() {
           zIndex: 99999
         }}
         toastOptions={{
-          duration: 3500,
+          duration: 3000,
           style: {
             background: '#ffffff',
             color: '#0f172a',
@@ -96,23 +130,7 @@ function App() {
           }
         }}
       >
-        {(t) => (
-          <div
-            onMouseEnter={() => toast.dismiss(t.id)}
-            onClick={() => toast.dismiss(t.id)}
-            style={{ cursor: 'pointer', transition: 'all 0.15s ease' }}
-            title="Hover or click to dismiss"
-          >
-            <ToastBar toast={t}>
-              {({ icon, message }) => (
-                <>
-                  {icon}
-                  {message}
-                </>
-              )}
-            </ToastBar>
-          </div>
-        )}
+        {(t) => <DismissibleToast toastObj={t} />}
       </Toaster>
 
       <Routes>
