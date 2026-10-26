@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { Toaster } from 'react-hot-toast';
 import Dashboard from './pages/Dashboard';
 import AlumniProfile from './pages/AlumniProfile';
 import Login from './pages/Login';
@@ -26,6 +27,50 @@ const PrivateRoute = ({ children, roleRequired }) => {
 function App() {
   return (
     <div className="min-vh-100 bg-light">
+      {/* Global Top-Right Toast Notifications for all alerts across the system */}
+      <Toaster 
+        position="top-right"
+        reverseOrder={false}
+        gutter={12}
+        containerStyle={{
+          top: 24,
+          right: 24,
+          zIndex: 99999
+        }}
+        toastOptions={{
+          duration: 4500,
+          style: {
+            background: '#ffffff',
+            color: '#0f172a',
+            border: '1px solid #e2e8f0',
+            borderRadius: '12px',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.08)',
+            padding: '14px 18px',
+            fontSize: '0.92rem',
+            fontWeight: '600',
+            maxWidth: '420px'
+          },
+          success: {
+            style: {
+              borderLeft: '5px solid #10b981'
+            },
+            iconTheme: {
+              primary: '#10b981',
+              secondary: '#ffffff'
+            }
+          },
+          error: {
+            style: {
+              borderLeft: '5px solid #ef4444'
+            },
+            iconTheme: {
+              primary: '#ef4444',
+              secondary: '#ffffff'
+            }
+          }
+        }}
+      />
+
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />

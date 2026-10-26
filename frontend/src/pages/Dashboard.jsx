@@ -89,10 +89,78 @@ const Dashboard = () => {
   const [programImageUploading, setProgramImageUploading] = useState(false);
   const programImageInputRef = useRef(null);
 
+  // Verification Queue States
+  const [pendingRegistrations, setPendingRegistrations] = useState([]);
+  const [pendingLoading, setPendingLoading] = useState(false);
+  const [inspectProofModal, setInspectProofModal] = useState(null);
+  const [rejectModalAlumni, setRejectModalAlumni] = useState(null);
+  const [rejectionReasonInput, setRejectionReasonInput] = useState('');
+  const [actionProcessing, setActionProcessing] = useState(false);
+
   // Employed History State
   const [employedHistoryList, setEmployedHistoryList] = useState([]);
   const [selectedCareerAlumni, setSelectedCareerAlumni] = useState(null);
   const [refreshingImpact, setRefreshingImpact] = useState(false);
+
+  const fetchPendingRegistrations = async () => {
+    try {
+      setPendingLoading(true);
+      const token = localStorage.getItem('token');
+      const res = await axios.get('http://localhost:5000/api/admin/pending-registrations', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setPendingRegistrations(res.data || []);
+    } catch (err) {
+      console.error('Error fetching pending registrations:', err);
+    } finally {
+      setPendingLoading(false);
+    }
+  };
+
+  const handleApproveRegistration = async (id) => {
+    try {
+      setActionProcessing(true);
+      const token = localStorage.getItem('token');
+      await axios.post(`http://localhost:5000/api/admin/approve-registration/${id}`, {}, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      toast.success('Registration approved & activation email sent!');
+      fetchPendingRegistrations();
+      // Also refresh main registry
+      const regRes = await axios.get('http://localhost:5000/api/admin/registry', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setRegistry(regRes.data);
+      if (inspectProofModal && inspectProofModal._id === id) {
+        setInspectProofModal(null);
+      }
+    } catch (err) {
+      toast.error(`Approval failed: ${err.response?.data?.message || err.message}`);
+    } finally {
+      setActionProcessing(false);
+    }
+  };
+
+  const handleRejectRegistration = async () => {
+    if (!rejectModalAlumni) return;
+    try {
+      setActionProcessing(true);
+      const token = localStorage.getItem('token');
+      await axios.post(`http://localhost:5000/api/admin/reject-registration/${rejectModalAlumni._id}`, {
+        reason: rejectionReasonInput.trim()
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      toast.success('Registration rejected and email notice sent.');
+      setRejectModalAlumni(null);
+      setRejectionReasonInput('');
+      fetchPendingRegistrations();
+    } catch (err) {
+      toast.error(`Rejection failed: ${err.response?.data?.message || err.message}`);
+    } finally {
+      setActionProcessing(false);
+    }
+  };
 
   const formatSalaryCode = (code) => {
     switch (code) {
@@ -180,6 +248,7 @@ const Dashboard = () => {
         setAnnouncements(annRes.data);
         setProgramsList(progRes.data);
         setEmployedHistoryList(empHistoryRes.data);
+        fetchPendingRegistrations();
 
       } catch (err) {
         console.error(err);
@@ -246,8 +315,9 @@ const Dashboard = () => {
         headers: { Authorization: `Bearer ${token}` }
       });
       setMetrics(metricsRes.data);
+      toast.success('Alumni record deleted successfully');
     } catch (err) {
-      alert('Error deleting alumni');
+      toast.error('Error deleting alumni record');
     }
   };
 
@@ -346,12 +416,13 @@ const Dashboard = () => {
           headers: { Authorization: `Bearer ${token}` }
         });
         setAnnouncements([res.data, ...announcements]);
+        toast.success('Announcement posted successfully!');
       }
       setShowAnnouncementModal(false);
       setAnnouncementForm({ title: '', content: '', imagePath: '', actionLink: '' });
       setIsEditingAnnouncement(null);
     } catch (err) {
-      alert('Error saving announcement');
+      toast.error('Error saving announcement');
     }
   };
 
@@ -362,8 +433,9 @@ const Dashboard = () => {
         headers: { Authorization: `Bearer ${token}` }
       });
       setAnnouncements(announcements.map(a => a._id === id ? res.data : a));
+      toast.success('Announcement status updated');
     } catch (err) {
-      alert('Error toggling announcement');
+      toast.error('Error toggling announcement');
     }
   };
 
@@ -375,8 +447,9 @@ const Dashboard = () => {
         headers: { Authorization: `Bearer ${token}` }
       });
       setAnnouncements(announcements.filter(a => a._id !== id));
+      toast.success('Announcement deleted');
     } catch (err) {
-      alert('Error deleting announcement');
+      toast.error('Error deleting announcement');
     }
   };
 
@@ -407,7 +480,7 @@ const Dashboard = () => {
       const fullUrl = `http://localhost:5000${res.data.imageUrl}`;
       setAnnouncementForm(prev => ({ ...prev, imagePath: fullUrl }));
     } catch (err) {
-      alert(`Image Upload Failed: ${err.response?.data?.message || err.message}`);
+      toast.error(`Image Upload Failed: ${err.response?.data?.message || err.message}`);
     } finally {
       setImageUploading(false);
       if (imageInputRef.current) {
@@ -476,7 +549,7 @@ const Dashboard = () => {
           'Content-Type': 'multipart/form-data'
         }
       });
-      alert(`Import Successful!\nImported: ${res.data.imported} records\nSkipped: ${res.data.skipped} records`);
+      toast.success(`Import Successful! ${res.data.imported} records imported, ${res.data.skipped} skipped.`);
       
       if (res.data.batchId) {
         setLastBatchId(res.data.batchId);
@@ -494,7 +567,7 @@ const Dashboard = () => {
       setRegistry(registryRes.data);
       
     } catch (err) {
-      alert(`Import Failed: ${err.response?.data?.message || err.message || 'Please check the format.'}`);
+      toast.error(`Import Failed: ${err.response?.data?.message || err.message || 'Please check the format.'}`);
       console.error(err);
     } finally {
       setImportLoading(false);
@@ -526,7 +599,7 @@ const Dashboard = () => {
       setMetrics(metricsRes.data);
       setRegistry(registryRes.data);
     } catch (err) {
-      alert('Error undoing import.');
+      toast.error('Error undoing import.');
       console.error(err);
     } finally {
       setImportLoading(false);
@@ -551,7 +624,7 @@ const Dashboard = () => {
 
   const exportToCSV = () => {
     if (filteredRegistry.length === 0) {
-      alert("No data to export.");
+      toast.error("No data to export.");
       return;
     }
     
@@ -593,7 +666,6 @@ const Dashboard = () => {
 
   return (
     <>
-      <Toaster position="bottom-right" reverseOrder={false} />
       <nav className="navbar navbar-expand-lg navbar-dark bg-crimson-header shadow-sm py-3">
         <div className="container-fluid px-4">
           <Link className="navbar-brand fw-bold d-flex align-items-center gap-2" to="/">
@@ -658,6 +730,21 @@ const Dashboard = () => {
               role="tab"
             >
               <i className="bi bi-journal-bookmark-fill me-2"></i>Programs Offered
+            </button>
+          </li>
+          <li className="nav-item" role="presentation">
+            <button 
+              className={`nav-link text-secondary ${activeTab === 'approvals' ? 'active text-danger fw-bold' : ''}`} 
+              onClick={() => { setActiveTab('approvals'); fetchPendingRegistrations(); }}
+              type="button" 
+              role="tab"
+            >
+              <i className="bi bi-shield-check me-2"></i>Verification Queue
+              {pendingRegistrations.length > 0 && (
+                <span className="badge rounded-pill bg-danger ms-2">
+                  {pendingRegistrations.length}
+                </span>
+              )}
             </button>
           </li>
         </ul>
@@ -1689,13 +1776,144 @@ const Dashboard = () => {
               </div>
             </div>
           )}
+
+          {/* TAB 5: INSTITUTIONAL VERIFICATION QUEUE */}
+          {activeTab === 'approvals' && (
+            <div className="tab-pane fade show active" role="tabpanel">
+              <div className="card glass-card shadow-sm p-4 rounded-4 mb-4">
+                <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+                  <div>
+                    <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
+                      <i className="bi bi-shield-check text-danger"></i>
+                      Institutional Affiliation Verification Queue
+                    </h5>
+                    <p className="text-muted small mb-0">
+                      Review uploaded Certificates of Completion, Student IDs, and Enrollment forms from applicants before granting access to SOPTracer.
+                    </p>
+                  </div>
+                  <div className="d-flex align-items-center gap-2">
+                    <span className="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle px-3 py-2 fw-semibold">
+                      {pendingRegistrations.length} Pending Application{pendingRegistrations.length === 1 ? '' : 's'}
+                    </span>
+                    <button 
+                      type="button" 
+                      className="btn btn-outline-secondary btn-sm"
+                      onClick={fetchPendingRegistrations}
+                      disabled={pendingLoading}
+                      title="Refresh Queue"
+                    >
+                      <i className={`bi bi-arrow-clockwise ${pendingLoading ? 'spin' : ''}`}></i> Refresh
+                    </button>
+                  </div>
+                </div>
+
+                {pendingRegistrations.length === 0 ? (
+                  <div className="text-center py-5">
+                    <i className="bi bi-check2-circle text-success" style={{ fontSize: '3.5rem' }}></i>
+                    <h6 className="fw-bold text-dark mt-2">All Caught Up!</h6>
+                    <p className="text-muted small">There are currently no alumni registrations awaiting verification.</p>
+                  </div>
+                ) : (
+                  <div className="table-responsive">
+                    <table className="table table-hover align-middle mb-0">
+                      <thead className="table-light text-secondary small text-uppercase">
+                        <tr>
+                          <th>Applicant Name</th>
+                          <th>Student / Control #</th>
+                          <th>SOP Program &amp; Year</th>
+                          <th>Email &amp; Contact</th>
+                          <th>Email Status</th>
+                          <th>Proof Document</th>
+                          <th className="text-end">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pendingRegistrations.map((alumnus) => (
+                          <tr key={alumnus._id}>
+                            <td>
+                              <div className="fw-bold text-dark">
+                                {alumnus.firstName} {alumnus.middleName ? alumnus.middleName + ' ' : ''}{alumnus.lastName}
+                              </div>
+                              <small className="text-muted">@{alumnus.username}</small>
+                            </td>
+                            <td>
+                              <code className="text-dark bg-light px-2 py-1 rounded border">
+                                {alumnus.studentNumber || 'N/A'}
+                              </code>
+                            </td>
+                            <td>
+                              <div className="fw-semibold text-dark small">{alumnus.programTaken || 'SOP General Track'}</div>
+                              <small className="text-muted">Batch {alumnus.yearCompleted || 'Recent'}</small>
+                            </td>
+                            <td>
+                              <div className="small text-dark">{alumnus.email}</div>
+                              <small className="text-muted">{alumnus.contactNumber}</small>
+                            </td>
+                            <td>
+                              {alumnus.isVerified ? (
+                                <span className="badge bg-success-subtle text-success border border-success-subtle">
+                                  <i className="bi bi-check-circle-fill me-1"></i>OTP Verified
+                                </span>
+                              ) : (
+                                <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                                  <i className="bi bi-clock me-1"></i>Awaiting OTP
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              {alumnus.proofDocumentPath ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-primary fw-medium"
+                                  onClick={() => setInspectProofModal(alumnus)}
+                                >
+                                  <i className="bi bi-file-earmark-image me-1"></i> Inspect Document
+                                </button>
+                              ) : (
+                                <span className="text-muted small">No Document</span>
+                              )}
+                            </td>
+                            <td className="text-end">
+                              <div className="d-flex justify-content-end gap-2">
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-success fw-bold px-3 shadow-sm"
+                                  disabled={actionProcessing}
+                                  onClick={() => handleApproveRegistration(alumnus._id)}
+                                  title="Approve and activate account"
+                                >
+                                  <i className="bi bi-check-lg me-1"></i>Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-danger fw-medium"
+                                  disabled={actionProcessing}
+                                  onClick={() => {
+                                    setRejectModalAlumni(alumnus);
+                                    setRejectionReasonInput('');
+                                  }}
+                                  title="Reject registration"
+                                >
+                                  <i className="bi bi-x-lg me-1"></i>Reject
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
       
       {/* Testimonial Modal */}
       {selectedTestimonial && (
-        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-dialog-centered">
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
+          <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content border-0 shadow-lg">
               <div className="modal-header border-bottom-0 pb-0">
                 <h5 className="fw-bold text-dark m-0">Testimonial from {selectedTestimonial.name}</h5>
@@ -1714,8 +1932,8 @@ const Dashboard = () => {
 
       {/* Announcement Form Modal */}
       {showAnnouncementModal && (
-        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-dialog-centered modal-lg">
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
+          <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content border-0 shadow-lg rounded-4">
               <div className="modal-header border-bottom-0 pb-0">
                 <h5 className="fw-bold text-dark m-0">{isEditingAnnouncement ? 'Edit Announcement' : 'Post New Announcement'}</h5>
@@ -1760,8 +1978,8 @@ const Dashboard = () => {
 
       {/* Program Form Modal */}
       {showProgramModal && (
-        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-dialog-centered modal-lg">
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
+          <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content border-0 shadow-lg rounded-4">
               <div className="modal-header border-bottom-0 pb-0">
                 <h5 className="fw-bold text-dark m-0">{isEditingProgram ? 'Edit Vocational Program & Poster' : 'Add New Vocational Program'}</h5>
@@ -2062,8 +2280,8 @@ const Dashboard = () => {
 
       {/* Edit Alumni Profile Modal */}
       {showEditModal && editingAlumni && (
-        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-dialog-centered modal-lg">
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
+          <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content border-0 shadow-lg rounded-4">
               <div className="modal-header border-bottom-0 pb-0">
                 <h5 className="fw-bold text-dark m-0">Edit Registry Record</h5>
@@ -2143,8 +2361,8 @@ const Dashboard = () => {
 
       {/* Selected Career History Modal */}
       {selectedCareerAlumni && (
-        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-dialog-centered modal-lg">
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
+          <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content border-0 shadow-lg" style={{ borderRadius: '16px' }}>
               <div className="modal-header border-bottom-0 pb-0">
                 <div className="d-flex align-items-center gap-3">
@@ -2232,6 +2450,123 @@ const Dashboard = () => {
               </div>
               <div className="modal-footer border-top-0 pt-0">
                 <button type="button" className="btn btn-secondary btn-sm px-4 fw-medium" onClick={() => setSelectedCareerAlumni(null)}>Close</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Inspect Proof Document Modal */}
+      {inspectProofModal && (
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }} data-bs-backdrop="static" data-bs-keyboard="false">
+          <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+              <div className="modal-header bg-dark text-white border-0 py-3">
+                <div>
+                  <h6 className="modal-title fw-bold mb-0">
+                    Proof of Affiliation: {inspectProofModal.firstName} {inspectProofModal.lastName}
+                  </h6>
+                  <small className="text-white-50">
+                    {inspectProofModal.programTaken || 'SOP Track'} &bull; Student #{inspectProofModal.studentNumber || 'N/A'}
+                  </small>
+                </div>
+                <button type="button" className="btn-close btn-close-white" onClick={() => setInspectProofModal(null)}></button>
+              </div>
+              <div className="modal-body text-center p-4" style={{ backgroundColor: '#0f172a' }}>
+                {inspectProofModal.proofDocumentPath?.toLowerCase().endsWith('.pdf') ? (
+                  <div className="py-5 text-white">
+                    <i className="bi bi-file-earmark-pdf-fill text-danger" style={{ fontSize: '4rem' }}></i>
+                    <p className="mt-3 fs-5">PDF Document Attached</p>
+                    <a 
+                      href={`http://localhost:5000${inspectProofModal.proofDocumentPath}`} 
+                      target="_blank" 
+                      rel="noopener noreferrer" 
+                      className="btn btn-light fw-bold"
+                    >
+                      <i className="bi bi-box-arrow-up-right me-1"></i> Open PDF in New Window
+                    </a>
+                  </div>
+                ) : (
+                  <img
+                    src={`http://localhost:5000${inspectProofModal.proofDocumentPath}`}
+                    alt="Proof of Affiliation"
+                    className="img-fluid rounded shadow"
+                    style={{ maxHeight: '65vh', objectFit: 'contain' }}
+                  />
+                )}
+              </div>
+              <div className="modal-footer bg-light border-0 d-flex justify-content-between">
+                <a 
+                  href={`http://localhost:5000${inspectProofModal.proofDocumentPath}`} 
+                  target="_blank" 
+                  rel="noopener noreferrer" 
+                  className="btn btn-sm btn-outline-secondary"
+                >
+                  <i className="bi bi-download me-1"></i> Open Full Resolution
+                </a>
+                <div className="d-flex gap-2">
+                  <button 
+                    type="button" 
+                    className="btn btn-sm btn-outline-secondary px-3" 
+                    onClick={() => setInspectProofModal(null)}
+                  >
+                    Close
+                  </button>
+                  <button 
+                    type="button" 
+                    className="btn btn-sm btn-success fw-bold px-3 shadow-sm" 
+                    disabled={actionProcessing}
+                    onClick={() => handleApproveRegistration(inspectProofModal._id)}
+                  >
+                    <i className="bi bi-check-lg me-1"></i> Approve Applicant
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Registration Modal */}
+      {rejectModalAlumni && (
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
+          <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-content border-0 shadow-lg rounded-4">
+              <div className="modal-header border-bottom-0 pb-0">
+                <h5 className="modal-title fw-bold text-danger">
+                  <i className="bi bi-exclamation-triangle-fill me-2"></i>Reject Registration
+                </h5>
+                <button type="button" className="btn-close" onClick={() => setRejectModalAlumni(null)}></button>
+              </div>
+              <div className="modal-body py-3">
+                <p className="text-muted small mb-3">
+                  You are about to reject the registration of <strong>{rejectModalAlumni.firstName} {rejectModalAlumni.lastName}</strong> ({rejectModalAlumni.email}). An automated notice with your explanation will be dispatched.
+                </p>
+                <label className="form-label small fw-bold text-dark">Reason for Rejection</label>
+                <textarea
+                  className="form-control"
+                  rows="3"
+                  placeholder="E.g., Uploaded certificate does not match name, student number not found in registrar records, or image is illegible."
+                  value={rejectionReasonInput}
+                  onChange={(e) => setRejectionReasonInput(e.target.value)}
+                ></textarea>
+              </div>
+              <div className="modal-footer border-top-0 pt-0">
+                <button 
+                  type="button" 
+                  className="btn btn-sm btn-outline-secondary px-3" 
+                  onClick={() => setRejectModalAlumni(null)}
+                >
+                  Cancel
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-sm btn-danger fw-bold px-3 shadow-sm"
+                  disabled={actionProcessing}
+                  onClick={handleRejectRegistration}
+                >
+                  {actionProcessing ? 'Processing...' : 'Confirm Rejection'}
+                </button>
               </div>
             </div>
           </div>

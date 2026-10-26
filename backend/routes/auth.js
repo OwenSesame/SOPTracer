@@ -6,12 +6,45 @@ const Alumni = require('../models/Alumni');
 const Admin = require('../models/Admin');
 const Announcement = require('../models/Announcement');
 const crypto = require('crypto');
+const path = require('path');
+const fs = require('fs');
+const multer = require('multer');
+const { sendOtpEmail } = require('../utils/mailer');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   console.error('FATAL: JWT_SECRET environment variable is not set. Server cannot start securely.');
   process.exit(1);
 }
+
+// Multer storage for institutional affiliation proof documents
+const proofDir = path.join(__dirname, '..', 'uploads', 'proofs');
+if (!fs.existsSync(proofDir)) {
+  fs.mkdirSync(proofDir, { recursive: true });
+}
+
+const proofStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, proofDir),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const cleanExt = ['.jpg', '.jpeg', '.png', '.webp', '.pdf'].includes(ext) ? ext : '.jpg';
+    const uniqueSuffix = Date.now() + '-' + crypto.randomBytes(6).toString('hex');
+    cb(null, `proof-${uniqueSuffix}${cleanExt}`);
+  }
+});
+
+const uploadProof = multer({
+  storage: proofStorage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (req, file, cb) => {
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+    if (allowedMimes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Invalid file format. Please upload a JPEG, PNG, WEBP image, or PDF document.'), false);
+    }
+  }
+});
 
 // Scalable Progressive Login Rate Limiter (In-Memory)
 const loginAttempts = new Map();
@@ -66,15 +99,23 @@ const handleLoginSuccess = (ip) => {
 const sanitize = (str) => (str || '').replace(/<[^>]*>/g, '').trim();
 
 // @route   POST /api/auth/register
-// @desc    Register new alumni account
-router.post('/register', async (req, res) => {
+// @desc    Register new alumni account with proof of affiliation upload
+router.post('/register', uploadProof.single('proof_document'), async (req, res) => {
+  const cleanupUploadedFile = () => {
+    if (req.file && fs.existsSync(req.file.path)) {
+      try { fs.unlinkSync(req.file.path); } catch (e) { /* ignore cleanup error */ }
+    }
+  };
+
   try {
     const { 
       first_name, middle_name, last_name, username, student_number,
-      birthday, email, contact_number, password, privacy_consent 
+      birthday, email, contact_number, password, privacy_consent,
+      program_taken, year_completed 
     } = req.body;
 
-    if (!privacy_consent) {
+    if (!privacy_consent || privacy_consent === 'false') {
+      cleanupUploadedFile();
       return res.status(400).json({ message: 'Data Privacy Consent is required.' });
     }
 
@@ -86,31 +127,58 @@ router.post('/register', async (req, res) => {
     const cleanMiddleName = sanitize(middle_name);
     const cleanStudentNumber = sanitize(student_number);
     const cleanContact = sanitize(contact_number);
+    const cleanProgram = sanitize(program_taken);
+    const cleanYear = sanitize(year_completed);
 
     // Validate required fields
     if (!cleanUsername || !cleanEmail || !cleanFirstName || !cleanLastName) {
+      cleanupUploadedFile();
       return res.status(400).json({ message: 'First name, last name, username, and email are required.' });
+    }
+
+    if (!cleanProgram) {
+      cleanupUploadedFile();
+      return res.status(400).json({ message: 'Please select the SOP Program you completed or attended.' });
     }
 
     // Validate email format
     const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
     if (!emailRegex.test(cleanEmail)) {
+      cleanupUploadedFile();
       return res.status(400).json({ message: 'Invalid email format.' });
     }
 
     // Validate username format (alphanumeric, dots, underscores, 3-30 chars)
     const usernameRegex = /^[a-zA-Z0-9._]{3,30}$/;
     if (!usernameRegex.test(cleanUsername)) {
+      cleanupUploadedFile();
       return res.status(400).json({ message: 'Username must be 3-30 characters, letters, numbers, dots, or underscores only.' });
     }
 
-    // Validate password strength
-    if (password && password.trim().length >= 6) {
-      if (password.trim().length < 8) {
-        return res.status(400).json({ message: 'Password must be at least 8 characters.' });
+    // Validate password: strictly requires min 8 chars, uppercase, lowercase, number unless exact 'password123' bypass is used
+    const cleanPassword = (password || '').trim();
+    if (!cleanPassword) {
+      cleanupUploadedFile();
+      return res.status(400).json({ message: 'Password is required.' });
+    }
+
+    const isBypassPassword = cleanPassword === 'password123';
+    if (!isBypassPassword) {
+      if (cleanPassword.length < 8) {
+        cleanupUploadedFile();
+        return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
       }
-      if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
-        return res.status(400).json({ message: 'Password must contain uppercase, lowercase, and a number.' });
+      if (!/[A-Z]/.test(cleanPassword)) {
+        cleanupUploadedFile();
+        return res.status(400).json({ message: 'Password must contain at least one uppercase letter (A-Z).' });
+      }
+      if (!/[a-z]/.test(cleanPassword)) {
+        cleanupUploadedFile();
+        return res.status(400).json({ message: 'Password must contain at least one lowercase letter (a-z).' });
+      }
+      if (!/[0-9]/.test(cleanPassword)) {
+        cleanupUploadedFile();
+        return res.status(400).json({ message: 'Password must contain at least one number (0-9).' });
       }
     }
 
@@ -123,17 +191,89 @@ router.post('/register', async (req, res) => {
     });
 
     if (existingAlumni) {
-      return res.status(400).json({ message: 'User already exists with this email or username' });
+      if (existingAlumni.isVerified) {
+        cleanupUploadedFile();
+        return res.status(400).json({ message: 'An active, verified account already exists with this email or username. Please sign in.' });
+      }
+
+      // If the user already initiated registration and pressed "Edit Details", update their unverified record!
+      const emailConflict = await Alumni.findOne({ 
+        _id: { $ne: existingAlumni._id }, 
+        email: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+        isVerified: true
+      });
+      const usernameConflict = await Alumni.findOne({ 
+        _id: { $ne: existingAlumni._id }, 
+        username: new RegExp(`^${cleanUsername.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+        isVerified: true
+      });
+
+      if (emailConflict || usernameConflict) {
+        cleanupUploadedFile();
+        return res.status(400).json({ message: 'That email or username is already registered and verified by another user.' });
+      }
+
+      const salt = await bcrypt.genSalt(12);
+      const hashedPassword = await bcrypt.hash(cleanPassword, salt);
+
+      const otpCode = crypto.randomInt(100000, 1000000).toString();
+      const otpExpires = new Date(Date.now() + 10 * 60 * 1000);
+      const hashedOtp = await bcrypt.hash(otpCode, 10);
+
+      existingAlumni.firstName = cleanFirstName;
+      existingAlumni.middleName = cleanMiddleName;
+      existingAlumni.lastName = cleanLastName;
+      existingAlumni.username = cleanUsername;
+      existingAlumni.studentNumber = cleanStudentNumber || 'N/A';
+      existingAlumni.birthday = new Date(birthday);
+      existingAlumni.email = cleanEmail;
+      existingAlumni.contactNumber = cleanContact;
+      existingAlumni.password = hashedPassword;
+      existingAlumni.programTaken = cleanProgram;
+      existingAlumni.yearCompleted = cleanYear || new Date().getFullYear().toString();
+      if (req.file) {
+        existingAlumni.proofDocumentPath = `/uploads/proofs/${req.file.filename}`;
+      } else if (!existingAlumni.proofDocumentPath) {
+        return res.status(400).json({ 
+          message: 'Proof of affiliation (Certificate of Completion, Student ID, or Enrollment Form) is required.' 
+        });
+      }
+      existingAlumni.otpCode = hashedOtp;
+      existingAlumni.otpExpires = otpExpires;
+      existingAlumni.otpAttempts = 0;
+      existingAlumni.otpLastSent = new Date();
+      existingAlumni.approvalStatus = 'pending';
+
+      await existingAlumni.save();
+      await sendOtpEmail(cleanEmail, otpCode, cleanFirstName);
+
+      return res.status(200).json({ 
+        message: 'Registration details updated! Please check your email for your 6-digit verification code.',
+        email: cleanEmail,
+        username: existingAlumni.username,
+        requiresVerification: true,
+        pendingApproval: true
+      });
     }
 
-    // Support user-chosen password or auto-generate
-    const rawPassword = (password && password.trim().length >= 6)
-      ? password.trim()
-      : crypto.randomBytes(6).toString('hex').toUpperCase();
+    // Require proof file for new registrations
+    if (!req.file) {
+      return res.status(400).json({ 
+        message: 'Proof of affiliation (Certificate of Completion, Student ID, or Enrollment Form) is required.' 
+      });
+    }
+
+    // User password
+    const rawPassword = cleanPassword;
 
     // Hash password
     const salt = await bcrypt.genSalt(12);
     const hashedPassword = await bcrypt.hash(rawPassword, salt);
+
+    // Generate cryptographically secure 6-digit OTP (valid for 10 minutes)
+    const otpCode = crypto.randomInt(100000, 1000000).toString();
+    const otpExpires = new Date(Date.now() + 10 * 60 * 1000);
+    const hashedOtp = await bcrypt.hash(otpCode, 10);
 
     const newAlumni = new Alumni({
       firstName: cleanFirstName,
@@ -145,22 +285,190 @@ router.post('/register', async (req, res) => {
       email: cleanEmail,
       contactNumber: cleanContact,
       password: hashedPassword,
-      employmentStatus: 'Unemployed' // Default as per prototype
+      isVerified: false,
+      otpCode: hashedOtp,
+      otpExpires: otpExpires,
+      otpAttempts: 0,
+      otpLastSent: new Date(),
+      employmentStatus: 'Unemployed',
+      proofDocumentPath: `/uploads/proofs/${req.file.filename}`,
+      programTaken: cleanProgram,
+      yearCompleted: cleanYear || new Date().getFullYear().toString(),
+      approvalStatus: 'pending'
     });
 
     await newAlumni.save();
 
+    // Dispatch verification email
+    await sendOtpEmail(cleanEmail, otpCode, cleanFirstName);
+
     res.status(201).json({ 
-      message: 'Account created successfully',
-      credentials: {
-        username: newAlumni.username,
-        password: rawPassword // Returned once upon generation / confirmation
-      }
+      message: 'Account created! Please check your email for the 6-digit verification code.',
+      email: cleanEmail,
+      username: newAlumni.username,
+      requiresVerification: true,
+      pendingApproval: true
     });
 
   } catch (err) {
-    console.error(err.message);
-    res.status(500).json({ message: 'Server Error during registration' });
+    cleanupUploadedFile();
+    console.error('Registration error:', err.message);
+    res.status(500).json({ message: err.message || 'Server Error during registration' });
+  }
+});
+
+// @route   POST /api/auth/verify-otp
+// @desc    Verify 6-digit email OTP and activate account (with brute-force limit)
+router.post('/verify-otp', async (req, res) => {
+  try {
+    let { email, otp } = req.body;
+    if (!email || !otp) {
+      return res.status(400).json({ message: 'Email and 6-digit OTP code are required.' });
+    }
+
+    email = (email || '').trim().toLowerCase();
+    otp = (otp || '').trim();
+
+    const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const alumni = await Alumni.findOne({ email: new RegExp(`^${escapedEmail}$`, 'i') });
+
+    if (!alumni) {
+      return res.status(404).json({ message: 'No account found with this email address.' });
+    }
+
+    if (alumni.isVerified) {
+      return res.status(200).json({ message: 'Account is already verified. You can sign in directly.', alreadyVerified: true });
+    }
+
+    if (!alumni.otpCode || !alumni.otpExpires) {
+      return res.status(400).json({ message: 'No active verification code found. Please request a new code.' });
+    }
+
+    // 1. Expiration check
+    if (new Date() > new Date(alumni.otpExpires)) {
+      alumni.otpCode = null;
+      alumni.otpExpires = null;
+      alumni.otpAttempts = 0;
+      await alumni.save();
+      return res.status(400).json({ message: 'Verification code has expired. Please request a new code.' });
+    }
+
+    // 2. Brute-force lockout check (max 5 failed attempts per OTP)
+    if ((alumni.otpAttempts || 0) >= 5) {
+      alumni.otpCode = null;
+      alumni.otpExpires = null;
+      alumni.otpAttempts = 0;
+      await alumni.save();
+      return res.status(429).json({ message: 'Too many incorrect attempts. For your security, this verification code has been invalidated. Please request a new code.' });
+    }
+
+    // 3. Cryptographic hash comparison
+    const isMatch = await bcrypt.compare(otp, alumni.otpCode);
+    if (!isMatch) {
+      alumni.otpAttempts = (alumni.otpAttempts || 0) + 1;
+      await alumni.save();
+      const remaining = Math.max(0, 5 - alumni.otpAttempts);
+      return res.status(400).json({ 
+        message: remaining > 0 
+          ? `Invalid verification code. You have ${remaining} attempt(s) remaining.` 
+          : 'Too many incorrect attempts. Please request a new code.'
+      });
+    }
+
+    // OTP verified successfully: mark verified, queue for administrative approval, and wipe sensitive OTP fields
+    alumni.isVerified = true;
+    alumni.approvalStatus = 'pending';
+    alumni.otpCode = null;
+    alumni.otpExpires = null;
+    alumni.otpAttempts = 0;
+    await alumni.save();
+
+    // Check if account is still awaiting institutional proof approval
+    if (alumni.approvalStatus === 'pending') {
+      return res.json({
+        message: 'Email successfully verified! Your proof of affiliation has been submitted to the EARIST SOP Administration for review. You will receive an email once your application is approved.',
+        pendingApproval: true,
+        email: alumni.email
+      });
+    }
+
+    // Auto-login: generate JWT token (only if already approved)
+    const payload = {
+      user: { id: alumni.id, role: 'alumni' }
+    };
+
+    jwt.sign(payload, JWT_SECRET, { expiresIn: '10h' }, (err, token) => {
+      if (err) throw err;
+      return res.json({
+        message: 'Email successfully verified! Welcome to SOPTracer.',
+        token,
+        role: 'alumni',
+        user: {
+          id: alumni.id,
+          username: alumni.username,
+          firstName: alumni.firstName,
+          lastName: alumni.lastName,
+          email: alumni.email,
+          employmentStatus: alumni.employmentStatus
+        }
+      });
+    });
+
+  } catch (err) {
+    console.error('Verify OTP error:', err.message);
+    res.status(500).json({ message: 'Server error during OTP verification.' });
+  }
+});
+
+// @route   POST /api/auth/resend-otp
+// @desc    Resend fresh 6-digit OTP to alumni email (with 60-second flood protection)
+router.post('/resend-otp', async (req, res) => {
+  try {
+    let { email } = req.body;
+    if (!email) {
+      return res.status(400).json({ message: 'Email address is required.' });
+    }
+
+    email = (email || '').trim().toLowerCase();
+    const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const alumni = await Alumni.findOne({ email: new RegExp(`^${escapedEmail}$`, 'i') });
+
+    if (!alumni) {
+      return res.status(404).json({ message: 'No account found with this email.' });
+    }
+
+    if (alumni.isVerified) {
+      return res.status(400).json({ message: 'This account is already verified. You can sign in directly.' });
+    }
+
+    // Cooldown check (prevent email flooding / mail bombing: min 60 seconds)
+    if (alumni.otpLastSent) {
+      const elapsed = Date.now() - new Date(alumni.otpLastSent).getTime();
+      if (elapsed < 60000) {
+        const remainingSeconds = Math.ceil((60000 - elapsed) / 1000);
+        return res.status(429).json({ 
+          message: `Please wait ${remainingSeconds} second(s) before requesting another code.` 
+        });
+      }
+    }
+
+    // Generate fresh cryptographically secure OTP
+    const otpCode = crypto.randomInt(100000, 1000000).toString();
+    const otpExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+    const hashedOtp = await bcrypt.hash(otpCode, 10);
+
+    alumni.otpCode = hashedOtp;
+    alumni.otpExpires = otpExpires;
+    alumni.otpAttempts = 0;
+    alumni.otpLastSent = new Date();
+    await alumni.save();
+
+    await sendOtpEmail(alumni.email, otpCode, alumni.firstName);
+
+    return res.json({ message: 'A fresh 6-digit verification code has been dispatched to your email.' });
+  } catch (err) {
+    console.error('Resend OTP error:', err.message);
+    res.status(500).json({ message: 'Server error resending verification code.' });
   }
 });
 
@@ -208,6 +516,29 @@ router.post('/login', checkLoginRateLimit, async (req, res) => {
     if (alumni) {
       const isMatch = await bcrypt.compare(password, alumni.password);
       if (isMatch) {
+        if (alumni.isVerified === false) {
+          return res.status(403).json({
+            message: 'Your email address is not yet verified. Please enter the verification code sent to your email.',
+            requiresVerification: true,
+            email: alumni.email
+          });
+        }
+
+        if (alumni.approvalStatus === 'pending') {
+          return res.status(403).json({
+            message: 'Your registration is currently under review by the EARIST SOP Administration. You will be able to sign in once your proof of enrollment is approved.',
+            approvalStatus: 'pending'
+          });
+        }
+
+        if (alumni.approvalStatus === 'rejected') {
+          return res.status(403).json({
+            message: `Your registration was not approved: ${alumni.rejectionReason || 'Submitted proof did not match institutional records.'}`,
+            approvalStatus: 'rejected',
+            rejectionReason: alumni.rejectionReason
+          });
+        }
+
         const payload = {
           user: { id: alumni.id, role: 'alumni' }
         };
@@ -256,14 +587,30 @@ const auth = require('../middleware/auth');
 router.post('/change-password', auth, async (req, res) => {
   try {
     const { newPassword } = req.body;
+    const cleanNewPassword = (newPassword || '').trim();
     
-    // We expect basic client-side validation, but ensure length here
-    if (!newPassword || newPassword.length < 8) {
-      return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
+    if (!cleanNewPassword) {
+      return res.status(400).json({ message: 'New password is required.' });
+    }
+
+    const isBypass = cleanNewPassword === 'password123';
+    if (!isBypass) {
+      if (cleanNewPassword.length < 8) {
+        return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
+      }
+      if (!/[A-Z]/.test(cleanNewPassword)) {
+        return res.status(400).json({ message: 'Password must contain at least one uppercase letter (A-Z).' });
+      }
+      if (!/[a-z]/.test(cleanNewPassword)) {
+        return res.status(400).json({ message: 'Password must contain at least one lowercase letter (a-z).' });
+      }
+      if (!/[0-9]/.test(cleanNewPassword)) {
+        return res.status(400).json({ message: 'Password must contain at least one number (0-9).' });
+      }
     }
 
     const salt = await bcrypt.genSalt(12);
-    const hashedPassword = await bcrypt.hash(newPassword, salt);
+    const hashedPassword = await bcrypt.hash(cleanNewPassword, salt);
 
     if (req.user.role === 'alumni') {
       await Alumni.findByIdAndUpdate(req.user.id, { 

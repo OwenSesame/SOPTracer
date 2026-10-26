@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { toast } from 'react-hot-toast';
 import { PROGRAM_CATEGORIES, SOP_PROGRAMS_METADATA } from '../data/programsData';
 import {
     getExploredPrograms,
@@ -271,13 +272,50 @@ const Login = () => {
             localStorage.setItem('role', res.data.role);
             localStorage.setItem('user', JSON.stringify(res.data.user));
 
+            toast.success(`Welcome back, ${res.data.user?.firstName || 'Alumni'}!`);
+
             if (res.data.role === 'admin') {
                 navigate('/');
             } else {
                 navigate('/profile');
             }
         } catch (err) {
-            setError(err.response?.data?.message || 'Invalid Credentials');
+            const data = err.response?.data;
+            if (data?.requiresVerification) {
+                const targetEmail = data.email || username;
+                toast.error('Email verification required. Please check your inbox.');
+                setError(
+                    <span>
+                        {data.message}{' '}
+                        <Link 
+                            to={`/register?verify=${encodeURIComponent(targetEmail)}`}
+                            className="text-danger fw-bold text-decoration-underline ms-1"
+                        >
+                            Enter Verification Code
+                        </Link>
+                    </span>
+                );
+            } else if (data?.approvalStatus === 'pending') {
+                toast.error('Application pending administrator review.');
+                setError(
+                    <div className="d-flex flex-column gap-1">
+                        <span className="fw-bold"><i className="bi bi-hourglass-split me-1 text-warning"></i> Application Pending Review</span>
+                        <span className="small">{data.message}</span>
+                    </div>
+                );
+            } else if (data?.approvalStatus === 'rejected') {
+                toast.error('Application not approved. Please review administrator remarks.');
+                setError(
+                    <div className="d-flex flex-column gap-1">
+                        <span className="fw-bold"><i className="bi bi-x-circle-fill me-1 text-danger"></i> Application Not Approved</span>
+                        <span className="small">{data.message}</span>
+                    </div>
+                );
+            } else {
+                const msg = data?.message || 'Invalid Credentials';
+                toast.error(msg);
+                setError(msg);
+            }
         } finally {
             setLoading(false);
         }
@@ -928,8 +966,17 @@ const Login = () => {
 
             {/* Expanded Announcement Modal */}
             {selectedAnnouncement && (
-                <div className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center" style={{ zIndex: 9999, backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(5px)' }}>
-                    <div className="bg-white rounded-4 overflow-hidden shadow-lg mx-3 animate-fade-up" style={{ maxWidth: '600px', width: '100%', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
+                <div 
+                    className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center" 
+                    style={{ zIndex: 9999, backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(5px)' }}
+                    data-bs-backdrop="static"
+                    data-bs-keyboard="false"
+                >
+                    <div 
+                        className="bg-white rounded-4 overflow-hidden shadow-lg mx-3 animate-fade-up" 
+                        style={{ maxWidth: '600px', width: '100%', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+                        onClick={(e) => e.stopPropagation()}
+                    >
                         {selectedAnnouncement.imagePath && (
                             <img src={selectedAnnouncement.imagePath} alt={selectedAnnouncement.title} className="w-100" style={{ height: '250px', objectFit: 'cover' }} />
                         )}
@@ -966,7 +1013,8 @@ const Login = () => {
                     <div
                         className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
                         style={{ zIndex: 9999, backgroundColor: 'rgba(15, 6, 8, 0.88)', backdropFilter: 'blur(10px)' }}
-                        onClick={() => setDetailProgramModal(null)}
+                        data-bs-backdrop="static"
+                        data-bs-keyboard="false"
                     >
                         <div
                             className="text-white rounded-4 overflow-hidden shadow-2xl animate-fade-up"

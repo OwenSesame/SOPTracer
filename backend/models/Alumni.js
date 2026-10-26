@@ -12,9 +12,27 @@ const AlumniSchema = new mongoose.Schema({
   imagePath: { type: String },
   password: { type: String, required: true },
   requiresPasswordChange: { type: Boolean, default: true },
+  isVerified: { type: Boolean, default: false },
+  otpCode: { type: String, default: null },
+  otpExpires: { type: Date, default: null },
+  otpAttempts: { type: Number, default: 0 },
+  otpLastSent: { type: Date, default: null },
   employmentStatus: { type: String, default: 'Unemployed' },
   employmentForm: { type: String }, // e.g., Private, Public
   employmentStage: { type: String }, // e.g., Local, Abroad
+  
+  // Proof of Affiliation & Admin Verification
+  proofDocumentPath: { type: String, default: null },
+  programTaken: { type: String, default: null },
+  yearCompleted: { type: String, default: null },
+  approvalStatus: { 
+    type: String, 
+    enum: ['pending', 'approved', 'rejected'], 
+    default: 'pending' 
+  },
+  rejectionReason: { type: String, default: null },
+  approvedAt: { type: Date, default: null },
+  approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
   
   // Track B: Dual-Track Questionnaire Fields (SOP Graduates Tracer)
   userType: { type: String, enum: ['present_taker', 'graduate'], default: 'graduate' },

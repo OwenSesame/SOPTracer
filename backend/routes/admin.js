@@ -12,6 +12,7 @@ const xlsx = require('xlsx');
 const bcrypt = require('bcryptjs');
 const fs = require('fs');
 const path = require('path');
+const { sendApprovalEmail, sendRejectionEmail } = require('../utils/mailer');
 
 const upload = multer({ storage: multer.memoryStorage() });
 
@@ -68,7 +69,7 @@ router.get('/metrics', adminAuth, async (req, res) => {
       matchingAlumniIds = [...new Set(matchedPrograms.map(p => p.alumniId.toString()))];
     }
     
-    let baseMatch = {};
+    let baseMatch = { approvalStatus: 'approved' };
     if (matchingAlumniIds !== null) {
       baseMatch._id = { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) };
     }
@@ -193,7 +194,7 @@ router.get('/employed-history', adminAuth, async (req, res) => {
       matchingAlumniIds = [...new Set(matchedPrograms.map(p => p.alumniId.toString()))];
     }
 
-    let query = { employmentStatus: 'Employed' };
+    let query = { employmentStatus: 'Employed', approvalStatus: 'approved' };
     if (matchingAlumniIds !== null) {
       query._id = { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) };
     }
@@ -249,6 +250,11 @@ router.get('/registry', adminAuth, async (req, res) => {
     }
 
     const alumni = await Alumni.aggregate([
+      {
+        $match: {
+          approvalStatus: 'approved'
+        }
+      },
       {
         $lookup: {
           from: 'alumniprograms',
@@ -833,6 +839,7 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
            employmentHistory: initialHistory,
            password: hashedPassword,
            userType: 'graduate',
+           isVerified: true,
            batchId
          });
          await alumni.save();
@@ -1045,6 +1052,87 @@ router.put('/registry/program/:id', adminAuth, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Error updating alumni program' });
+  }
+});
+
+// ==========================================
+// INSTITUTIONAL REGISTRATION APPROVAL QUEUE
+// ==========================================
+
+// @route   GET /api/admin/pending-registrations
+// @desc    Get all alumni registrations awaiting verification & proof approval
+router.get('/pending-registrations', adminAuth, async (req, res) => {
+  try {
+    const pendingList = await Alumni.find({ approvalStatus: 'pending', isVerified: true })
+      .select('firstName middleName lastName username studentNumber email contactNumber birthday programTaken yearCompleted proofDocumentPath isVerified registrationDate createdAt')
+      .sort({ registrationDate: -1 });
+    res.json(pendingList);
+  } catch (err) {
+    console.error('Error fetching pending registrations:', err);
+    res.status(500).json({ message: 'Error retrieving pending registrations' });
+  }
+});
+
+// @route   POST /api/admin/approve-registration/:id
+// @desc    Approve alumni registration, activate account, and link program
+router.post('/approve-registration/:id', adminAuth, async (req, res) => {
+  try {
+    const alumni = await Alumni.findById(req.params.id);
+    if (!alumni) {
+      return res.status(404).json({ message: 'Registration not found' });
+    }
+
+    alumni.approvalStatus = 'approved';
+    alumni.rejectionReason = null;
+    alumni.approvedAt = new Date();
+    alumni.approvedBy = req.user?.id || null;
+    alumni.isVerified = true;
+    await alumni.save();
+
+    // Link into tracer program registry if program was specified
+    if (alumni.programTaken) {
+      const existingProg = await AlumniProgram.findOne({ alumniId: alumni._id, programTaken: alumni.programTaken });
+      if (!existingProg) {
+        await AlumniProgram.create({
+          alumniId: alumni._id,
+          programTaken: alumni.programTaken,
+          yearGraduated: alumni.yearCompleted || new Date().getFullYear().toString(),
+          semester: '1st Semester'
+        });
+      }
+    }
+
+    // Dispatch approval email
+    await sendApprovalEmail(alumni.email, alumni.firstName, alumni.username);
+
+    res.json({ message: 'Alumni registration approved successfully', alumni });
+  } catch (err) {
+    console.error('Error approving registration:', err);
+    res.status(500).json({ message: 'Server error approving registration' });
+  }
+});
+
+// @route   POST /api/admin/reject-registration/:id
+// @desc    Reject alumni registration with formal explanation
+router.post('/reject-registration/:id', adminAuth, async (req, res) => {
+  try {
+    const { reason } = req.body;
+    const alumni = await Alumni.findById(req.params.id);
+    if (!alumni) {
+      return res.status(404).json({ message: 'Registration not found' });
+    }
+
+    alumni.approvalStatus = 'rejected';
+    alumni.rejectionReason = reason || 'Submitted proof document did not match institutional records.';
+    await alumni.save();
+
+    // Dispatch rejection notice email
+    await sendRejectionEmail(alumni.email, alumni.firstName, alumni.rejectionReason);
+
+    res.json({ message: 'Registration marked as rejected and notification email dispatched', alumni });
+  } catch (err) {
+    console.error('Error rejecting registration:', err);
+    res.status(500).json({ message: 'Server error rejecting registration' });
   }
 });
 
