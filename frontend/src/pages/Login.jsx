@@ -1,7 +1,12 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-
+import { PROGRAM_CATEGORIES, SOP_PROGRAMS_METADATA } from '../data/programsData';
+import {
+    getExploredPrograms,
+    recordProgramExploration,
+    searchProgramsWithRelevance
+} from '../utils/cosineRelevance';
 
 const Login = () => {
     const navigate = useNavigate();
@@ -16,6 +21,56 @@ const Login = () => {
     const [currentAnnouncementIndex, setCurrentAnnouncementIndex] = useState(0);
     const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
 
+    // Category filter, Search query, and Program Detail Modal state
+    const [selectedCategory, setSelectedCategory] = useState('all');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [detailProgramModal, setDetailProgramModal] = useState(null);
+    const [suggestedProgram, setSuggestedProgram] = useState(null);
+
+    useEffect(() => {
+        const explored = getExploredPrograms();
+        if (explored.length > 0) {
+            setSuggestedProgram(explored[0].name);
+        }
+    }, []);
+
+    // Multi-image navigation states for program cards and details modal
+    const [cardImageIndices, setCardImageIndices] = useState({});
+    const [modalImageIndex, setModalImageIndex] = useState(0);
+
+    const handleInspectProgram = (prog, initialImgIndex = 0) => {
+        setDetailProgramModal(prog);
+        setModalImageIndex(initialImgIndex);
+        const updated = recordProgramExploration(prog.name);
+        if (updated.length > 0) {
+            setSuggestedProgram(updated[0].name);
+        }
+    };
+
+    // Helper for resolving multiple pictures for a program
+    const getProgramImages = (prog) => {
+        if (!prog) return ['/assets/sop_infographics/35.png'];
+        let list = [];
+        if (Array.isArray(prog.images) && prog.images.length > 0) {
+            list = [...prog.images.filter(Boolean)];
+        } else if (Array.isArray(prog.infographics) && prog.infographics.length > 0) {
+            list = [...prog.infographics.filter(Boolean)];
+        } else if (typeof prog.imagesText === 'string' && prog.imagesText.trim()) {
+            list = prog.imagesText.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+        } else if (typeof prog.infographic === 'string') {
+            if (prog.infographic.includes(',') || prog.infographic.includes('\n')) {
+                list = prog.infographic.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+            } else if (prog.infographic.trim()) {
+                list = [prog.infographic.trim()];
+            }
+        }
+        if (prog.infographic && typeof prog.infographic === 'string' && !list.includes(prog.infographic)) {
+            list.unshift(prog.infographic);
+        }
+        list = [...new Set(list)];
+        return list.length > 0 ? list : ['/assets/sop_infographics/35.png'];
+    };
+
     // Slide animation state
     const [isMinimized, setIsMinimized] = useState(false);
 
@@ -27,6 +82,117 @@ const Login = () => {
     // Selected Program state for immersive expansion
     const [selectedProgram, setSelectedProgram] = useState(null);
     const [selectedLeader, setSelectedLeader] = useState(null);
+
+    // Helper for resolving infographic poster URLs (local static vs uploaded)
+    const getPosterUrl = (url) => {
+        if (!url) return '/assets/sop_infographics/35.png';
+        if (url.startsWith('/uploads')) return `http://localhost:5000${url}`;
+        return url;
+    };
+
+    // Merge active programs from DB with rich SOP metadata
+    // DB overrides allow admin replaced infographics, categories, and syllabus to reflect immediately
+    const displayPrograms = SOP_PROGRAMS_METADATA.map(meta => {
+        const dbMatch = activePrograms.find(p => p.name?.trim().toUpperCase() === meta.name.trim().toUpperCase());
+        // Category resolution: use dbMatch.category if set and valid, otherwise fallback to meta.category
+        const resolvedCategory = (dbMatch?.category && dbMatch.category !== 'services') ? dbMatch.category : meta.category;
+        const resolvedCategoryLabel = (dbMatch?.categoryLabel && dbMatch.categoryLabel.trim()) ? dbMatch.categoryLabel : meta.categoryLabel;
+
+        let dbImages = [];
+        if (Array.isArray(dbMatch?.images) && dbMatch.images.length > 0) {
+            dbImages = dbMatch.images.filter(Boolean);
+        } else if (typeof dbMatch?.imagesText === 'string') {
+            dbImages = dbMatch.imagesText.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+        }
+
+        const metaImages = (Array.isArray(meta.images) && meta.images.length > 0)
+            ? meta.images.filter(Boolean)
+            : (meta.infographic ? [meta.infographic] : []);
+
+        const effectiveInfographic = dbMatch?.infographic || meta.infographic;
+
+        let resolvedImages = [];
+        if (dbImages.length > 0) {
+            resolvedImages = [...dbImages];
+        } else {
+            resolvedImages = [...metaImages];
+        }
+
+        if (effectiveInfographic && !resolvedImages.includes(effectiveInfographic)) {
+            resolvedImages.unshift(effectiveInfographic);
+        }
+        resolvedImages = [...new Set(resolvedImages)];
+
+        return {
+            ...meta,
+            _id: dbMatch?._id || meta.name,
+            defaultTesdaCert: dbMatch?.defaultTesdaCert || meta.defaultTesdaCert,
+            infographic: effectiveInfographic,
+            images: resolvedImages,
+            category: resolvedCategory,
+            categoryLabel: resolvedCategoryLabel,
+            workshopType: dbMatch?.workshopType || meta.workshopType,
+            trainingDuration: dbMatch?.trainingDuration || meta.trainingDuration,
+            whatToExpect: (dbMatch?.whatToExpect && dbMatch.whatToExpect.length > 0) ? dbMatch.whatToExpect : meta.whatToExpect,
+            toolsEquipment: (dbMatch?.toolsEquipment && dbMatch.toolsEquipment.length > 0) ? dbMatch.toolsEquipment : meta.toolsEquipment,
+            careerOutcomes: (dbMatch?.careerOutcomes && dbMatch.careerOutcomes.length > 0) ? dbMatch.careerOutcomes : meta.careerOutcomes,
+            brief: dbMatch?.brief || meta.brief,
+            details: dbMatch?.details || meta.details,
+        };
+    });
+
+    // Merge any additional programs created in DB not present in static metadata
+    activePrograms.forEach(dbProg => {
+        if (!displayPrograms.some(dp => dp.name.trim().toUpperCase() === dbProg.name?.trim().toUpperCase())) {
+            let progImgs = Array.isArray(dbProg.images) && dbProg.images.length > 0
+                ? [...dbProg.images.filter(Boolean)]
+                : [];
+            if (dbProg.infographic && !progImgs.includes(dbProg.infographic)) {
+                progImgs.unshift(dbProg.infographic);
+            }
+            progImgs = [...new Set(progImgs)];
+            if (progImgs.length === 0) {
+                progImgs = ['/assets/sop_infographics/35.png'];
+            }
+
+            displayPrograms.push({
+                name: dbProg.name,
+                _id: dbProg._id,
+                category: dbProg.category || 'services',
+                categoryLabel: dbProg.categoryLabel || 'SOP Vocational',
+                infographic: dbProg.infographic || progImgs[0],
+                images: progImgs,
+                defaultTesdaCert: dbProg.defaultTesdaCert || 'Certificate of Completion',
+                workshopType: dbProg.workshopType || 'EARIST Vocational Workshop',
+                trainingDuration: dbProg.trainingDuration || '160 Hours Competency-Based',
+                brief: dbProg.brief || 'Vocational training program.',
+                details: dbProg.details || 'Hands-on practical vocational training.',
+                whatToExpect: dbProg.whatToExpect?.length ? dbProg.whatToExpect : ['Comprehensive practical workshop training', 'Industry-standard skills development'],
+                toolsEquipment: dbProg.toolsEquipment?.length ? dbProg.toolsEquipment : ['Workshop Machinery', 'Laboratory Toolkits'],
+                careerOutcomes: dbProg.careerOutcomes?.length ? dbProg.careerOutcomes : ['Vocational Specialist', 'Certified Technician'],
+                icon: dbProg.icon || 'bi-gear-fill',
+            });
+        }
+    });
+
+    // Filter by category
+    const categoryFiltered = selectedCategory === 'all'
+        ? displayPrograms
+        : displayPrograms.filter(prog => prog.category === selectedCategory);
+
+    // Filter & Search: Cosine relevance ranking when searching (adaptive to halved words), alphabetical when browsing
+    let filteredPrograms = [];
+    if (searchQuery.trim()) {
+        const catResults = searchProgramsWithRelevance(categoryFiltered, searchQuery);
+        if (catResults.length > 0) {
+            filteredPrograms = catResults;
+        } else {
+            // Adaptive cross-category search: if current category tab has no matches, search whole catalog
+            filteredPrograms = searchProgramsWithRelevance(displayPrograms, searchQuery);
+        }
+    } else {
+        filteredPrograms = [...categoryFiltered].sort((a, b) => a.name.trim().localeCompare(b.name.trim()));
+    }
 
 
     useEffect(() => {
@@ -48,7 +214,7 @@ const Login = () => {
         };
     }, [isMinimized, selectedLeader, selectedProgram, currentAnnouncementIndex]);
 
-    // Fetch announcements and programs on mount
+    // Fetch announcements and programs on mount & on window focus/visibility
     useEffect(() => {
         const fetchAnnouncements = async () => {
             try {
@@ -68,6 +234,18 @@ const Login = () => {
         };
         fetchAnnouncements();
         fetchPrograms();
+
+        const handleFocus = () => {
+            fetchPrograms();
+            fetchAnnouncements();
+        };
+        window.addEventListener('focus', handleFocus);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') handleFocus();
+        });
+        return () => {
+            window.removeEventListener('focus', handleFocus);
+        };
     }, []);
 
     const nextAnnouncement = () => {
@@ -141,18 +319,14 @@ const Login = () => {
             <div
                 className="d-flex flex-column p-4 p-md-5 position-relative overflow-auto custom-scroll"
                 style={{
-                    backgroundColor: '#991b1b', // Crimson Red
+                    background: 'radial-gradient(circle at 10% 8%, rgba(250, 204, 21, 0.12) 0%, transparent 45%), radial-gradient(circle at 90% 80%, rgba(0, 0, 0, 0.35) 0%, transparent 55%), linear-gradient(rgba(153, 27, 27, 0.94), rgba(153, 27, 27, 0.94)), url("/img/bg-watermark.jpg") center top / cover no-repeat #991b1b',
                     color: '#ffffff',
                     width: window.innerWidth >= 992 ? (isMinimized ? '100%' : '70%') : '100%',
                     transition: 'width 0.6s cubic-bezier(0.25, 1, 0.5, 1)',
                     height: '100vh'
                 }}
             >
-                <div className="position-absolute ambient-glow ambient-gold" style={{ top: '-10%', left: '-10%' }}></div>
-                <div className="position-absolute ambient-glow ambient-crimson" style={{ bottom: '20%', right: '-10%' }}></div>
-                <div className="watermark-bg"></div>
-
-                <div className="position-relative z-1 w-100 mx-auto" style={{ maxWidth: isMinimized ? '1000px' : '720px', transition: 'max-width 0.6s' }}>
+                <div className="position-relative z-1 w-100 mx-auto" style={{ maxWidth: isMinimized ? '1040px' : '760px', transition: 'max-width 0.6s' }}>
 
                     <div className="mb-4 d-flex gap-4 align-items-center">
                         <img src="/img/earist.png" alt="EARIST Logo" style={{ height: '70px', width: 'auto', filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.3))' }} />
@@ -165,8 +339,8 @@ const Login = () => {
 
                     {/* IMMERSIVE ANNOUNCEMENT CAROUSEL */}
                     {isMinimized && announcements.length > 0 && (
-                        <div 
-                            className="mb-5 position-relative animate-fade-up shadow-lg overflow-hidden d-flex flex-column flex-md-row w-100" 
+                        <div
+                            className="mb-5 position-relative animate-fade-up shadow-lg overflow-hidden d-flex flex-column flex-md-row w-100"
                             style={{ borderRadius: '15px', backgroundColor: '#d32f2f', minHeight: '320px', cursor: 'pointer' }}
                             onClick={() => {
                                 setSelectedAnnouncement(announcements[currentAnnouncementIndex]);
@@ -178,9 +352,9 @@ const Login = () => {
                                 <h2 className="fw-bold text-white mb-4" style={{ fontFamily: '"Playfair Display", serif', textTransform: 'uppercase', lineHeight: '1.2' }}>
                                     {announcements[currentAnnouncementIndex].title}
                                 </h2>
-                                
+
                                 <div>
-                                    <button 
+                                    <button
                                         className="btn btn-outline-light rounded-0 fw-bold px-4 py-2 text-uppercase"
                                         style={{ letterSpacing: '1px', border: '2px solid #fff' }}
                                         onClick={(e) => {
@@ -195,10 +369,10 @@ const Login = () => {
 
                             {/* Right Side: Image (if exists) */}
                             {announcements[currentAnnouncementIndex].imagePath ? (
-                                <div 
-                                    className="d-none d-md-block" 
-                                    style={{ 
-                                        width: '55%', 
+                                <div
+                                    className="d-none d-md-block"
+                                    style={{
+                                        width: '55%',
                                         flexShrink: 0,
                                         backgroundImage: `url(${announcements[currentAnnouncementIndex].imagePath})`,
                                         backgroundSize: 'cover',
@@ -217,7 +391,7 @@ const Login = () => {
                                 <>
                                     <button onClick={(e) => { e.stopPropagation(); prevAnnouncement(); }} className="btn position-absolute start-0 top-50 translate-middle-y text-white border-0" style={{ fontSize: '2rem', background: 'transparent', zIndex: 10 }}><i className="bi bi-chevron-left text-shadow"></i></button>
                                     <button onClick={(e) => { e.stopPropagation(); nextAnnouncement(); }} className="btn position-absolute end-0 top-50 translate-middle-y text-white border-0" style={{ fontSize: '2rem', background: 'transparent', zIndex: 10 }}><i className="bi bi-chevron-right text-shadow"></i></button>
-                                    
+
                                     <div className="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-flex gap-2" style={{ zIndex: 10 }}>
                                         {announcements.map((_, idx) => (
                                             <div key={idx} style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: idx === currentAnnouncementIndex ? '#fff' : 'rgba(255,255,255,0.4)', transition: 'background-color 0.3s' }}></div>
@@ -229,7 +403,7 @@ const Login = () => {
                     )}
 
                     {!isMinimized ? (
-                        // ORIGINAL STATIC VIEW
+                        // ORIGINAL EDITORIAL LANDING VIEW WITH BRIEF DESCRIPTION
                         <div className="animate-fade-up">
                             <div className="mb-5">
                                 <h4 className="fw-bold mb-3 text-uppercase tracking-wider" style={{ fontSize: '0.85rem', letterSpacing: '0.1em', color: 'rgba(255,255,255,0.7)' }}>About Us</h4>
@@ -241,7 +415,7 @@ const Login = () => {
                                 </p>
                             </div>
 
-                            <div className="row g-4 border-top pt-4" style={{ borderColor: 'rgba(255,255,255,0.15) !important' }}>
+                            <div className="row g-4 border-top pt-4 mb-4" style={{ borderColor: 'rgba(255,255,255,0.15) !important' }}>
                                 <div className="col-md-6">
                                     <h4 className="fw-bold mb-2 text-uppercase tracking-wider" style={{ fontSize: '0.85rem', letterSpacing: '0.1em', color: '#ffc107' }}>Abstract of Program</h4>
                                     <p className="small mb-0" style={{ lineHeight: '1.6', color: 'rgba(255,255,255,0.8)' }}>
@@ -258,78 +432,90 @@ const Login = () => {
                         </div>
                     ) : (
                         // EXPANDED SCROLLING STORYTELLING VIEW
-                        <div className="mt-5 animate-fade-up">
+                        <div className="mt-4 animate-fade-up">
+                            {/* Floating "Back to Login" Header Bar */}
+                            <div className="d-flex align-items-center justify-content-between p-3 px-4 mb-4 rounded-4 true-glass border border-warning border-opacity-25">
+                                <div className="d-flex align-items-center gap-2 text-warning fw-bold">
+                                    <i className="bi bi-journal-bookmark-fill fs-5"></i>
+                                    <span>Institutional Showcase &bull; 25 Programs &amp; Leadership</span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsMinimized(false)}
+                                    className="btn btn-outline-warning btn-sm px-3 py-1.5 rounded-pill fw-semibold d-flex align-items-center gap-2"
+                                >
+                                    <i className="bi bi-arrow-left"></i>
+                                    <span>Back to Login</span>
+                                </button>
+                            </div>
 
                             {/* Section 1: The Mission & History */}
-                            <div className="mb-5 p-5 true-glass aos-element" style={{ borderLeft: '6px solid #ffc107' }}>
-                                <h2 className="fw-bold mb-4" style={{ fontFamily: '"Playfair Display", serif', color: '#ffc107' }}>Our Roots & Mission</h2>
+                            <div className="mb-5 p-4 p-md-5 true-glass" style={{ borderLeft: '6px solid #ffc107' }}>
+                                <h2 className="fw-bold mb-3" style={{ fontFamily: '"Playfair Display", serif', color: '#ffc107' }}>Our Roots &amp; Mission</h2>
                                 <p className="fs-5" style={{ lineHeight: '1.8', color: 'rgba(255,255,255,0.95)' }}>
                                     The <strong>Eulogio “Amang” Rodriguez Institute of Science and Technology (EARIST)</strong> established the <strong>Special Opportunity Program (SOP)</strong> in 1945 as a flagship community development initiative.
                                 </p>
-                                <p className="fs-5 mb-0" style={{ lineHeight: '1.8', color: 'rgba(255,255,255,0.85)' }}>
+                                <p className="fs-6 mb-0" style={{ lineHeight: '1.8', color: 'rgba(255,255,255,0.85)' }}>
                                     Recognizing the growing demand for industry-ready workers and the barriers that prevent individuals from accessing formal education, SOP was developed as an innovative mechanism for delivering free, competency-based vocational education aligned with TESDA standards.
                                 </p>
                             </div>
 
                             {/* Section 2: The Blueprint */}
-                            <div className="mb-5 row g-4 aos-element">
+                            <div className="mb-5 row g-4">
                                 <div className="col-lg-6">
-                                    <div className="h-100 p-5 true-glass text-center">
+                                    <div className="h-100 p-4 p-md-5 true-glass text-center">
                                         <div className="mb-3"><i className="bi bi-journal-text fs-1 text-warning"></i></div>
                                         <h4 className="fw-bold mb-3 text-white">The Abstract</h4>
-                                        <p className="mb-0" style={{ color: 'rgba(255,255,255,0.75)', lineHeight: '1.7' }}>
-                                            Designed as a scalable government-academe-industry partnership model, the program delivers free, TESDA-aligned skills training to out-of-school youth, unemployed adults, persons with disabilities (PWDs), and solo parents. It integrates community-based delivery with labor-market intelligence.
+                                        <p className="mb-0 small" style={{ color: 'rgba(255,255,255,0.75)', lineHeight: '1.7' }}>
+                                            Designed as a scalable government-academe-industry partnership model, delivering free, TESDA-aligned skills training to out-of-school youth, unemployed adults, persons with disabilities (PWDs), and solo parents.
                                         </p>
                                     </div>
                                 </div>
                                 <div className="col-lg-6">
-                                    <div className="h-100 p-5 true-glass text-center">
+                                    <div className="h-100 p-4 p-md-5 true-glass text-center">
                                         <div className="mb-3"><i className="bi bi-lightning-charge-fill fs-1 text-warning"></i></div>
                                         <h4 className="fw-bold mb-3 text-white">The Rationale</h4>
-                                        <p className="mb-0" style={{ color: 'rgba(255,255,255,0.75)', lineHeight: '1.7' }}>
-                                            Skills development is the fastest pathway to social mobility. By addressing unemployment through competency-based training, the initiative converts marginalized citizens into productive economic actors, functioning as a high-return social investment rather than mere welfare.
+                                        <p className="mb-0 small" style={{ color: 'rgba(255,255,255,0.75)', lineHeight: '1.7' }}>
+                                            Skills development is the fastest pathway to social mobility. By addressing unemployment through competency-based training, SOP functions as a high-return social investment rather than mere welfare.
                                         </p>
                                     </div>
                                 </div>
                             </div>
 
-                            {/* Section 3: The Impact Metrics */}
-                            {/* Impact Metrics removed per confidentiality request */}
-
-                            {/* Section 4: Goals */}
-                            <div className="mb-5 p-5 true-glass aos-element">
-                                <h2 className="fw-bold mb-5 text-center" style={{ fontFamily: '"Playfair Display", serif', color: '#ffc107' }}>Vision & Goals</h2>
-                                <div className="row g-5">
+                            {/* Section 3: Vision & Goals */}
+                            <div className="mb-5 p-4 p-md-5 true-glass position-relative overflow-hidden" style={{ zIndex: 1 }}>
+                                <h2 className="fw-bold mb-4 text-center" style={{ fontFamily: '"Playfair Display", serif', color: '#ffc107' }}>Vision &amp; Strategic Goals</h2>
+                                <div className="row g-4">
                                     <div className="col-md-6">
-                                        <h5 className="fw-bold text-white mb-4 d-flex align-items-center">
+                                        <h5 className="fw-bold text-white mb-3 d-flex align-items-center">
                                             <div className="bg-warning text-dark rounded-circle d-flex align-items-center justify-content-center me-3" style={{ width: '32px', height: '32px' }}><i className="bi bi-flag-fill"></i></div>
                                             Short-Term Goals
                                         </h5>
-                                        <ul className="text-white-50 ps-3" style={{ lineHeight: '1.9' }}>
-                                            <li className="mb-2">Train & TESDA-certify at least 500 beneficiaries annually.</li>
-                                            <li className="mb-2">Introduce 2-3 new market-responsive programs every year.</li>
-                                            <li className="mb-2">Achieve an 85% National Certification passing rate.</li>
-                                            <li>Strengthen industry partnerships for employment.</li>
+                                        <ul className="text-white-50 ps-3 small" style={{ lineHeight: '1.9' }}>
+                                            <li className="mb-2">Train &amp; TESDA-certify at least 500 beneficiaries annually.</li>
+                                            <li className="mb-2">Introduce market-responsive programs and upgraded lab tools every cycle.</li>
+                                            <li className="mb-2">Achieve an 85%+ National Certification passing rate.</li>
+                                            <li>Strengthen industry partnerships for employment linkage.</li>
                                         </ul>
                                     </div>
                                     <div className="col-md-6">
-                                        <h5 className="fw-bold text-white mb-4 d-flex align-items-center">
+                                        <h5 className="fw-bold text-white mb-3 d-flex align-items-center">
                                             <div className="bg-warning text-dark rounded-circle d-flex align-items-center justify-content-center me-3" style={{ width: '32px', height: '32px' }}><i className="bi bi-globe-americas"></i></div>
                                             Long-Term Goals
                                         </h5>
-                                        <ul className="text-white-50 ps-3" style={{ lineHeight: '1.9' }}>
-                                            <li className="mb-2">Institutionalize SOP as a sustainable, permanent initiative.</li>
-                                            <li className="mb-2">Expand replicability across LGUs and institutions nationwide.</li>
-                                            <li className="mb-2">Ensure 80% of graduates secure gainful employment within 6 months.</li>
-                                            <li>Develop a future-ready workforce for emerging tech.</li>
+                                        <ul className="text-white-50 ps-3 small" style={{ lineHeight: '1.9' }}>
+                                            <li className="mb-2">Institutionalize SOP as a sustainable, permanent community anchor.</li>
+                                            <li className="mb-2">Expand replicability across LGUs and partner institutions nationwide.</li>
+                                            <li className="mb-2">Ensure 80%+ of graduates secure gainful employment or enterprise.</li>
+                                            <li>Develop a future-ready workforce for emerging digital and technical fields.</li>
                                         </ul>
                                     </div>
                                 </div>
                             </div>
 
-                            {/* Section 5: Leadership */}
-                            <h2 className="fw-bold mb-5 text-center mt-5 aos-element" style={{ fontFamily: '"Playfair Display", serif', color: '#ffc107' }}>Program Leadership</h2>
-                            <div className="row g-4 mb-5 pb-5 justify-content-center aos-element">
+                            {/* Section 4: Leadership */}
+                            <h2 className="fw-bold mb-4 text-center mt-5" style={{ fontFamily: '"Playfair Display", serif', color: '#ffc107' }}>Program Leadership</h2>
+                            <div className="row g-4 mb-5 pb-3 justify-content-center">
                                 {[
                                     { id: 1, name: 'Engr. ROGELIO T. MAMARADLO', role: 'EARIST President', sub: 'SOP Administrator', img: leaderImg1 },
                                     { id: 2, name: 'Prof. RENZ ROBERT E. SALVADOR', role: 'Asst. Admin (Programs)', sub: 'Dir. - Institute Review & Training', img: leaderImg2 },
@@ -374,48 +560,287 @@ const Login = () => {
                                 ))}
                             </div>
 
-                            {/* Section 6: Programs Offered */}
-                            <h2 className="fw-bold mb-5 text-center mt-5 pt-5 border-top border-warning border-opacity-25" style={{ fontFamily: '"Playfair Display", serif', color: '#ffc107' }}>Programs Offered</h2>
-                            <div className="row g-4 mb-5 pb-5">
-                                {activePrograms.map(prog => (
-                                        <div className="col-md-6" key={prog._id}>
-                                            <div
-                                                className="p-4 rounded-4 h-100 position-relative shadow-sm"
-                                                style={{
-                                                    backgroundColor: selectedProgram === prog._id ? 'rgba(255,193,7,0.1)' : 'rgba(0,0,0,0.15)',
-                                                    border: selectedProgram === prog._id ? '2px solid #ffc107' : '2px solid transparent',
-                                                    transition: 'all 0.3s ease',
-                                                    cursor: 'pointer'
-                                                }}
-                                                onClick={() => setSelectedProgram(selectedProgram === prog._id ? null : prog._id)}
-                                                onMouseOver={e => { if (selectedProgram !== prog._id) e.currentTarget.style.borderColor = 'rgba(255,193,7,0.5)'; }}
-                                                onMouseOut={e => { if (selectedProgram !== prog._id) e.currentTarget.style.borderColor = 'transparent'; }}
+                            {/* Section 5: Programs Offered (Bento Grid with Workshop Photography & Infographics) */}
+                            <div className="mt-5 pt-4 border-top border-warning border-opacity-25">
+                                <div className="text-center mb-4">
+                                    <div className="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill bg-warning bg-opacity-10 text-warning mb-3 border border-warning border-opacity-25 small fw-bold text-uppercase tracking-wider">
+                                        <i className="bi bi-award-fill"></i> TESDA-Aligned Curriculum
+                                    </div>
+                                    <h2 className="fw-bold display-6 mb-3" style={{ fontFamily: '"Playfair Display", serif', color: '#ffc107' }}>
+                                        Vocational Programs &amp; Workshops
+                                    </h2>
+                                    <p className="text-white-50 mx-auto" style={{ maxWidth: '680px', lineHeight: '1.7', fontSize: '0.95rem' }}>
+                                        Explore our 25 industry-grade vocational courses. Each program features hands-on laboratory workshops, real equipment training, and official TESDA National Certification.
+                                    </p>
+                                </div>
+
+                                {/* Category Filter & Alphabetical / AI Sorting Bar */}
+                                {/* Category Filter Pills - Balanced Centered Layout */}
+                                <div className="d-flex flex-wrap gap-2 justify-content-center mb-3">
+                                    {PROGRAM_CATEGORIES.map(cat => {
+                                        const count = cat.id === 'all'
+                                            ? displayPrograms.length
+                                            : displayPrograms.filter(p => p.category === cat.id).length;
+                                        return (
+                                            <button
+                                                key={cat.id}
+                                                type="button"
+                                                className={`category-pill ${selectedCategory === cat.id ? 'active' : ''}`}
+                                                onClick={() => setSelectedCategory(cat.id)}
                                             >
-                                                <div className="d-flex align-items-center mb-3">
-                                                    <div className="bg-warning text-dark rounded-circle d-flex align-items-center justify-content-center me-3 flex-shrink-0" style={{ width: '48px', height: '48px' }}>
-                                                        <i className={`bi ${prog.icon || 'bi-book-half'} fs-4`}></i>
-                                                    </div>
-                                                    <h5 className="fw-bold text-white mb-0">{prog.name}</h5>
-                                                </div>
-                                                <p className="text-white-50 mb-0">{prog.brief || 'A vocational competency program offered by SOP.'}</p>
-    
-                                                {/* Expandable Details */}
-                                                <div className="overflow-hidden" style={{ maxHeight: selectedProgram === prog._id ? '400px' : '0px', opacity: selectedProgram === prog._id ? 1 : 0, transition: 'all 0.4s cubic-bezier(0.25, 1, 0.5, 1)' }}>
-                                                    <div className="pt-3 mt-3 border-top border-warning border-opacity-25">
-                                                        <p className="text-white fw-light" style={{ lineHeight: '1.7' }}>{prog.details || 'This program provides robust training and competency development.'}</p>
-                                                        {prog.defaultTesdaCert && (
-                                                            <div className="mt-2 text-warning small fw-bold">
-                                                                <i className="bi bi-award me-1"></i>Aligned with {prog.defaultTesdaCert}
+                                                <i className={`bi ${cat.icon} me-2`}></i>
+                                                <span>{cat.label}</span>
+                                                <span className={`badge ms-2 rounded-pill ${selectedCategory === cat.id ? 'bg-dark text-warning' : 'bg-warning text-dark'}`} style={{
+                                                    fontSize: '0.72rem',
+                                                    padding: '0.2rem 0.5rem'
+                                                }}>
+                                                    {count}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Clean & Sleek Program Search Bar */}
+                                <div className="mx-auto mb-4 pb-1 w-100" style={{ maxWidth: '600px' }}>
+                                    <div className="position-relative d-flex align-items-center">
+                                        <i className="bi bi-search position-absolute text-white ps-3" style={{ fontSize: '1rem', pointerEvents: 'none', opacity: 0.85 }}></i>
+                                        <input
+                                            type="text"
+                                            className="form-control rounded-pill text-white ps-5 pe-5 py-2.5 program-search-input"
+                                            style={{
+                                                backgroundColor: 'rgba(0, 0, 0, 0.45)',
+                                                borderColor: 'rgba(255, 255, 255, 0.20)',
+                                                backdropFilter: 'blur(10px)',
+                                                fontSize: '0.92rem',
+                                                letterSpacing: '0.01em',
+                                                boxShadow: '0 4px 15px rgba(0, 0, 0, 0.25)',
+                                                color: '#ffffff'
+                                            }}
+                                            placeholder="Search programs, skills, or equipment (e.g. coding, welding, baking)..."
+                                            value={searchQuery}
+                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                        />
+                                        {searchQuery && (
+                                            <button
+                                                type="button"
+                                                className="btn btn-link position-absolute end-0 pe-3 text-white p-0 text-decoration-none"
+                                                onClick={() => setSearchQuery('')}
+                                                title="Clear search"
+                                            >
+                                                <i className="bi bi-x-circle-fill fs-5 text-white"></i>
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    {/* Subtle Quick Suggestion for Returning Visitors */}
+                                    {suggestedProgram && !searchQuery && (
+                                        <div className="d-flex align-items-center justify-content-center gap-2 mt-2" style={{ fontSize: '0.8rem' }}>
+                                            <span className="text-white-50">Recently viewed:</span>
+                                            <button
+                                                type="button"
+                                                className="btn btn-sm rounded-pill text-white fw-bold d-inline-flex align-items-center gap-1 px-2.5 py-0.5 shadow-sm"
+                                                style={{
+                                                    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+                                                    border: '1px solid rgba(255, 255, 255, 0.35)',
+                                                    fontSize: '0.78rem',
+                                                    color: '#ffffff'
+                                                }}
+                                                onClick={() => setSearchQuery(suggestedProgram)}
+                                            >
+                                                <span className="text-white">{suggestedProgram}</span>
+                                                <i className="bi bi-arrow-up-right-square-fill text-white ms-1" style={{ fontSize: '0.72rem' }}></i>
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Program Visual Cards Grid */}
+                                <div className="row g-4 mb-5 pb-4">
+                                    {filteredPrograms.map((prog, idx) => {
+                                        const progId = prog._id || prog.name;
+                                        const progImages = getProgramImages(prog);
+                                        const activeImgIndex = (cardImageIndices[progId] || 0) % progImages.length;
+                                        const activeImg = progImages[activeImgIndex] || progImages[0];
+
+                                        return (
+                                            <div className="col-12 col-md-6" key={progId || idx}>
+                                                <div className="program-card-v2 true-glass h-100 d-flex flex-column">
+                                                    {/* Workshop Photo / Infographic Banner */}
+                                                    <div
+                                                        className="poster-banner-wrap position-relative"
+                                                        style={{ cursor: 'pointer' }}
+                                                        onClick={() => handleInspectProgram(prog, activeImgIndex)}
+                                                        title="Click to inspect official poster and syllabus"
+                                                    >
+                                                        <img
+                                                            src={getPosterUrl(activeImg)}
+                                                            alt={prog.name}
+                                                            className="poster-banner-img"
+                                                            loading="lazy"
+                                                        />
+                                                        <div className="poster-banner-overlay d-flex flex-column justify-content-between p-3">
+                                                            <div className="d-flex justify-content-between align-items-start">
+                                                                <span className="badge bg-dark bg-opacity-75 text-warning border border-warning border-opacity-25 px-2.5 py-1.5 rounded-pill small">
+                                                                    <i className={`bi ${prog.icon || 'bi-gear-fill'} me-1`}></i> {prog.categoryLabel || 'SOP Vocational'}
+                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-sm btn-light bg-opacity-90 rounded-circle d-flex align-items-center justify-content-center shadow-sm"
+                                                                    style={{ width: '32px', height: '32px' }}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        handleInspectProgram(prog, activeImgIndex);
+                                                                    }}
+                                                                    title="Zoom Poster"
+                                                                >
+                                                                    <i className="bi bi-arrows-fullscreen text-dark small"></i>
+                                                                </button>
                                                             </div>
+                                                            <div>
+                                                                <span className="badge bg-black bg-opacity-60 text-white border border-white border-opacity-10 small">
+                                                                    <i className="bi bi-clock-history text-warning me-1"></i>
+                                                                    {prog.trainingDuration || 'Competency-Based'}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+
+                                                        {/* Chevrons & Pagination - ONLY if 2 or more pictures (like the announcement) */}
+                                                        {progImages.length > 1 && (
+                                                            <>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setCardImageIndices(prev => {
+                                                                            const curr = prev[progId] || 0;
+                                                                            return { ...prev, [progId]: (curr - 1 + progImages.length) % progImages.length };
+                                                                        });
+                                                                    }}
+                                                                    className="btn position-absolute start-0 top-50 translate-middle-y text-white border-0 p-0 ps-2"
+                                                                    style={{ fontSize: '1.85rem', background: 'transparent', zIndex: 15 }}
+                                                                    title="Previous Poster"
+                                                                >
+                                                                    <i className="bi bi-chevron-left text-shadow"></i>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setCardImageIndices(prev => {
+                                                                            const curr = prev[progId] || 0;
+                                                                            return { ...prev, [progId]: (curr + 1) % progImages.length };
+                                                                        });
+                                                                    }}
+                                                                    className="btn position-absolute end-0 top-50 translate-middle-y text-white border-0 p-0 pe-2"
+                                                                    style={{ fontSize: '1.85rem', background: 'transparent', zIndex: 15 }}
+                                                                    title="Next Poster"
+                                                                >
+                                                                    <i className="bi bi-chevron-right text-shadow"></i>
+                                                                </button>
+
+                                                                {/* Bottom Dots Indicator */}
+                                                                <div
+                                                                    className="position-absolute bottom-0 start-50 translate-middle-x mb-2 d-flex gap-2"
+                                                                    style={{ zIndex: 15 }}
+                                                                >
+                                                                    {progImages.map((_, i) => (
+                                                                        <div
+                                                                            key={i}
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                setCardImageIndices(prev => ({ ...prev, [progId]: i }));
+                                                                            }}
+                                                                            style={{
+                                                                                width: '7px',
+                                                                                height: '7px',
+                                                                                borderRadius: '50%',
+                                                                                backgroundColor: i === activeImgIndex ? '#ffffff' : 'rgba(255,255,255,0.4)',
+                                                                                transition: 'background-color 0.3s ease',
+                                                                                cursor: 'pointer'
+                                                                            }}
+                                                                        />
+                                                                    ))}
+                                                                </div>
+                                                            </>
                                                         )}
+                                                    </div>
+
+                                                    {/* Card Body with Balanced Spacing */}
+                                                    <div className="p-4 d-flex flex-column flex-grow-1 justify-content-between">
+                                                        <div className="d-flex flex-column gap-3">
+                                                            <div className="d-flex align-items-start justify-content-between gap-2">
+                                                                <h5 className="fw-bold text-white mb-0" style={{ fontSize: '1.05rem', letterSpacing: '0.02em', lineHeight: '1.4' }}>
+                                                                    {prog.name}
+                                                                </h5>
+                                                            </div>
+
+                                                            {/* TESDA Badge */}
+                                                            {prog.defaultTesdaCert && (
+                                                                <div>
+                                                                    <span className="d-inline-flex align-items-center px-3 py-1 rounded-pill badge-tesda-gold">
+                                                                        <i className="bi bi-patch-check-fill me-2"></i>
+                                                                        {prog.defaultTesdaCert}
+                                                                    </span>
+                                                                </div>
+                                                            )}
+
+                                                            <p className="text-white-50 small mb-0" style={{ lineHeight: '1.6', fontSize: '0.88rem' }}>
+                                                                {prog.brief}
+                                                            </p>
+
+                                                            {/* What to Expect in this Workshop */}
+                                                            {prog.whatToExpect && prog.whatToExpect.length > 0 && (
+                                                                <div className="mt-1">
+                                                                    <div className="text-warning small fw-bold text-uppercase mb-2 tracking-wider" style={{ fontSize: '0.74rem' }}>
+                                                                        <i className="bi bi-mortarboard-fill me-1"></i> What You Learn &amp; Practice:
+                                                                    </div>
+                                                                    <ul className="list-unstyled mb-0 d-flex flex-column gap-2">
+                                                                        {prog.whatToExpect.slice(0, 3).map((item, i) => (
+                                                                            <li key={i} className="small text-white-50 d-flex align-items-start gap-2" style={{ lineHeight: '1.45' }}>
+                                                                                <i className="bi bi-check-circle-fill text-warning flex-shrink-0 mt-0.5" style={{ fontSize: '0.82rem' }}></i>
+                                                                                <span>{item}</span>
+                                                                            </li>
+                                                                        ))}
+                                                                    </ul>
+                                                                </div>
+                                                            )}
+                                                        </div>
+
+                                                        {/* Card Actions */}
+                                                        <div className="pt-3 mt-auto border-top border-white border-opacity-10 d-flex gap-2">
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-outline-warning btn-sm w-100 fw-semibold d-flex align-items-center justify-content-center gap-2 py-2 rounded-3"
+                                                                onClick={() => handleInspectProgram(prog, activeImgIndex)}
+                                                            >
+                                                                <i className="bi bi-info-circle"></i>
+                                                                <span>Inspect Poster &amp; Curriculum</span>
+                                                            </button>
+                                                        </div>
                                                     </div>
                                                 </div>
                                             </div>
+                                        );
+                                    })}
+
+                                    {filteredPrograms.length === 0 && (
+                                        <div className="col-12 text-center text-white-50 py-5">
+                                            <i className="bi bi-search fs-1 d-block mb-3 text-warning"></i>
+                                            <h5 className="text-white fw-bold">No matching programs found</h5>
+                                            <p className="small mb-3">Try searching with a different keyword like "welding", "computer", "baking", or "electrical".</p>
+                                            {searchQuery && (
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-light btn-sm rounded-pill px-3"
+                                                    onClick={() => setSearchQuery('')}
+                                                >
+                                                    Clear Search
+                                                </button>
+                                            )}
                                         </div>
-                                    ))}
-                                {activePrograms.length === 0 && (
-                                    <div className="col-12 text-center text-white-50 py-4">Loading active programs...</div>
-                                )}
+                                    )}
+                                </div>
                             </div>
                         </div>
                     )}
@@ -432,6 +857,7 @@ const Login = () => {
                     pointerEvents: isMinimized ? 'none' : 'auto',
                     transition: 'width 0.6s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.4s ease-in-out',
                     height: '100vh',
+                    zIndex: 5,
                     borderLeft: 'none' /* Removed limit to let the button blend seamlessly */
                 }}
             >
@@ -529,6 +955,266 @@ const Login = () => {
                     </div>
                 </div>
             )}
+
+            {/* Interactive Program Infographic & Curriculum Modal */}
+            {detailProgramModal && (() => {
+                const modalImages = getProgramImages(detailProgramModal);
+                const activeModalImgIndex = modalImageIndex % modalImages.length;
+                const currentModalImg = modalImages[activeModalImgIndex] || modalImages[0];
+
+                return (
+                    <div
+                        className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
+                        style={{ zIndex: 9999, backgroundColor: 'rgba(15, 6, 8, 0.88)', backdropFilter: 'blur(10px)' }}
+                        onClick={() => setDetailProgramModal(null)}
+                    >
+                        <div
+                            className="text-white rounded-4 overflow-hidden shadow-2xl animate-fade-up"
+                            style={{
+                                maxWidth: '1020px',
+                                width: '100%',
+                                maxHeight: '92vh',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                backgroundColor: '#2c0e12',
+                                backgroundImage: 'linear-gradient(145deg, #3a121a 0%, #2c0e12 50%, #20090d 100%)',
+                                border: '1.5px solid rgba(250, 204, 21, 0.35)',
+                                boxShadow: '0 25px 60px rgba(0, 0, 0, 0.8), 0 0 35px rgba(153, 27, 27, 0.35)'
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            {/* Modal Header */}
+                            <div
+                                className="p-3 px-4 border-bottom d-flex justify-content-between align-items-center flex-shrink-0"
+                                style={{
+                                    background: 'linear-gradient(90deg, rgba(153, 27, 27, 0.55) 0%, rgba(44, 14, 18, 0.95) 100%)',
+                                    borderColor: 'rgba(250, 204, 21, 0.25)'
+                                }}
+                            >
+                                <div className="d-flex align-items-center gap-3">
+                                    <div
+                                        className="rounded-circle d-flex align-items-center justify-content-center text-dark fw-bold shadow-sm flex-shrink-0"
+                                        style={{
+                                            width: '40px',
+                                            height: '40px',
+                                            backgroundColor: '#facc15',
+                                            boxShadow: '0 2px 10px rgba(250, 204, 21, 0.35)'
+                                        }}
+                                    >
+                                        <i className={`bi ${detailProgramModal.icon || 'bi-award-fill'} fs-5`}></i>
+                                    </div>
+                                    <div>
+                                        <h5 className="fw-bold mb-0 text-white" style={{ fontFamily: '"Playfair Display", serif', letterSpacing: '0.02em' }}>
+                                            {detailProgramModal.name}
+                                        </h5>
+                                        <span className="text-warning small fw-medium">
+                                            {detailProgramModal.categoryLabel} &bull; {detailProgramModal.trainingDuration || 'Competency-Based'}
+                                        </span>
+                                    </div>
+                                </div>
+                                <button
+                                    onClick={() => setDetailProgramModal(null)}
+                                    className="btn-close btn-close-white"
+                                    aria-label="Close"
+                                ></button>
+                            </div>
+
+                            {/* Modal Body */}
+                            <div className="p-3 p-md-4 overflow-hidden" style={{ flex: 1, minHeight: 0 }}>
+                                <div className="row g-4 h-100 align-items-stretch">
+                                    {/* Left Col: Infographic Poster High-Res */}
+                                    <div className="col-lg-6 d-flex flex-column h-100">
+                                        <div
+                                            className="d-flex flex-column align-items-center justify-content-center rounded-3 p-3 position-relative flex-grow-1"
+                                            style={{
+                                                backgroundColor: 'rgba(0, 0, 0, 0.45)',
+                                                border: '1px solid rgba(255, 255, 255, 0.1)',
+                                                minHeight: '380px'
+                                            }}
+                                        >
+                                            <div className="position-relative w-100 h-100 d-flex align-items-center justify-content-center">
+                                                <img
+                                                    src={getPosterUrl(currentModalImg)}
+                                                    alt={detailProgramModal.name}
+                                                    className="img-fluid rounded-3 shadow-lg"
+                                                    style={{ maxHeight: '62vh', objectFit: 'contain' }}
+                                                />
+
+                                                {/* Chevrons & Pagination - ONLY if 2 or more pictures (like the announcement) */}
+                                                {modalImages.length > 1 && (
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setModalImageIndex(prev => (prev - 1 + modalImages.length) % modalImages.length);
+                                                            }}
+                                                            className="btn position-absolute start-0 top-50 translate-middle-y text-white border-0 p-0 ps-3"
+                                                            style={{ fontSize: '2.5rem', background: 'transparent', zIndex: 15 }}
+                                                            title="Previous Poster"
+                                                        >
+                                                            <i className="bi bi-chevron-left text-shadow"></i>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setModalImageIndex(prev => (prev + 1) % modalImages.length);
+                                                            }}
+                                                            className="btn position-absolute end-0 top-50 translate-middle-y text-white border-0 p-0 pe-3"
+                                                            style={{ fontSize: '2.5rem', background: 'transparent', zIndex: 15 }}
+                                                            title="Next Poster"
+                                                        >
+                                                            <i className="bi bi-chevron-right text-shadow"></i>
+                                                        </button>
+
+                                                        {/* Bottom Dots Indicator */}
+                                                        <div
+                                                            className="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-flex gap-2"
+                                                            style={{ zIndex: 15 }}
+                                                        >
+                                                            {modalImages.map((_, idx) => (
+                                                                <div
+                                                                    key={idx}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setModalImageIndex(idx);
+                                                                    }}
+                                                                    style={{
+                                                                        width: '8px',
+                                                                        height: '8px',
+                                                                        borderRadius: '50%',
+                                                                        backgroundColor: idx === activeModalImgIndex ? '#ffffff' : 'rgba(255,255,255,0.4)',
+                                                                        transition: 'background-color 0.3s ease',
+                                                                        cursor: 'pointer'
+                                                                    }}
+                                                                    title={`Poster ${idx + 1}`}
+                                                                />
+                                                            ))}
+                                                        </div>
+                                                    </>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <div className="mt-2 text-center text-white-50 small" style={{ fontSize: '0.8rem' }}>
+                                            <i className="bi bi-shield-check text-warning me-1"></i>
+                                            {modalImages.length > 1 ? `Poster ${activeModalImgIndex + 1} of ${modalImages.length} • ` : ''}
+                                            Official EARIST Special Opportunity Program Poster
+                                        </div>
+                                    </div>
+
+                                    {/* Right Col: Curriculum Breakdown & Details with Balanced Spacing */}
+                                    <div className="col-lg-6 d-flex flex-column h-100" style={{ minHeight: 0 }}>
+                                        <div
+                                            className="d-flex flex-column gap-3 pe-lg-2 overflow-y-auto custom-scroll flex-grow-1"
+                                            style={{ minHeight: 0 }}
+                                        >
+                                            {/* Certification Standard */}
+                                            {detailProgramModal.defaultTesdaCert && (
+                                                <div>
+                                                    <div className="d-flex align-items-center gap-2 text-warning fw-bold mb-1">
+                                                        <i className="bi bi-patch-check-fill fs-5"></i>
+                                                        <span style={{ letterSpacing: '0.03em', fontSize: '0.85rem' }}>National Certification Standard</span>
+                                                    </div>
+                                                    <div className="text-white fw-bold fs-6">
+                                                        {detailProgramModal.defaultTesdaCert}
+                                                    </div>
+                                                    <div className="text-white-50 small mt-1" style={{ fontSize: '0.8rem' }}>
+                                                        Accredited by the Technical Education and Skills Development Authority (TESDA).
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            <div style={{ borderBottom: '1.5px solid rgba(255, 193, 7, 0.45)', margin: '0.75rem 0' }}></div>
+
+                                            {/* Program Description */}
+                                            <div>
+                                                <h6 className="text-warning fw-bold text-uppercase small tracking-wider mb-2 d-flex align-items-center gap-2">
+                                                    <i className="bi bi-file-text-fill"></i> Program Description
+                                                </h6>
+                                                <p className="text-white text-opacity-80 small mb-0" style={{ lineHeight: '1.65', fontSize: '0.88rem' }}>
+                                                    {detailProgramModal.details || detailProgramModal.brief || 'Comprehensive competency-based vocational training program designed to deliver industry-relevant practical knowledge and technical proficiency.'}
+                                                </p>
+                                            </div>
+
+                                            {/* Full Hands-On Competencies */}
+                                            {detailProgramModal.whatToExpect && detailProgramModal.whatToExpect.length > 0 && (
+                                                <>
+                                                    <div style={{ borderBottom: '1.5px solid rgba(255, 193, 7, 0.45)', margin: '0.75rem 0' }}></div>
+                                                    <div>
+                                                        <h6 className="text-warning fw-bold text-uppercase small tracking-wider mb-2 d-flex align-items-center gap-2">
+                                                            <i className="bi bi-mortarboard-fill"></i> What You Master &amp; Practice:
+                                                        </h6>
+                                                        <ul className="list-unstyled mb-0 d-flex flex-column gap-2">
+                                                            {detailProgramModal.whatToExpect.map((exp, i) => (
+                                                                <li key={i} className="small text-white-50 d-flex align-items-start gap-2">
+                                                                    <i className="bi bi-check-circle-fill text-warning flex-shrink-0 mt-0.5" style={{ fontSize: '0.82rem' }}></i>
+                                                                    <span className="text-white text-opacity-80" style={{ lineHeight: '1.5' }}>{exp}</span>
+                                                                </li>
+                                                            ))}
+                                                        </ul>
+                                                    </div>
+                                                </>
+                                            )}
+
+                                            {/* Career Outcomes */}
+                                            {detailProgramModal.careerOutcomes && detailProgramModal.careerOutcomes.length > 0 && (
+                                                <>
+                                                    <div style={{ borderBottom: '1.5px solid rgba(255, 193, 7, 0.45)', margin: '0.75rem 0' }}></div>
+                                                    <div>
+                                                        <h6 className="text-warning fw-bold text-uppercase small tracking-wider mb-2 d-flex align-items-center gap-2">
+                                                            <i className="bi bi-briefcase-fill"></i> Target Career Pathways:
+                                                        </h6>
+                                                        <div className="d-flex flex-wrap gap-2">
+                                                            {detailProgramModal.careerOutcomes.map((career, idxC) => (
+                                                                <span
+                                                                    key={idxC}
+                                                                    className="badge"
+                                                                    style={{
+                                                                        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                                                                        color: '#f8fafc',
+                                                                        border: '1px solid rgba(255, 255, 255, 0.15)',
+                                                                        padding: '0.4rem 0.75rem',
+                                                                        fontSize: '0.78rem',
+                                                                        fontWeight: '500',
+                                                                        borderRadius: '6px'
+                                                                    }}
+                                                                >
+                                                                    {career}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                </>
+                                            )}
+                                        </div>
+
+                                        {/* Action Footnotes */}
+                                        <div className="pt-3 mt-3 border-top border-white border-opacity-10 d-flex gap-2 flex-shrink-0">
+                                            <Link
+                                                to="/register"
+                                                className="btn fw-bold flex-grow-1 py-2.5 text-dark d-flex align-items-center justify-content-center gap-2 rounded-3 shadow-sm"
+                                                style={{ backgroundColor: '#facc15', border: 'none' }}
+                                                onClick={() => setDetailProgramModal(null)}
+                                            >
+                                                <i className="bi bi-person-plus-fill"></i>
+                                                <span>Register as Alumni / Scholar</span>
+                                            </Link>
+                                            <button
+                                                type="button"
+                                                className="btn btn-outline-light px-4 rounded-3"
+                                                onClick={() => setDetailProgramModal(null)}
+                                            >
+                                                Close
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
         </div>
     );
 };

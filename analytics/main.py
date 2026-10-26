@@ -43,10 +43,15 @@ app = FastAPI(title="SOPTracer Analytics API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], 
+    allow_origins=[
+        "http://localhost:5000",
+        "http://127.0.0.1:5000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 # --- ML Training & Validation (Ensuring > 85% Accuracy) ---
 print("Training and Validating ML Model via GridSearchCV and K-Fold CV...")
@@ -390,7 +395,7 @@ def calculate_personal_hirability(profile: AlumniProfile):
     recommendations.append({
         "action": best_action["action"],
         "boost": f"+{round(final_boost, 1)}%",
-        "reason": f"{best_action['reason']} (AI Semantic Match: {round(match_score * 100, 1)}%)",
+        "reason": f"{best_action['reason']} (Curriculum Alignment: {round(match_score * 100, 1)}%)",
         "source": best_action["source"]
     })
     
@@ -431,7 +436,7 @@ def recommend_career(req: RecommendRequest):
         recommendations = []
         for i in top_indices[:3]: 
             if scores[i] >= 0.15: # threshold 15% similarity
-                reasoning = "High semantic overlap based on vocational skillset."
+                reasoning = "High curriculum alignment based on vocational skillset."
 
                 recommendations.append({
                     "profile_index": int(i),
@@ -443,3 +448,5 @@ def recommend_career(req: RecommendRequest):
         return {"recommendations": recommendations}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+

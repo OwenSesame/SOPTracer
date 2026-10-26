@@ -1,6 +1,7 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const Admin = require('./models/Admin');
 
 const seedAdmin = async () => {
@@ -15,8 +16,11 @@ const seedAdmin = async () => {
       process.exit(0);
     }
 
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash('admin123', salt);
+    // Generate a strong random password instead of hardcoded 'admin123'
+    const generatedPassword = crypto.randomBytes(10).toString('hex');
+
+    const salt = await bcrypt.genSalt(12);
+    const hashedPassword = await bcrypt.hash(generatedPassword, salt);
 
     const newAdmin = new Admin({
       username: 'admin',
@@ -24,7 +28,11 @@ const seedAdmin = async () => {
     });
 
     await newAdmin.save();
-    console.log('Default Admin Account created successfully (Username: admin, Password: admin123)');
+    console.log('=== DEFAULT ADMIN ACCOUNT CREATED ===');
+    console.log(`Username: admin`);
+    console.log(`Password: ${generatedPassword}`);
+    console.log('=====================================');
+    console.log('IMPORTANT: Save this password now. It will NOT be shown again.');
     process.exit(0);
 
   } catch (error) {

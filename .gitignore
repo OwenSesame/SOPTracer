@@ -18,12 +18,10 @@ env/
 pip-log.txt
 pip-delete-this-directory.txt
 
-# Environment Variables
+# Environment Variables (CRITICAL - never commit secrets)
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
 
 # OS Generated Files
 .DS_Store
@@ -47,3 +45,12 @@ data/
 backend/uploads/*
 !backend/uploads/default-banner.png
 
+# Development/Debug Scripts (should not be in production)
+backend/scratch_test.js
+backend/test_import.js
+backend/test_status.js
+backend/delete_mock.js
+backend/export_db.js
+
+# Prototype (legacy PHP code)
+prototype/

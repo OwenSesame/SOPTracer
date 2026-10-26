@@ -19,7 +19,18 @@ const storage = multer.diskStorage({
     cb(null, 'avatar-' + Date.now() + path.extname(file.originalname));
   }
 });
-const upload = multer({ storage: storage });
+const upload = multer({ 
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB max
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (allowedTypes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only .jpg, .png, and .webp image files are allowed.'));
+    }
+  }
+});
 
 // @route   GET /api/alumni/profile
 // @desc    Get current logged in alumni profile and programs

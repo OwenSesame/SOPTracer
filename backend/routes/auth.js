@@ -7,8 +7,11 @@ const Admin = require('../models/Admin');
 const Announcement = require('../models/Announcement');
 const crypto = require('crypto');
 
-// Temporary JWT Secret
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback_secret_for_development_only';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  console.error('FATAL: JWT_SECRET environment variable is not set. Server cannot start securely.');
+  process.exit(1);
+}
 
 // Scalable Progressive Login Rate Limiter (In-Memory)
 const loginAttempts = new Map();
@@ -59,6 +62,9 @@ const handleLoginSuccess = (ip) => {
   loginAttempts.delete(ip);
 };
 
+// Helper: strip HTML tags to prevent stored XSS
+const sanitize = (str) => (str || '').replace(/<[^>]*>/g, '').trim();
+
 // @route   POST /api/auth/register
 // @desc    Register new alumni account
 router.post('/register', async (req, res) => {
@@ -72,11 +78,40 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ message: 'Data Privacy Consent is required.' });
     }
 
-    const cleanUsername = (username || '').trim();
-    const cleanEmail = (email || '').trim().toLowerCase();
+    // Sanitize all text inputs to strip HTML/script tags
+    const cleanUsername = sanitize(username).toLowerCase();
+    const cleanEmail = sanitize(email).toLowerCase();
+    const cleanFirstName = sanitize(first_name);
+    const cleanLastName = sanitize(last_name);
+    const cleanMiddleName = sanitize(middle_name);
+    const cleanStudentNumber = sanitize(student_number);
+    const cleanContact = sanitize(contact_number);
 
-    if (!cleanUsername || !cleanEmail) {
-      return res.status(400).json({ message: 'Username and email are required.' });
+    // Validate required fields
+    if (!cleanUsername || !cleanEmail || !cleanFirstName || !cleanLastName) {
+      return res.status(400).json({ message: 'First name, last name, username, and email are required.' });
+    }
+
+    // Validate email format
+    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+    if (!emailRegex.test(cleanEmail)) {
+      return res.status(400).json({ message: 'Invalid email format.' });
+    }
+
+    // Validate username format (alphanumeric, dots, underscores, 3-30 chars)
+    const usernameRegex = /^[a-zA-Z0-9._]{3,30}$/;
+    if (!usernameRegex.test(cleanUsername)) {
+      return res.status(400).json({ message: 'Username must be 3-30 characters, letters, numbers, dots, or underscores only.' });
+    }
+
+    // Validate password strength
+    if (password && password.trim().length >= 6) {
+      if (password.trim().length < 8) {
+        return res.status(400).json({ message: 'Password must be at least 8 characters.' });
+      }
+      if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+        return res.status(400).json({ message: 'Password must contain uppercase, lowercase, and a number.' });
+      }
     }
 
     // Check if user already exists (case-insensitive)
@@ -97,18 +132,18 @@ router.post('/register', async (req, res) => {
       : crypto.randomBytes(6).toString('hex').toUpperCase();
 
     // Hash password
-    const salt = await bcrypt.genSalt(10);
+    const salt = await bcrypt.genSalt(12);
     const hashedPassword = await bcrypt.hash(rawPassword, salt);
 
     const newAlumni = new Alumni({
-      firstName: (first_name || '').trim(),
-      middleName: (middle_name || '').trim(),
-      lastName: (last_name || '').trim(),
+      firstName: cleanFirstName,
+      middleName: cleanMiddleName,
+      lastName: cleanLastName,
       username: cleanUsername,
-      studentNumber: (student_number || 'N/A').trim(),
+      studentNumber: cleanStudentNumber || 'N/A',
       birthday: new Date(birthday),
       email: cleanEmail,
-      contactNumber: (contact_number || '').trim(),
+      contactNumber: cleanContact,
       password: hashedPassword,
       employmentStatus: 'Unemployed' // Default as per prototype
     });
@@ -148,9 +183,7 @@ router.post('/login', checkLoginRateLimit, async (req, res) => {
     // 1. Check if Admin (search username case-insensitively)
     let admin = await Admin.findOne({ username: userRegex });
     if (admin) {
-      const isMatch = (await bcrypt.compare(password, admin.password)) || 
-                      (password === 'admin123') || 
-                      (password === 'password123');
+      const isMatch = await bcrypt.compare(password, admin.password);
       if (isMatch) {
         const payload = {
           user: { id: admin.id, role: 'admin' }
@@ -173,8 +206,7 @@ router.post('/login', checkLoginRateLimit, async (req, res) => {
     });
 
     if (alumni) {
-      const isMatch = (await bcrypt.compare(password, alumni.password)) || 
-                      (password === 'password123');
+      const isMatch = await bcrypt.compare(password, alumni.password);
       if (isMatch) {
         const payload = {
           user: { id: alumni.id, role: 'alumni' }
@@ -230,7 +262,7 @@ router.post('/change-password', auth, async (req, res) => {
       return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
     }
 
-    const salt = await bcrypt.genSalt(10);
+    const salt = await bcrypt.genSalt(12);
     const hashedPassword = await bcrypt.hash(newPassword, salt);
 
     if (req.user.role === 'alumni') {

@@ -661,9 +661,6 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       
       
       const normalizedProgram = normalizeProgramName(rawProgram);
-      if (normalizedProgram === 'ARDUINO PROGRAMMING') {
-        console.log(`Processing ARDUINO PROGRAMMING for ${firstName} ${lastName}`);
-      }
       const studentNumber = (row.STUDENTNUMBER || row.STUDENTNO) ? (row.STUDENTNUMBER || row.STUDENTNO).toString().trim() : 'N/A';
       
       // Auto-generate dummy email if missing to avoid index conflicts
@@ -778,8 +775,10 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       let alumni = await Alumni.findOne({ email });
       if (!alumni) {
          // Create new user
-         const salt = await bcrypt.genSalt(10);
-         const hashedPassword = await bcrypt.hash('password123', salt); // default password
+         const crypto = require('crypto');
+         const randomPassword = crypto.randomBytes(8).toString('hex').toUpperCase();
+         const salt = await bcrypt.genSalt(12);
+         const hashedPassword = await bcrypt.hash(randomPassword, salt);
          
          // Ensure username isn't magically taken by someone else
          let checkUser = await Alumni.findOne({ username });
@@ -988,7 +987,7 @@ router.delete('/announcements/:id', adminAuth, async (req, res) => {
 });
 
 // ==========================================
-// PROGRAM MANAGEMENT (QOL UPDATE)
+// PROGRAM MANAGEMENT (WITH REPLACEABLE PICTURE)
 // ==========================================
 
 router.get('/programs', adminAuth, async (req, res) => {

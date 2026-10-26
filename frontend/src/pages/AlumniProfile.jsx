@@ -760,7 +760,7 @@ const AlumniProfile = () => {
                     Dynamic Employability Rating
                   </h5>
                 </div>
-                <p className="text-white text-opacity-75 mb-0 small ms-5 ps-1">Powered by Random Forest ML & MiniLM Semantic AI Engine</p>
+                <p className="text-white text-opacity-75 mb-0 small ms-5 ps-1">Powered by Random Forest Multi-Criteria Predictive Engine</p>
               </div>
               
               <div className="p-4 bg-white text-center">

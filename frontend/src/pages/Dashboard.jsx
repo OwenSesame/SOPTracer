@@ -5,6 +5,7 @@ import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Title, Toolti
 import { Bar, Pie, Line } from 'react-chartjs-2';
 import toast, { Toaster } from 'react-hot-toast';
 import { PROGRAM_TO_TESDA_MAP } from './AlumniProfile';
+import { SOP_PROGRAMS_METADATA } from '../data/programsData';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement, LineElement, PointElement);
 
@@ -62,11 +63,31 @@ const Dashboard = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingAlumni, setEditingAlumni] = useState(null);
 
-  // Programs State
+  // Programs State (with Replaceable Picture & Complete Immersion Fields)
   const [programsList, setProgramsList] = useState([]);
   const [showProgramModal, setShowProgramModal] = useState(false);
-  const [programForm, setProgramForm] = useState({ name: '', defaultTesdaCert: '', brief: '', details: '', icon: 'bi-book-half', isActive: true });
+  const [programForm, setProgramForm] = useState({ 
+    name: '', 
+    defaultTesdaCert: '', 
+    brief: '', 
+    details: '', 
+    icon: 'bi-book-half', 
+    infographic: '', 
+    images: [],
+    imagesText: '',
+    category: 'it', 
+    categoryLabel: 'IT & CAD Design', 
+    workshopType: '', 
+    trainingDuration: '',
+    whatToExpect: [],
+    whatToExpectText: '',
+    careerOutcomes: [],
+    careerOutcomesText: '',
+    isActive: true 
+  });
   const [isEditingProgram, setIsEditingProgram] = useState(null);
+  const [programImageUploading, setProgramImageUploading] = useState(false);
+  const programImageInputRef = useRef(null);
 
   // Employed History State
   const [employedHistoryList, setEmployedHistoryList] = useState([]);
@@ -234,11 +255,46 @@ const Dashboard = () => {
     e.preventDefault();
     try {
       const token = localStorage.getItem('token');
+      const fromText = typeof programForm.imagesText === 'string'
+        ? programForm.imagesText.split(/[\n,]+/).map(s => s.trim()).filter(Boolean)
+        : [];
+      const fromArray = Array.isArray(programForm.images)
+        ? programForm.images.filter(Boolean)
+        : [];
+      const primaryInfographic = programForm.infographic || fromText[0] || fromArray[0] || '';
+
+      const allImagesList = [...new Set([
+        ...(primaryInfographic ? [primaryInfographic] : []),
+        ...fromText,
+        ...fromArray
+      ])];
+
+      const payload = {
+        name: programForm.name,
+        defaultTesdaCert: programForm.defaultTesdaCert,
+        brief: programForm.brief,
+        details: programForm.details,
+        icon: programForm.icon || 'bi-book-half',
+        infographic: primaryInfographic,
+        images: allImagesList,
+        category: programForm.category,
+        categoryLabel: programForm.categoryLabel,
+        workshopType: programForm.workshopType,
+        trainingDuration: programForm.trainingDuration,
+        isActive: programForm.isActive,
+        whatToExpect: typeof programForm.whatToExpectText === 'string'
+          ? programForm.whatToExpectText.split('\n').map(s => s.trim()).filter(Boolean)
+          : (programForm.whatToExpect || []),
+        careerOutcomes: typeof programForm.careerOutcomesText === 'string'
+          ? programForm.careerOutcomesText.split(',').map(s => s.trim()).filter(Boolean)
+          : (programForm.careerOutcomes || [])
+      };
+
       if (isEditingProgram) {
-        await axios.put(`http://localhost:5000/api/admin/programs/${isEditingProgram._id}`, programForm, { headers: { Authorization: `Bearer ${token}` }});
+        await axios.put(`http://localhost:5000/api/admin/programs/${isEditingProgram._id}`, payload, { headers: { Authorization: `Bearer ${token}` }});
         toast.success('Program updated successfully!');
       } else {
-        await axios.post('http://localhost:5000/api/admin/programs', programForm, { headers: { Authorization: `Bearer ${token}` }});
+        await axios.post('http://localhost:5000/api/admin/programs', payload, { headers: { Authorization: `Bearer ${token}` }});
         toast.success('Program added successfully!');
       }
       const progRes = await axios.get('http://localhost:5000/api/admin/programs', { headers: { Authorization: `Bearer ${token}` }});
@@ -356,6 +412,51 @@ const Dashboard = () => {
       setImageUploading(false);
       if (imageInputRef.current) {
         imageInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleProgramImageUpload = async (e) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    if (files.length === 0) return;
+
+    setProgramImageUploading(true);
+    try {
+      const uploadPromises = files.map(file => {
+        const formData = new FormData();
+        formData.append('image', file);
+        return axios.post('http://localhost:5000/api/admin/upload-image', formData, {
+          headers: { 
+            Authorization: `Bearer ${localStorage.getItem('token')}`,
+            'Content-Type': 'multipart/form-data'
+          }
+        });
+      });
+
+      const responses = await Promise.all(uploadPromises);
+      const newUrls = responses.map(res => `http://localhost:5000${res.data.imageUrl}`);
+
+      setProgramForm(prev => {
+        const currentImages = Array.isArray(prev.images) ? [...prev.images] : [];
+        newUrls.forEach(url => {
+          if (!currentImages.includes(url)) {
+            currentImages.push(url);
+          }
+        });
+        return {
+          ...prev,
+          infographic: prev.infographic || newUrls[0],
+          images: currentImages,
+          imagesText: currentImages.join('\n')
+        };
+      });
+      toast.success(`${newUrls.length} poster(s) uploaded & added to immersion gallery!`);
+    } catch (err) {
+      toast.error(`Image Upload Failed: ${err.response?.data?.message || err.message}`);
+    } finally {
+      setProgramImageUploading(false);
+      if (programImageInputRef.current) {
+        programImageInputRef.current.value = '';
       }
     }
   };
@@ -1424,18 +1525,41 @@ const Dashboard = () => {
           {/* Programs Management Tab */}
           {activeTab === 'programs' && (
             <div className="tab-pane fade show active" role="tabpanel">
-              <div className="d-flex justify-content-between align-items-center mb-4">
-                <h4 className="fw-bold m-0 text-dark">Programs Offered</h4>
-                <button 
-                  className="btn btn-primary fw-bold px-4 rounded-pill shadow-sm"
-                  onClick={() => {
-                    setProgramForm({ name: '', defaultTesdaCert: '', brief: '', details: '', icon: 'bi-book-half', isActive: true });
-                    setIsEditingProgram(null);
-                    setShowProgramModal(true);
-                  }}
-                >
-                  <i className="bi bi-plus-lg me-2"></i>Add Program
-                </button>
+              <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+                <div>
+                  <h4 className="fw-bold m-0 text-dark">Programs Offered</h4>
+                  <p className="text-muted small mb-0">Manage vocational curriculum tracks, replace infographic posters, and update training syllabus.</p>
+                </div>
+                <div>
+                  <button 
+                    className="btn btn-primary fw-bold px-4 rounded-pill shadow-sm"
+                    onClick={() => {
+                      setProgramForm({ 
+                        name: '', 
+                        defaultTesdaCert: '', 
+                        brief: '', 
+                        details: '', 
+                        icon: 'bi-book-half', 
+                        infographic: '/assets/sop_infographics/35.png', 
+                        images: ['/assets/sop_infographics/35.png'],
+                        imagesText: '/assets/sop_infographics/35.png',
+                        category: 'it', 
+                        categoryLabel: 'IT & CAD Design', 
+                        workshopType: '', 
+                        trainingDuration: '240 Hours Competency-Based',
+                        whatToExpect: [],
+                        whatToExpectText: '',
+                        careerOutcomes: [],
+                        careerOutcomesText: '',
+                        isActive: true 
+                      });
+                      setIsEditingProgram(null);
+                      setShowProgramModal(true);
+                    }}
+                  >
+                    <i className="bi bi-plus-lg me-2"></i>Add Program
+                  </button>
+                </div>
               </div>
               
               <div className="card glass-card animate-fade-up shadow-sm border-0 bg-white">
@@ -1443,27 +1567,121 @@ const Dashboard = () => {
                   <table className="table table-hover align-middle mb-0">
                     <thead className="table-light">
                       <tr>
-                        <th className="ps-4">Program Name</th>
+                        <th className="ps-4" style={{ width: '80px' }}>Poster</th>
+                        <th>Program Track &amp; Workshop</th>
+                        <th>Domain Category</th>
                         <th>Default TESDA Certification</th>
                         <th>Status</th>
                         <th className="text-center pe-4">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {programsList.map(prog => (
-                        <tr key={prog._id}>
-                          <td className="ps-4 fw-bold">{prog.name}</td>
-                          <td>{prog.defaultTesdaCert}</td>
-                          <td>
-                            {prog.isActive ? <span className="badge bg-success bg-opacity-10 text-success border border-success">Active</span> : <span className="badge bg-secondary bg-opacity-10 text-secondary border border-secondary">Disabled</span>}
-                          </td>
-                          <td className="text-center pe-4">
-                            <button onClick={() => { setIsEditingProgram(prog); setProgramForm({ name: prog.name, defaultTesdaCert: prog.defaultTesdaCert || '', brief: prog.brief || '', details: prog.details || '', icon: prog.icon || 'bi-book-half', isActive: prog.isActive }); setShowProgramModal(true); }} className="btn btn-sm btn-outline-primary px-3 rounded-pill">Edit</button>
-                          </td>
-                        </tr>
-                      ))}
+                      {programsList.map(prog => {
+                        const metaProg = SOP_PROGRAMS_METADATA.find(m => m.name?.trim().toUpperCase() === prog.name?.trim().toUpperCase());
+                        const metaImgs = (Array.isArray(metaProg?.images) && metaProg.images.length > 0)
+                          ? metaProg.images
+                          : (prog.infographic ? [prog.infographic] : (metaProg?.infographic ? [metaProg.infographic] : []));
+                        const progImgs = (Array.isArray(prog.images) && prog.images.length > 0)
+                          ? prog.images
+                          : metaImgs;
+                        const primaryImg = prog.infographic || (progImgs[0] || '/assets/sop_infographics/35.png');
+
+                        return (
+                          <tr key={prog._id}>
+                            <td className="ps-4">
+                              <div className="rounded-3 overflow-hidden shadow-sm border bg-light d-flex align-items-center justify-content-center" style={{ width: '48px', height: '62px' }}>
+                                <img 
+                                  src={primaryImg.startsWith('/uploads') ? `http://localhost:5000${primaryImg}` : primaryImg} 
+                                  alt={prog.name} 
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                  onError={(e) => { e.currentTarget.src = '/assets/sop_infographics/35.png'; }}
+                                />
+                              </div>
+                            </td>
+                            <td>
+                              <div className="fw-bold text-dark">{prog.name}</div>
+                              <small className="text-muted text-truncate d-block mb-1" style={{ maxWidth: '340px' }}>
+                                {prog.brief || prog.workshopType || 'Special Opportunity Program Workshop'}
+                              </small>
+                              <div className="d-flex flex-wrap gap-1 align-items-center">
+                                {prog.trainingDuration && (
+                                  <span className="badge bg-light text-dark border" style={{ fontSize: '0.72rem' }}>
+                                    <i className="bi bi-clock-history me-1 text-primary"></i>{prog.trainingDuration}
+                                  </span>
+                                )}
+                                <span className="badge bg-light text-secondary border" style={{ fontSize: '0.72rem' }}>
+                                  <i className="bi bi-images me-1 text-info"></i>
+                                  {progImgs.length} poster{progImgs.length > 1 ? 's' : ''}
+                                </span>
+                                {Array.isArray(prog.whatToExpect) && prog.whatToExpect.length > 0 && (
+                                  <span className="badge bg-light text-secondary border" style={{ fontSize: '0.72rem' }}>
+                                    <i className="bi bi-mortarboard me-1 text-success"></i>
+                                    {prog.whatToExpect.length} skills
+                                  </span>
+                                )}
+                                {Array.isArray(prog.careerOutcomes) && prog.careerOutcomes.length > 0 && (
+                                  <span className="badge bg-light text-secondary border" style={{ fontSize: '0.72rem' }}>
+                                    <i className="bi bi-briefcase me-1 text-secondary"></i>
+                                    {prog.careerOutcomes.length} careers
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td>
+                              <span className="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-2.5 py-1.5 rounded-pill">
+                                <i className={`bi ${prog.icon || 'bi-tag-fill'} me-1.5`}></i>
+                                {prog.categoryLabel || prog.category || 'Vocational'}
+                              </span>
+                            </td>
+                            <td>
+                              <span className="fw-semibold text-secondary small">
+                                {prog.defaultTesdaCert || 'None'}
+                              </span>
+                            </td>
+                            <td>
+                              {prog.isActive ? (
+                                <span className="badge bg-success bg-opacity-10 text-success border border-success">Active</span>
+                              ) : (
+                                <span className="badge bg-secondary bg-opacity-10 text-secondary border border-secondary">Disabled</span>
+                              )}
+                            </td>
+                            <td className="text-center pe-4">
+                              <button 
+                                onClick={() => { 
+                                  setIsEditingProgram(prog); 
+                                  const progExpect = Array.isArray(prog.whatToExpect) ? prog.whatToExpect : [];
+                                  const progOutcomes = Array.isArray(prog.careerOutcomes) ? prog.careerOutcomes : [];
+                                  setProgramForm({ 
+                                    name: prog.name, 
+                                    defaultTesdaCert: prog.defaultTesdaCert || '', 
+                                    brief: prog.brief || '', 
+                                    details: prog.details || '', 
+                                    icon: prog.icon || 'bi-book-half', 
+                                    infographic: primaryImg, 
+                                    images: progImgs,
+                                    imagesText: progImgs.join('\n'),
+                                    category: prog.category || 'services', 
+                                    categoryLabel: prog.categoryLabel || 'Business & Services', 
+                                    workshopType: prog.workshopType || '', 
+                                    trainingDuration: prog.trainingDuration || '',
+                                    whatToExpect: progExpect,
+                                    whatToExpectText: progExpect.join('\n'),
+                                    careerOutcomes: progOutcomes,
+                                    careerOutcomesText: progOutcomes.join(', '),
+                                    isActive: prog.isActive !== undefined ? prog.isActive : true 
+                                  }); 
+                                  setShowProgramModal(true); 
+                                }} 
+                                className="btn btn-sm btn-outline-primary px-3 rounded-pill fw-semibold"
+                              >
+                                <i className="bi bi-pencil-square me-1"></i>Edit &amp; Poster
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                       {programsList.length === 0 && (
-                        <tr><td colSpan="4" className="text-center py-4 text-muted">No programs added yet. Add one to get started.</td></tr>
+                        <tr><td colSpan="6" className="text-center py-4 text-muted">No programs added yet. Click "Add Program".</td></tr>
                       )}
                     </tbody>
                   </table>
@@ -1543,35 +1761,268 @@ const Dashboard = () => {
       {/* Program Form Modal */}
       {showProgramModal && (
         <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-dialog-centered">
+          <div className="modal-dialog modal-dialog-centered modal-lg">
             <div className="modal-content border-0 shadow-lg rounded-4">
               <div className="modal-header border-bottom-0 pb-0">
-                <h5 className="fw-bold text-dark m-0">{isEditingProgram ? 'Edit Program' : 'Add New Program'}</h5>
+                <h5 className="fw-bold text-dark m-0">{isEditingProgram ? 'Edit Vocational Program & Poster' : 'Add New Vocational Program'}</h5>
                 <button type="button" className="btn-close" onClick={() => setShowProgramModal(false)}></button>
               </div>
               <form onSubmit={handleSaveProgram}>
                 <div className="modal-body py-4">
-                  <div className="mb-3">
-                    <label className="form-label fw-bold text-secondary">Program Track Name</label>
-                    <input type="text" className="form-control" required value={programForm.name} onChange={e => setProgramForm({...programForm, name: e.target.value.toUpperCase()})} placeholder="E.g., COMPUTER PROGRAMMING" />
+                  {/* Immersion Multi-Image Carousel & Poster Gallery Section */}
+                  {(() => {
+                    const currentImgs = typeof programForm.imagesText === 'string'
+                      ? programForm.imagesText.split('\n').map(s => s.trim()).filter(Boolean)
+                      : (Array.isArray(programForm.images) ? programForm.images : []);
+                    const allImgs = [...new Set([...(programForm.infographic ? [programForm.infographic] : []), ...currentImgs])];
+
+                    return (
+                      <div className="card p-3 mb-4 bg-light border-0 rounded-4">
+                        <div className="d-flex justify-content-between align-items-center mb-2">
+                          <label className="form-label fw-bold text-dark d-flex align-items-center gap-2 m-0">
+                            <i className="bi bi-images text-primary"></i>
+                            <span>Program Immersion Posters &amp; Pictures (Multi-Image Carousel)</span>
+                          </label>
+                          <span className="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill">
+                            {allImgs.length} {allImgs.length === 1 ? 'Poster' : 'Posters (Carousel Active)'}
+                          </span>
+                        </div>
+
+                        <p className="text-muted small mb-3">
+                          Upload high-resolution posters or lab photos. If 2 or more pictures are added, the website automatically activates the interactive Left/Right chevron carousel and bottom dot indicators on public catalog cards and the detailed student immersion popup.
+                        </p>
+
+                        {/* Thumbnails Row */}
+                        {allImgs.length > 0 && (
+                          <div className="d-flex gap-2 mb-3 overflow-x-auto pb-2 align-items-center">
+                            {allImgs.map((imgUrl, idx) => {
+                              const isMain = programForm.infographic === imgUrl || (!programForm.infographic && idx === 0);
+                              return (
+                                <div 
+                                  key={idx} 
+                                  className={`position-relative rounded-3 overflow-hidden border flex-shrink-0 shadow-sm ${isMain ? 'border-primary border-2' : 'border-secondary border-opacity-25'}`}
+                                  style={{ width: '85px', height: '110px', backgroundColor: '#fff' }}
+                                >
+                                  <img 
+                                    src={imgUrl.startsWith('/uploads') ? `http://localhost:5000${imgUrl}` : imgUrl} 
+                                    alt={`Poster ${idx + 1}`} 
+                                    className="w-100 h-100" 
+                                    style={{ objectFit: 'cover' }}
+                                    onError={(e) => { e.currentTarget.src = '/assets/sop_infographics/35.png'; }}
+                                  />
+                                  {isMain && (
+                                    <span className="position-absolute top-0 start-0 badge bg-primary" style={{ fontSize: '0.60rem', borderRadius: '0 0 6px 0' }}>
+                                      MAIN
+                                    </span>
+                                  )}
+                                  <div className="position-absolute bottom-0 start-0 end-0 d-flex justify-content-between p-1 bg-dark bg-opacity-75">
+                                    {!isMain ? (
+                                      <button
+                                        type="button"
+                                        className="btn btn-xs btn-primary p-0 px-1"
+                                        style={{ fontSize: '0.65rem' }}
+                                        title="Set as Main Poster"
+                                        onClick={() => setProgramForm(prev => ({ ...prev, infographic: imgUrl }))}
+                                      >
+                                        <i className="bi bi-star"></i>
+                                      </button>
+                                    ) : <span style={{ width: '1px' }}></span>}
+                                    <button
+                                      type="button"
+                                      className="btn btn-xs btn-danger p-0 px-1"
+                                      style={{ fontSize: '0.65rem' }}
+                                      title="Remove Picture"
+                                      onClick={() => {
+                                        const updated = allImgs.filter((_, i) => i !== idx);
+                                        const nextMain = isMain ? (updated[0] || '') : programForm.infographic;
+                                        setProgramForm(prev => ({
+                                          ...prev,
+                                          infographic: nextMain,
+                                          images: updated,
+                                          imagesText: updated.join('\n')
+                                        }));
+                                      }}
+                                    >
+                                      <i className="bi bi-trash"></i>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Upload button and Image Text input */}
+                        <div className="d-flex flex-column gap-2">
+                          <div className="d-flex flex-wrap gap-2 align-items-center">
+                            <input 
+                              type="file" 
+                              ref={programImageInputRef} 
+                              style={{ display: 'none' }} 
+                              accept="image/jpeg, image/png, image/webp" 
+                              multiple
+                              onChange={handleProgramImageUpload} 
+                            />
+                            <button 
+                              type="button" 
+                              onClick={() => programImageInputRef.current?.click()} 
+                              disabled={programImageUploading} 
+                              className="btn btn-outline-primary fw-semibold btn-sm d-flex align-items-center gap-1.5"
+                            >
+                              {programImageUploading ? (
+                                <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                              ) : (
+                                <><i className="bi bi-cloud-arrow-up-fill"></i> Upload Picture to Gallery</>
+                              )}
+                            </button>
+                            <span className="text-muted small">
+                              Upload new pictures or edit the poster paths list below.
+                            </span>
+                          </div>
+
+                          <div>
+                            <label className="form-label text-secondary small fw-bold mb-1">
+                              Poster URLs / Paths (One per line or comma-separated)
+                            </label>
+                            <textarea 
+                              className="form-control form-control-sm font-monospace" 
+                              rows="2" 
+                              value={programForm.imagesText} 
+                              onChange={e => {
+                                const val = e.target.value;
+                                const parsed = val.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+                                setProgramForm(prev => ({
+                                  ...prev,
+                                  imagesText: val,
+                                  images: parsed,
+                                  infographic: prev.infographic || parsed[0] || ''
+                                }));
+                              }} 
+                              placeholder="/assets/sop_infographics/35.png&#10;http://localhost:5000/uploads/..." 
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="row g-3">
+                    <div className="col-md-7">
+                      <label className="form-label fw-bold text-secondary">Program Track Name</label>
+                      <input type="text" className="form-control" required value={programForm.name} onChange={e => setProgramForm({...programForm, name: e.target.value.toUpperCase()})} placeholder="E.g., COMPUTER PROGRAMMING" />
+                    </div>
+                    <div className="col-md-5">
+                      <label className="form-label fw-bold text-secondary">Default TESDA Certification</label>
+                      <input type="text" className="form-control" value={programForm.defaultTesdaCert} onChange={e => setProgramForm({...programForm, defaultTesdaCert: e.target.value})} placeholder="E.g., Programming NC IV" />
+                    </div>
                   </div>
-                  <div className="mb-3">
-                    <label className="form-label fw-bold text-secondary">Default TESDA Certification (Optional)</label>
-                    <input type="text" className="form-control" value={programForm.defaultTesdaCert} onChange={e => setProgramForm({...programForm, defaultTesdaCert: e.target.value})} placeholder="E.g., NC II" />
+
+                  {/* Domain Category, Workshop Facility, and Training Duration */}
+                  <div className="row g-3 mt-1">
+                    <div className="col-md-4">
+                      <label className="form-label fw-bold text-secondary mb-1">Domain Category</label>
+                      <select 
+                        className="form-select" 
+                        value={programForm.category || 'services'} 
+                        onChange={e => {
+                          const val = e.target.value;
+                          const catMap = {
+                            it: 'IT & CAD Design',
+                            industrial: 'Industrial Trades',
+                            automotive: 'Automotive & Engines',
+                            culinary: 'Culinary & Hospitality',
+                            services: 'Business & Services'
+                          };
+                          setProgramForm({
+                            ...programForm,
+                            category: val,
+                            categoryLabel: catMap[val] || 'Vocational'
+                          });
+                        }}
+                      >
+                        <option value="it">IT & CAD Design</option>
+                        <option value="industrial">Industrial Trades</option>
+                        <option value="automotive">Automotive & Engines</option>
+                        <option value="culinary">Culinary & Hospitality</option>
+                        <option value="services">Business & Services</option>
+                      </select>
+                    </div>
+
+                    <div className="col-md-4">
+                      <label className="form-label fw-bold text-secondary mb-1">Workshop Facility / Lab Type</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        value={programForm.workshopType} 
+                        onChange={e => setProgramForm({...programForm, workshopType: e.target.value})} 
+                        placeholder="E.g., Software Engineering Lab" 
+                      />
+                    </div>
+
+                    <div className="col-md-4">
+                      <label className="form-label fw-bold text-secondary mb-1">Training Duration &amp; Immersion</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        value={programForm.trainingDuration || ''} 
+                        onChange={e => setProgramForm({...programForm, trainingDuration: e.target.value})} 
+                        placeholder="E.g., 240 Hours Competency-Based" 
+                      />
+                    </div>
                   </div>
-                  <div className="mb-3">
-                    <label className="form-label fw-bold text-secondary">Bootstrap Icon Class (Optional)</label>
+
+                  <div className="mt-3">
+                    <label className="form-label fw-bold text-secondary">Bootstrap Icon Class</label>
                     <input type="text" className="form-control" value={programForm.icon} onChange={e => setProgramForm({...programForm, icon: e.target.value})} placeholder="E.g., bi-code-slash" />
                   </div>
-                  <div className="mb-3">
-                    <label className="form-label fw-bold text-secondary">Brief Description (Landing Page)</label>
+
+                  <div className="mt-3">
+                    <label className="form-label fw-bold text-secondary">Brief Description (Landing Page Card)</label>
                     <input type="text" className="form-control" required value={programForm.brief} onChange={e => setProgramForm({...programForm, brief: e.target.value})} placeholder="E.g., Logic and software development." />
                   </div>
-                  <div className="mb-3">
-                    <label className="form-label fw-bold text-secondary">Full Details (Landing Page)</label>
+
+                  <div className="mt-3">
+                    <label className="form-label fw-bold text-secondary">Full Details / Syllabus (Expanded Modal)</label>
                     <textarea className="form-control" rows="3" required value={programForm.details} onChange={e => setProgramForm({...programForm, details: e.target.value})} placeholder="E.g., Master core programming languages..." />
                   </div>
-                  <div className="mb-3">
+
+                  {/* Hands-on Competencies ("What You Master & Practice") */}
+                  <div className="mt-3">
+                    <label className="form-label fw-bold text-secondary d-flex justify-content-between align-items-center mb-1">
+                      <span>Hands-on Competencies &amp; Practice ("What You Master")</span>
+                      <small className="text-muted fw-normal">One competency per line</small>
+                    </label>
+                    <textarea 
+                      className="form-control" 
+                      rows="3" 
+                      value={programForm.whatToExpectText || ''} 
+                      onChange={e => setProgramForm({...programForm, whatToExpectText: e.target.value})} 
+                      placeholder="E.g.:&#10;Software Architecture &amp; Modular Programming&#10;Relational Database Design with SQL&#10;RESTful API Development &amp; Integration&#10;Automated Testing and Quality Assurance" 
+                    />
+                    <div className="form-text small text-muted">
+                      Displayed with golden checkmarks on the public program cards and the expanded student inspection modal.
+                    </div>
+                  </div>
+
+                  {/* Target Career Pathways */}
+                  <div className="mt-3">
+                    <label className="form-label fw-bold text-secondary d-flex justify-content-between align-items-center mb-1">
+                      <span>Target Career Pathways (Alumni Employment Outcomes)</span>
+                      <small className="text-muted fw-normal">Comma-separated</small>
+                    </label>
+                    <input 
+                      type="text" 
+                      className="form-control" 
+                      value={programForm.careerOutcomesText || ''} 
+                      onChange={e => setProgramForm({...programForm, careerOutcomesText: e.target.value})} 
+                      placeholder="E.g., Junior Web Developer, QA Specialist, Database Administrator, Tech Support Specialist" 
+                    />
+                    <div className="form-text small text-muted">
+                      Renders as career tags inside the program inspection modal.
+                    </div>
+                  </div>
+
+                  <div className="mt-3">
                     <label className="form-label fw-bold text-dark d-block mb-1">Program Status</label>
                     <div className="btn-group w-100" role="group">
                       <button

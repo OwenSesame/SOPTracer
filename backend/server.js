@@ -81,10 +81,50 @@ const limiter = rateLimit({
 app.use(limiter);
 
 app.use(helmet({
-  crossOriginResourcePolicy: false, // allow images to load across domains if needed
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net", "https://fonts.googleapis.com"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdn.jsdelivr.net"],
+      imgSrc: ["'self'", "data:", "blob:", "http://localhost:5000"],
+      connectSrc: ["'self'", "http://localhost:5000", "http://127.0.0.1:8000"]
+    }
+  },
+  hsts: { maxAge: 31536000, includeSubDomains: true },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  permissionsPolicy: {
+    features: { camera: [], microphone: [], geolocation: [] }
+  }
 }));
-app.use(cors());
-app.use(express.json());
+
+// CORS — restrict to known frontend origin only
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173'
+];
+app.use(cors({
+  origin: function (origin, callback) {
+    // Allow requests with no origin (server-to-server, curl, Postman in dev)
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
+
+// Body parsing with size limits to prevent payload DoS
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// Disable X-Powered-By to stop leaking server tech
+app.disable('x-powered-by');
+
 app.use('/uploads', express.static('uploads'));
 
 // Connect to MongoDB
@@ -125,23 +165,97 @@ mongoose.connect(process.env.MONGO_URI, {
       { title: 'WEB PAGE DEVELOPMENT', icon: 'bi-browser-edge', brief: 'Design and build modern websites.', details: 'Covers front-end and back-end web development, HTML/CSS, UI/UX principles, and responsive design for creating professional websites. Aligned with Web Development NC III.', cert: 'Web Development NC III' },
       { title: 'ARDUINO PROGRAMMING', icon: 'bi-cpu-fill', brief: 'Microcontroller programming.', details: 'Legacy program. Covers basic Arduino electronics and C++ programming for embedded systems.', cert: 'None', isActive: false }
   ];
+
+  const INFOGRAPHIC_SEED = {
+    'ADVANCE BAKING': '/assets/sop_infographics/37.png',
+    'AUTOMOTIVE SERVICING': '/assets/sop_infographics/45.png',
+    'BARTENDING': '/assets/sop_infographics/33.png',
+    'BASIC COMPUTER': '/assets/sop_infographics/31.png',
+    'BASIC COMPUTER AIDED DESIGN W/ DRAFTING': '/assets/sop_infographics/39.png',
+    'BASIC ELECTRONICS': '/assets/sop_infographics/44.png',
+    'BOOKKEEPING': '/assets/sop_infographics/29.png',
+    'BREAD AND PASTRY PRODUCTION': '/assets/sop_infographics/34.png',
+    'COMMERCIAL COOKING': '/assets/sop_infographics/46.png',
+    'COMPUTER AIDED DESIGN W/ APPLICATION': '/assets/sop_infographics/30.png',
+    'COMPUTER PROGRAMMING': '/assets/sop_infographics/35.png',
+    'COMPUTER SYSTEM SERVICING': '/assets/sop_infographics/41.png',
+    'COOKERY': '/assets/sop_infographics/46.png',
+    'ELECTRICAL INSTALLATION AND MAINTENANCE': '/assets/sop_infographics/27.png',
+    'EMERGENCY SERVICES': '/assets/sop_infographics/49.png',
+    'EVENTS MANAGEMENT': '/assets/sop_infographics/38.png',
+    'FOOD AND BEVERAGE SERVICES': '/assets/sop_infographics/32.png',
+    'FOOD PROCESSING': '/assets/sop_infographics/26.png',
+    'GARMENTS AND FASHION DESIGN': '/assets/sop_infographics/42.png',
+    'HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION': '/assets/sop_infographics/36.png',
+    'MOTOR AND MOTOR CONTROL': '/assets/sop_infographics/28.png',
+    'MOTORCYCLE AND SMALL ENGINE SERVICING': '/assets/sop_infographics/47.png',
+    'REFLEXOLOGY': '/assets/sop_infographics/50.png',
+    'REFRIGERATION AND AIR - CONDITIONING SERVICES': '/assets/sop_infographics/43.png',
+    'SHIELDED METAL ARC WELDING': '/assets/sop_infographics/48.png',
+    'WEB PAGE DEVELOPMENT': '/assets/sop_infographics/40.png',
+    'ARDUINO PROGRAMMING': '/assets/sop_infographics/35.png'
+  };
+
+  const PROGRAM_CATEGORY_SEED = {
+    'COMPUTER PROGRAMMING': { category: 'it', categoryLabel: 'IT & CAD Design' },
+    'WEB PAGE DEVELOPMENT': { category: 'it', categoryLabel: 'IT & CAD Design' },
+    'COMPUTER SYSTEM SERVICING': { category: 'it', categoryLabel: 'IT & CAD Design' },
+    'BASIC COMPUTER': { category: 'it', categoryLabel: 'IT & CAD Design' },
+    'BASIC COMPUTER AIDED DESIGN W/ DRAFTING': { category: 'it', categoryLabel: 'IT & CAD Design' },
+    'COMPUTER AIDED DESIGN W/ APPLICATION': { category: 'it', categoryLabel: 'IT & CAD Design' },
+    'ARDUINO PROGRAMMING': { category: 'it', categoryLabel: 'IT & CAD Design' },
+
+    'ELECTRICAL INSTALLATION AND MAINTENANCE': { category: 'industrial', categoryLabel: 'Industrial Trades' },
+    'MOTOR AND MOTOR CONTROL': { category: 'industrial', categoryLabel: 'Industrial Trades' },
+    'BASIC ELECTRONICS': { category: 'industrial', categoryLabel: 'Industrial Trades' },
+    'REFRIGERATION AND AIR - CONDITIONING SERVICES': { category: 'industrial', categoryLabel: 'Industrial Trades' },
+    'SHIELDED METAL ARC WELDING': { category: 'industrial', categoryLabel: 'Industrial Trades' },
+
+    'AUTOMOTIVE SERVICING': { category: 'automotive', categoryLabel: 'Automotive & Engines' },
+    'MOTORCYCLE AND SMALL ENGINE SERVICING': { category: 'automotive', categoryLabel: 'Automotive & Engines' },
+
+    'ADVANCE BAKING': { category: 'culinary', categoryLabel: 'Culinary & Hospitality' },
+    'BREAD AND PASTRY PRODUCTION': { category: 'culinary', categoryLabel: 'Culinary & Hospitality' },
+    'COOKERY': { category: 'culinary', categoryLabel: 'Culinary & Hospitality' },
+    'COMMERCIAL COOKING': { category: 'culinary', categoryLabel: 'Culinary & Hospitality' },
+    'FOOD PROCESSING': { category: 'culinary', categoryLabel: 'Culinary & Hospitality' },
+    'FOOD AND BEVERAGE SERVICES': { category: 'culinary', categoryLabel: 'Culinary & Hospitality' },
+    'BARTENDING': { category: 'culinary', categoryLabel: 'Culinary & Hospitality' },
+    'HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION': { category: 'culinary', categoryLabel: 'Culinary & Hospitality' },
+
+    'BOOKKEEPING': { category: 'services', categoryLabel: 'Business & Services' },
+    'GARMENTS AND FASHION DESIGN': { category: 'services', categoryLabel: 'Business & Services' },
+    'REFLEXOLOGY': { category: 'services', categoryLabel: 'Business & Services' },
+    'EMERGENCY SERVICES': { category: 'services', categoryLabel: 'Business & Services' },
+    'EVENTS MANAGEMENT': { category: 'services', categoryLabel: 'Business & Services' }
+  };
+
   for (const prog of defaultPrograms) {
+    const defaultPoster = INFOGRAPHIC_SEED[prog.title] || '/assets/sop_infographics/35.png';
+    const catInfo = PROGRAM_CATEGORY_SEED[prog.title] || { category: 'services', categoryLabel: 'Business & Services' };
+    const existing = await Program.findOne({ name: prog.title });
+    const updateObj = {
+      defaultTesdaCert: prog.cert,
+      brief: prog.brief,
+      details: prog.details,
+      icon: prog.icon,
+      category: catInfo.category,
+      categoryLabel: catInfo.categoryLabel,
+      isActive: prog.isActive !== undefined ? prog.isActive : true
+    };
+    if (!existing || !existing.infographic || !existing.infographic.trim() || existing.infographic.startsWith('/assets/sop_infographics/')) {
+      updateObj.infographic = defaultPoster;
+    }
     await Program.findOneAndUpdate(
       { name: prog.title },
       {
         $setOnInsert: { name: prog.title },
-        $set: {
-          defaultTesdaCert: prog.cert,
-          brief: prog.brief,
-          details: prog.details,
-          icon: prog.icon,
-          isActive: prog.isActive !== undefined ? prog.isActive : true
-        }
+        $set: updateObj
       },
       { upsert: true, returnDocument: 'after' }
     );
   }
-  console.log('Programs synchronized successfully.');
+  console.log('Programs synchronized successfully with default categories and infographics.');
 })
 .catch(err => console.error('MongoDB connection error:', err));
 
