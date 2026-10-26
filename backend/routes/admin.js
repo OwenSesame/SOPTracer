@@ -589,7 +589,10 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       const row = matrix[i];
       if (row && row.some) {
          const rowStr = row.map(cell => (cell||'').toString().replace(/[^a-zA-Z0-9]/g, '').toUpperCase());
-         if (rowStr.includes('FIRSTNAME') && rowStr.includes('LASTNAME')) {
+         const hasFirstName = rowStr.some(h => ['FIRSTNAME', 'FNAME', 'GIVENNAME', 'FIRST'].includes(h));
+         const hasLastName = rowStr.some(h => ['LASTNAME', 'LNAME', 'SURNAME', 'FAMILYNAME', 'LAST'].includes(h));
+         const hasFullName = rowStr.some(h => ['FULLNAME', 'STUDENTNAME', 'NAME', 'ALUMNINAME'].includes(h));
+         if ((hasFirstName && hasLastName) || hasFullName) {
            headerRowIndex = i;
            headers = rowStr;
            break;
@@ -598,7 +601,7 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
     }
 
     if (headerRowIndex === -1) {
-      return res.status(400).json({ message: 'Could not find FIRST NAME and LAST NAME headers in the Excel file.' });
+      return res.status(400).json({ message: 'Could not find FIRST NAME and LAST NAME (or NAME) headers in the Excel file.' });
     }
 
     // Intelligently scan the top rows (above the headers) for a Global Batch Year and Semester (e.g. "First Semester 2024-2025")
@@ -626,14 +629,14 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
     for (let i = headerRowIndex + 1; i < matrix.length; i++) {
       const rowArray = matrix[i];
       if (!rowArray || rowArray.length === 0) continue;
-      const rowObj = {};
+      const rowObj = { _rawCells: rowArray };
       for (let j = 0; j < headers.length; j++) {
         if (headers[j]) {
           rowObj[headers[j]] = rowArray[j];
         }
       }
-      // Check if it's completely empty
-      if (Object.keys(rowObj).length > 0) {
+      // Check if it's completely empty (ignoring _rawCells)
+      if (Object.keys(rowObj).filter(k => k !== '_rawCells').length > 0) {
         data.push(rowObj);
       }
     }
@@ -650,9 +653,45 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
     for (let row of data) {
 
       // Check required fields (using normalized keys like FIRSTNAME, LASTNAME, PROGRAMTAKEN or COURSE)
-      const fName = row.FIRSTNAME;
-      const lName = row.LASTNAME;
-      const prog = row.PROGRAMTAKEN || row.COURSE;
+      let fName = row.FIRSTNAME || row.FNAME || row.GIVENNAME || row.FIRST;
+      let lName = row.LASTNAME || row.LNAME || row.SURNAME || row.FAMILYNAME || row.LAST;
+
+      if ((!fName || !lName) && (row.FULLNAME || row.STUDENTNAME || row.NAME || row.ALUMNINAME)) {
+        const full = (row.FULLNAME || row.STUDENTNAME || row.NAME || row.ALUMNINAME).toString().trim();
+        if (full.includes(',')) {
+          const parts = full.split(',').map(p => p.trim());
+          lName = parts[0];
+          fName = parts.slice(1).join(' ');
+        } else {
+          const parts = full.split(/\s+/);
+          fName = parts[0];
+          lName = parts.slice(1).join(' ') || parts[0];
+        }
+      }
+
+      let prog = (
+        row.PROGRAMTAKEN || 
+        row.PROGRAM || 
+        row.COURSE || 
+        row.COURSEPROGRAM || 
+        row.PROGRAMCOURSE || 
+        row.SOPPROGRAM || 
+        row.TRACK || 
+        row.TRAININGPROGRAM || 
+        row.VOCATIONALTRACK
+      );
+
+      if (!prog) {
+        for (const key of Object.keys(row)) {
+          if (key !== '_rawCells' && (key.includes('PROG') || key.includes('COURSE') || key.includes('TRACK'))) {
+            const val = row[key];
+            if (val && val.toString().trim()) {
+              prog = val;
+              break;
+            }
+          }
+        }
+      }
 
       if (!fName || !lName || !prog) {
         skipped++;
@@ -664,17 +703,111 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       const lastName = lName.toString().trim();
       const rawProgram = prog.toString().trim();
       
-      
-      
       const normalizedProgram = normalizeProgramName(rawProgram);
-      const studentNumber = (row.STUDENTNUMBER || row.STUDENTNO) ? (row.STUDENTNUMBER || row.STUDENTNO).toString().trim() : 'N/A';
+      const middleName = (row.MIDDLENAME || row.MIDDLEINITIAL || row.MI || row.MN) 
+        ? (row.MIDDLENAME || row.MIDDLEINITIAL || row.MI || row.MN).toString().trim() 
+        : '';
+      const studentNumber = (row.STUDENTNUMBER || row.STUDENTNO || row.STUDENTID || row.IDNO || row.CONTROLNUMBER || row.CONTROLNO) 
+        ? (row.STUDENTNUMBER || row.STUDENTNO || row.STUDENTID || row.IDNO || row.CONTROLNUMBER || row.CONTROLNO).toString().trim() 
+        : 'N/A';
       
-      // Auto-generate dummy email if missing to avoid index conflicts
+      // Multi-strategy Email Detection:
+      // 1. Direct match on common normalized email column headers
+      let detectedEmail = (
+        row.EMAIL ||
+        row.EMAILADDRESS ||
+        row.EMAILADD ||
+        row.STUDENTEMAIL ||
+        row.CONTACTEMAIL ||
+        row.GMAIL ||
+        row.PERSONALEMAIL ||
+        row.ELECTRONICMAIL ||
+        row.MAIL ||
+        row.EMAILID
+      );
+
+      // 2. Scan all column keys in row containing 'EMAIL' or 'MAIL'
+      if (!detectedEmail) {
+        for (const key of Object.keys(row)) {
+          if (key !== '_rawCells' && (key.includes('EMAIL') || key.includes('MAIL'))) {
+            const val = row[key];
+            if (val && typeof val === 'string' && val.includes('@')) {
+              detectedEmail = val;
+              break;
+            }
+          }
+        }
+      }
+
+      // 3. Fallback: Scan every single cell in this row (including unlabelled or extra columns) for an '@' email pattern
+      if (!detectedEmail) {
+        const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+        const cellsToScan = [...(row._rawCells || []), ...Object.values(row)];
+        for (const val of cellsToScan) {
+          if (val && typeof val !== 'object') {
+            const strVal = val.toString().trim();
+            const match = strVal.match(emailRegex);
+            if (match) {
+              detectedEmail = match[0];
+              break;
+            }
+          }
+        }
+      }
+
+      // 4. Validate and sanitize detected email
+      let email = '';
+      if (detectedEmail) {
+        const cleanEmailCandidate = detectedEmail.toString().trim().toLowerCase();
+        const validEmailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+        if (validEmailRegex.test(cleanEmailCandidate)) {
+          email = cleanEmailCandidate;
+        }
+      }
+
+      // 5. If row genuinely has no email, fallback to a unique dummy email
       let baseUsername = `${firstName.toLowerCase().replace(/\s+/g, '')}.${lastName.toLowerCase().replace(/\s+/g, '')}`;
-      let email = row.EMAIL ? row.EMAIL.toString().trim() : `${baseUsername}@soptracer.dummy.com`;
-      
-      // Attempt to ensure username is unique if generated dummy (this is basic fallback)
-      const contactNumber = row.CONTACTNUMBER ? row.CONTACTNUMBER.toString().trim() : '00000000000';
+      if (!email) {
+        email = `${baseUsername}.${Math.floor(1000 + Math.random() * 9000)}@soptracer.dummy.com`;
+      }
+
+      // Multi-strategy Contact Number Detection
+      let detectedContact = (
+        row.CONTACTNUMBER ||
+        row.CONTACTNO ||
+        row.CONTACT ||
+        row.PHONENUMBER ||
+        row.PHONENO ||
+        row.PHONE ||
+        row.MOBILENO ||
+        row.MOBILE ||
+        row.CELLPHONE
+      );
+      if (!detectedContact) {
+        for (const key of Object.keys(row)) {
+          if (key !== '_rawCells' && (key.includes('CONTACT') || key.includes('PHONE') || key.includes('MOBILE'))) {
+            const val = row[key];
+            if (val && val.toString().trim()) {
+              detectedContact = val;
+              break;
+            }
+          }
+        }
+      }
+      if (!detectedContact && row._rawCells) {
+        const phoneRegex = /(?:09|\+639)\d{9}|\b09\d{2}[-\s]?\d{3}[-\s]?\d{4}\b/;
+        for (const val of row._rawCells) {
+          if (val && typeof val !== 'object') {
+            const strVal = val.toString().trim();
+            const m = strVal.match(phoneRegex);
+            if (m) {
+              detectedContact = m[0];
+              break;
+            }
+          }
+        }
+      }
+      const contactNumber = detectedContact ? detectedContact.toString().trim() : '00000000000';
       // Attempt to intelligently parse graduation year from text like "2024-2025" or "2025"
       let parsedYear = globalYear;
       const yearText = (row.YEARGRADUATED || row.YEARLEVEL || row.DATE || row.BATCHYEAR || '').toString().trim();
@@ -824,6 +957,7 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
            username,
            studentNumber,
            firstName,
+           middleName,
            lastName,
            email,
            contactNumber,
@@ -840,6 +974,8 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
            password: hashedPassword,
            userType: 'graduate',
            isVerified: true,
+           requiresPasswordChange: true,
+           approvalStatus: 'approved',
            batchId
          });
          await alumni.save();
@@ -1087,6 +1223,7 @@ router.post('/approve-registration/:id', adminAuth, async (req, res) => {
     alumni.approvedAt = new Date();
     alumni.approvedBy = req.user?.id || null;
     alumni.isVerified = true;
+    alumni.requiresPasswordChange = false;
     await alumni.save();
 
     // Link into tracer program registry if program was specified

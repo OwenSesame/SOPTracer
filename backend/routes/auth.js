@@ -243,16 +243,18 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       existingAlumni.otpAttempts = 0;
       existingAlumni.otpLastSent = new Date();
       existingAlumni.approvalStatus = 'pending';
+      existingAlumni.requiresPasswordChange = false;
 
       await existingAlumni.save();
-      await sendOtpEmail(cleanEmail, otpCode, cleanFirstName);
+      const mailRes = await sendOtpEmail(cleanEmail, otpCode, cleanFirstName);
 
       return res.status(200).json({ 
         message: 'Registration details updated! Please check your email for your 6-digit verification code.',
         email: cleanEmail,
         username: existingAlumni.username,
         requiresVerification: true,
-        pendingApproval: true
+        pendingApproval: true,
+        ...(mailRes?.simulated || mailRes?.fallback ? { devOtp: otpCode } : {})
       });
     }
 
@@ -294,20 +296,22 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       proofDocumentPath: `/uploads/proofs/${req.file.filename}`,
       programTaken: cleanProgram,
       yearCompleted: cleanYear || new Date().getFullYear().toString(),
-      approvalStatus: 'pending'
+      approvalStatus: 'pending',
+      requiresPasswordChange: false
     });
 
     await newAlumni.save();
 
     // Dispatch verification email
-    await sendOtpEmail(cleanEmail, otpCode, cleanFirstName);
+    const mailRes = await sendOtpEmail(cleanEmail, otpCode, cleanFirstName);
 
     res.status(201).json({ 
       message: 'Account created! Please check your email for the 6-digit verification code.',
       email: cleanEmail,
       username: newAlumni.username,
       requiresVerification: true,
-      pendingApproval: true
+      pendingApproval: true,
+      ...(mailRes?.simulated || mailRes?.fallback ? { devOtp: otpCode } : {})
     });
 
   } catch (err) {
@@ -378,6 +382,7 @@ router.post('/verify-otp', async (req, res) => {
     // OTP verified successfully: mark verified, queue for administrative approval, and wipe sensitive OTP fields
     alumni.isVerified = true;
     alumni.approvalStatus = 'pending';
+    alumni.requiresPasswordChange = false;
     alumni.otpCode = null;
     alumni.otpExpires = null;
     alumni.otpAttempts = 0;
@@ -463,9 +468,12 @@ router.post('/resend-otp', async (req, res) => {
     alumni.otpLastSent = new Date();
     await alumni.save();
 
-    await sendOtpEmail(alumni.email, otpCode, alumni.firstName);
+    const mailRes = await sendOtpEmail(alumni.email, otpCode, alumni.firstName);
 
-    return res.json({ message: 'A fresh 6-digit verification code has been dispatched to your email.' });
+    return res.json({ 
+      message: 'A fresh 6-digit verification code has been dispatched to your email.',
+      ...(mailRes?.simulated || mailRes?.fallback ? { devOtp: otpCode } : {})
+    });
   } catch (err) {
     console.error('Resend OTP error:', err.message);
     res.status(500).json({ message: 'Server error resending verification code.' });

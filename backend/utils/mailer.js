@@ -12,7 +12,13 @@ const getTransporter = () => {
   const user = process.env.EMAIL_USER;
   const pass = process.env.EMAIL_PASS;
 
-  if (user && pass) {
+  const isPlaceholder = !user || !pass || 
+    user.trim() === '' || 
+    user.includes('your_email') || 
+    user.includes('example.com') || 
+    pass.includes('your_gmail_app_password');
+
+  if (!isPlaceholder) {
     transporter = nodemailer.createTransport({
       host,
       port,

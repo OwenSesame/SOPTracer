@@ -123,6 +123,8 @@ const AlumniProfile = () => {
 
         if (res.data.profile.requiresPasswordChange) {
           setShowForcePasswordModal(true);
+        } else {
+          setShowForcePasswordModal(false);
         }
         
         setEmpFormData({

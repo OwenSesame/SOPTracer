@@ -19,6 +19,7 @@ const Register = () => {
   const [manualEmail, setManualEmail] = useState('');
   const [isEditingEmail, setIsEditingEmail] = useState(false);
   const [otpCode, setOtpCode] = useState('');
+  const [devOtp, setDevOtp] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resending, setResending] = useState(false);
 
@@ -186,6 +187,10 @@ const Register = () => {
       const successMsg = res.data.message || 'Verification code sent to your email.';
       setInfoMessage(successMsg);
       toast.success(successMsg);
+      if (res.data.devOtp) {
+        setDevOtp(res.data.devOtp);
+        toast.success(`[DEV SIMULATION] Verification Code: ${res.data.devOtp}`, { duration: 15000 });
+      }
     } catch (err) {
       const errFail = err.response?.data?.message || 'Registration failed. Please check your information.';
       setError(errFail);
@@ -275,6 +280,10 @@ const Register = () => {
       const resendMsg = res.data.message || 'A fresh code has been sent to your email.';
       setInfoMessage(resendMsg);
       toast.success(resendMsg);
+      if (res.data.devOtp) {
+        setDevOtp(res.data.devOtp);
+        toast.success(`[DEV SIMULATION] Fresh Verification Code: ${res.data.devOtp}`, { duration: 15000 });
+      }
       setResendCooldown(60);
     } catch (err) {
       const errResend = err.response?.data?.message || 'Unable to resend code. Please try again.';
@@ -666,6 +675,29 @@ const Register = () => {
                   <div className="form-text small text-muted">
                     Enter the email you registered with to verify or resend your code.
                   </div>
+                </div>
+              )}
+
+              {devOtp && (
+                <div className="alert alert-warning py-2.5 px-3 small rounded-3 mb-3 text-start shadow-sm border-warning d-flex align-items-center justify-content-between" style={{ maxWidth: '360px', margin: '0 auto 1.25rem auto' }}>
+                  <div className="d-flex align-items-center">
+                    <i className="bi bi-terminal-fill me-2 text-warning fs-5"></i>
+                    <div>
+                      <div className="fw-bold text-dark" style={{ fontSize: '0.82rem' }}>Dev Simulation Active</div>
+                      <span className="text-secondary small">Code:</span>
+                      <span className="badge bg-dark text-warning fs-6 px-2 py-0.5 ms-1.5 user-select-all">{devOtp}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-dark py-1 px-2.5 fw-semibold"
+                    onClick={() => {
+                      setOtpCode(devOtp);
+                      toast.success('Simulation code auto-filled!');
+                    }}
+                  >
+                    Auto-Fill
+                  </button>
                 </div>
               )}
 

@@ -11,7 +11,7 @@ const AlumniSchema = new mongoose.Schema({
   contactNumber: { type: String, required: true },
   imagePath: { type: String },
   password: { type: String, required: true },
-  requiresPasswordChange: { type: Boolean, default: true },
+  requiresPasswordChange: { type: Boolean, default: false },
   isVerified: { type: Boolean, default: false },
   otpCode: { type: String, default: null },
   otpExpires: { type: Date, default: null },
