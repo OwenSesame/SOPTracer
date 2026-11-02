@@ -44,6 +44,9 @@ SOP-Alumni.zip
 # Root local database directory
 /data/
 !frontend/src/data/**
+
+# Agent Skill Reference Datasets (Optional cheatsheets, not needed for app runtime)
+.agents/**/data/
 backend/uploads/*
 !backend/uploads/default-banner.png
 
