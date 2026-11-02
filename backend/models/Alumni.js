@@ -60,7 +60,8 @@ const AlumniSchema = new mongoose.Schema({
 
   registrationDate: { type: Date, default: Date.now },
   testimonial: { type: String },
-  batchId: { type: String, default: null }
+  batchId: { type: String, default: null },
+  savedResumeHtml: { type: String, default: '' }
 });
 
 // --- DB Indexes for Fast Queries ---

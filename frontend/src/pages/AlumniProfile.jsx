@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
 import axios from 'axios';
 import { toast, Toaster } from 'react-hot-toast';
+import { API_BASE_URL, ANALYTICS_BASE_URL, resolveFileUrl } from '../utils/api';
 
 export const PROGRAM_TO_TESDA_MAP = {
   'ADVANCE BAKING': 'Bread and Pastry Production NC II',
@@ -75,6 +76,7 @@ const AlumniProfile = () => {
   const [showColorPalette, setShowColorPalette] = useState(false);
   const [showHighlightPalette, setShowHighlightPalette] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
+  const [isSavingResume, setIsSavingResume] = useState(false);
 
   const executeEditorCommand = (command, value = null) => {
     document.execCommand(command, false, value);
@@ -304,11 +306,58 @@ const AlumniProfile = () => {
     `;
   };
 
-  const handleResetResume = () => {
-    if (window.confirm('Reset resume to auto-filled profile template? Any manual edits will be refreshed.')) {
+  const handleSaveResumeDraft = async () => {
+    if (!resumeRef.current) return;
+    try {
+      setIsSavingResume(true);
+      const token = localStorage.getItem('token');
+      const htmlContent = resumeRef.current.innerHTML;
+      
+      await axios.put(`${API_BASE_URL}/api/alumni/resume-draft`, {
+        resumeHtml: htmlContent
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      setProfile(prev => ({
+        ...prev,
+        savedResumeHtml: htmlContent
+      }));
+
+      // Sync localStorage cached user
+      const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+      currentUser.savedResumeHtml = htmlContent;
+      localStorage.setItem('user', JSON.stringify(currentUser));
+
+      toast.success('Resume draft saved securely to your account!', { id: 'resume-save-hint' });
+    } catch (err) {
+      console.error('Failed to save resume draft:', err);
+      toast.error(err.response?.data?.message || 'Error saving resume draft');
+    } finally {
+      setIsSavingResume(false);
+    }
+  };
+
+  const handleResetResume = async () => {
+    if (window.confirm('Reset resume to auto-filled profile template? This will refresh manual edits.')) {
       if (resumeRef.current) {
-        resumeRef.current.innerHTML = generateDefaultResumeHtml();
-        toast.success('Resume template reloaded!');
+        const defaultHtml = generateDefaultResumeHtml();
+        resumeRef.current.innerHTML = defaultHtml;
+        try {
+          const token = localStorage.getItem('token');
+          await axios.put(`${API_BASE_URL}/api/alumni/resume-draft`, {
+            resumeHtml: defaultHtml
+          }, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          setProfile(prev => ({ ...prev, savedResumeHtml: defaultHtml }));
+          const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+          currentUser.savedResumeHtml = defaultHtml;
+          localStorage.setItem('user', JSON.stringify(currentUser));
+        } catch (e) {
+          console.warn('Could not auto-sync reset draft:', e);
+        }
+        toast.success('Resume template reloaded & synchronized!');
       }
     }
   };
@@ -317,18 +366,23 @@ const AlumniProfile = () => {
     if (showResumeModal) {
       document.body.classList.add('resume-open');
       const timer = setTimeout(() => {
-        if (resumeRef.current && (!resumeRef.current.innerHTML || resumeRef.current.innerHTML.trim() === '')) {
-          resumeRef.current.innerHTML = generateDefaultResumeHtml();
+        if (resumeRef.current) {
+          const savedDraft = profile?.savedResumeHtml;
+          if (savedDraft && savedDraft.trim() !== '') {
+            resumeRef.current.innerHTML = savedDraft;
+          } else if (!resumeRef.current.innerHTML || resumeRef.current.innerHTML.trim() === '') {
+            resumeRef.current.innerHTML = generateDefaultResumeHtml();
+          }
         }
       }, 50);
 
-      // Keyboard shortcuts: Esc to close, Ctrl+S for session save feedback
+      // Keyboard shortcuts: Esc to close, Ctrl+S for direct database persistence
       const handleModalKeyDown = (e) => {
         if (e.key === 'Escape') {
           setShowResumeModal(false);
         } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
           e.preventDefault();
-          toast.success('Resume draft is live in session! Click "Download PDF" to export.', { id: 'resume-save-hint' });
+          handleSaveResumeDraft();
         }
       };
       window.addEventListener('keydown', handleModalKeyDown);
@@ -391,7 +445,7 @@ const AlumniProfile = () => {
     // Fetch profile + programs (fast, always works)
     const fetchProfile = async () => {
       try {
-        const res = await axios.get('http://localhost:5000/api/alumni/profile', {
+        const res = await axios.get(`${API_BASE_URL}/api/alumni/profile`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         
@@ -423,7 +477,7 @@ const AlumniProfile = () => {
 
     const fetchPublicPrograms = async () => {
       try {
-        const res = await axios.get('http://localhost:5000/api/auth/public-programs');
+        const res = await axios.get(`${API_BASE_URL}/api/auth/public-programs`);
         setActivePrograms(res.data);
       } catch (err) {
         console.error("Failed to fetch public programs", err);
@@ -434,7 +488,7 @@ const AlumniProfile = () => {
     const fetchAnalytics = async () => {
       setAnalyticsLoading(true);
       try {
-        const analyticsRes = await axios.get('http://localhost:5000/api/alumni/analytics', {
+        const analyticsRes = await axios.get(`${API_BASE_URL}/api/alumni/analytics`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         setAnalytics(analyticsRes.data);
@@ -451,7 +505,7 @@ const AlumniProfile = () => {
     const fetchLeaderboard = async () => {
       setLeaderboardLoading(true);
       try {
-        const impactRes = await axios.get('http://localhost:5000/api/alumni/leaderboard', {
+        const impactRes = await axios.get(`${API_BASE_URL}/api/alumni/leaderboard`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         
@@ -460,7 +514,7 @@ const AlumniProfile = () => {
         
         // Fetch Explainability from Python for each program
         for (let p of programsData) {
-           const expRes = await axios.post('http://127.0.0.1:8000/analytics/program-explainability', {
+           const expRes = await axios.post(`${ANALYTICS_BASE_URL}/analytics/program-explainability`, {
                program_name: p.program_name,
                employment_rate: p.employment_rate || 0,
                field_alignment: p.field_alignment || 0,
@@ -498,7 +552,7 @@ const AlumniProfile = () => {
     formData.append('avatar', file);
 
     try {
-      const res = await axios.post('http://localhost:5000/api/alumni/profile/avatar', formData, {
+      const res = await axios.post(`${API_BASE_URL}/api/alumni/profile/avatar`, formData, {
         headers: { 
           Authorization: `Bearer ${localStorage.getItem('token')}`,
           'Content-Type': 'multipart/form-data'
@@ -514,7 +568,7 @@ const AlumniProfile = () => {
   const handleUpdateEmployment = async (e) => {
     e.preventDefault();
     try {
-      const res = await axios.put('http://localhost:5000/api/alumni/profile', empFormData, {
+      const res = await axios.put(`${API_BASE_URL}/api/alumni/profile`, empFormData, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       setProfile(res.data);
@@ -528,7 +582,7 @@ const AlumniProfile = () => {
   const handleUpdateTestimonial = async (e) => {
     e.preventDefault();
     try {
-      const res = await axios.put('http://localhost:5000/api/alumni/profile', { testimonial: testimonialData }, {
+      const res = await axios.put(`${API_BASE_URL}/api/alumni/profile`, { testimonial: testimonialData }, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       setProfile(res.data);
@@ -561,7 +615,7 @@ const AlumniProfile = () => {
   const refreshAnalytics = async () => {
     setAnalyticsLoading(true);
     try {
-      const analyticsRes = await axios.get('http://localhost:5000/api/alumni/analytics', {
+      const analyticsRes = await axios.get(`${API_BASE_URL}/api/alumni/analytics`, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       setAnalytics(analyticsRes.data);
@@ -603,7 +657,7 @@ const AlumniProfile = () => {
 
     try {
       const token = localStorage.getItem('token');
-      await axios.post('http://localhost:5000/api/auth/change-password', {
+      await axios.post(`${API_BASE_URL}/api/auth/change-password`, {
         newPassword: passwordForm.newPassword
       }, {
         headers: { Authorization: `Bearer ${token}` }
@@ -622,7 +676,7 @@ const AlumniProfile = () => {
   const handleAddProgram = async (e) => {
     e.preventDefault();
     try {
-      const res = await axios.post('http://localhost:5000/api/alumni/programs', progFormData, {
+      const res = await axios.post(`${API_BASE_URL}/api/alumni/programs`, progFormData, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       setPrograms(prev => [...prev, res.data]);
@@ -643,7 +697,7 @@ const AlumniProfile = () => {
   const handleDeleteProgram = async (id) => {
     if (!window.confirm('Remove this program log entry permanently?')) return;
     try {
-      await axios.delete(`http://localhost:5000/api/alumni/programs/${id}`, {
+      await axios.delete(`${API_BASE_URL}/api/alumni/programs/${id}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       setPrograms(prev => prev.filter(p => p._id !== id));
@@ -702,11 +756,11 @@ const AlumniProfile = () => {
       const token = localStorage.getItem('token');
       let res;
       if (editingHistoryId) {
-        res = await axios.put(`http://localhost:5000/api/alumni/employment-history/${editingHistoryId}`, historyFormData, {
+        res = await axios.put(`${API_BASE_URL}/api/alumni/employment-history/${editingHistoryId}`, historyFormData, {
           headers: { Authorization: `Bearer ${token}` }
         });
       } else {
-        res = await axios.post('http://localhost:5000/api/alumni/employment-history', historyFormData, {
+        res = await axios.post(`${API_BASE_URL}/api/alumni/employment-history`, historyFormData, {
           headers: { Authorization: `Bearer ${token}` }
         });
       }
@@ -727,7 +781,7 @@ const AlumniProfile = () => {
     if (!window.confirm('Are you sure you want to delete this career history record?')) return;
     try {
       const token = localStorage.getItem('token');
-      const res = await axios.delete(`http://localhost:5000/api/alumni/employment-history/${id}`, {
+      const res = await axios.delete(`${API_BASE_URL}/api/alumni/employment-history/${id}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setProfile(prev => ({
@@ -749,45 +803,58 @@ const AlumniProfile = () => {
 
   return (
     <div style={{ fontFamily: "'Inter', sans-serif", backgroundColor: '#eaedf2', minHeight: '100vh' }}>
-      <nav className="navbar navbar-expand-lg navbar-dark bg-crimson-header shadow-sm py-3 mb-4 d-print-none">
+      <nav className="navbar navbar-expand-lg navbar-dark bg-crimson-header shadow-sm py-2 py-sm-3 mb-4 d-print-none">
         <div className="container">
-          <Link className="navbar-brand d-flex align-items-center gap-2 fw-semibold" to="/">
-            <img src="/img/earist.png" alt="logo" style={{ height: '35px', width: 'auto' }} />
-            <img src="/img/sop.png" alt="logo" style={{ height: '35px', width: 'auto' }} />
-            Alumni Dashboard
+          <Link className="navbar-brand d-flex align-items-center gap-2 fw-semibold text-truncate" to="/" style={{ minWidth: 0 }}>
+            <img src="/img/earist.png" alt="logo" style={{ height: '32px', width: 'auto' }} className="flex-shrink-0" />
+            <img src="/img/sop.png" alt="logo" style={{ height: '32px', width: 'auto' }} className="flex-shrink-0" />
+            <span className="d-none d-sm-inline">Alumni Dashboard</span>
+            <span className="d-inline d-sm-none fs-6">SOPTracer</span>
           </Link>
-          <div className="d-flex align-items-center gap-3">
+          <div className="d-flex align-items-center gap-2 gap-sm-3 flex-shrink-0">
             <span className="navbar-text text-white d-none d-md-inline">Welcome, <strong>{profile?.firstName} {profile?.lastName}</strong></span>
-            <button onClick={handleLogout} className="btn btn-outline-light btn-sm fw-bold px-3">Logout</button>
+            <button onClick={handleLogout} className="btn btn-outline-light btn-sm fw-bold px-2.5 px-sm-3 py-1">Logout</button>
           </div>
         </div>
       </nav>
 
       <div className="container mb-5 profile-main-content d-print-none">
         
-        {/* Tab Navigation */}
-        <div className="d-flex justify-content-center mb-4">
-          <div className="btn-group shadow-sm bg-white rounded-pill p-1">
+        {/* Tab Navigation - Responsive Mobile Overflow */}
+        <div className="d-flex justify-content-center mb-4 px-2">
+          <div 
+            className="btn-group shadow-sm bg-white rounded-pill p-1 d-inline-flex flex-nowrap" 
+            style={{ maxWidth: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}
+          >
             <button 
-              className={`btn btn-sm rounded-pill fw-bold px-4 py-2 ${activeTab === 'profile' ? 'btn-danger shadow' : 'btn-light text-muted border-0'}`}
+              className={`btn btn-sm rounded-pill fw-bold px-2.5 px-sm-4 py-2 ${activeTab === 'profile' ? 'btn-danger shadow' : 'btn-light text-muted border-0'}`}
               onClick={() => setActiveTab('profile')}
+              style={{ whiteSpace: 'nowrap' }}
             >
-              <i className="bi bi-person-badge me-2"></i>My Profile
+              <i className="bi bi-person-badge me-1 me-sm-2"></i>
+              <span className="d-none d-sm-inline">My Profile</span>
+              <span className="d-inline d-sm-none">Profile</span>
             </button>
             <button 
-              className={`btn btn-sm rounded-pill fw-bold px-4 py-2 ${activeTab === 'leaderboard' ? 'btn-danger shadow' : 'btn-light text-muted border-0'}`}
+              className={`btn btn-sm rounded-pill fw-bold px-2.5 px-sm-4 py-2 ${activeTab === 'leaderboard' ? 'btn-danger shadow' : 'btn-light text-muted border-0'}`}
               onClick={() => setActiveTab('leaderboard')}
+              style={{ whiteSpace: 'nowrap' }}
             >
-              <i className="bi bi-trophy-fill me-2"></i>SOP Leaderboard
+              <i className="bi bi-trophy-fill me-1 me-sm-2"></i>
+              <span className="d-none d-sm-inline">SOP Leaderboard</span>
+              <span className="d-inline d-sm-none">Leaderboard</span>
             </button>
             <button 
-              className="btn btn-sm rounded-pill fw-bold px-4 py-2 btn-light text-danger border-0 border-start"
+              className="btn btn-sm rounded-pill fw-bold px-2.5 px-sm-4 py-2 btn-light text-danger border-0 border-start"
               onClick={() => {
                 toast.dismiss();
                 setShowResumeModal(true);
               }}
+              style={{ whiteSpace: 'nowrap' }}
             >
-              <i className="bi bi-filetype-pdf me-2"></i>ATS Resume Builder
+              <i className="bi bi-filetype-pdf me-1 me-sm-2"></i>
+              <span className="d-none d-sm-inline">ATS Resume Builder</span>
+              <span className="d-inline d-sm-none">ATS Resume</span>
             </button>
           </div>
         </div>
@@ -804,7 +871,7 @@ const AlumniProfile = () => {
                   title="Click to upload profile picture"
                 >
                   {profile?.imagePath ? (
-                    <img src={`http://localhost:5000/${profile.imagePath}`} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={resolveFileUrl(profile.imagePath)} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
                     <i className="bi bi-person-fill" style={{ fontSize: '4.5rem', color: '#cbd5e1' }}></i>
                   )}
@@ -920,7 +987,8 @@ const AlumniProfile = () => {
                   <i className="bi bi-plus-circle me-1"></i>Add SOP Program
                 </button>
               </div>
-              <div className="table-responsive rounded border" style={{ maxHeight: '300px', overflowY: 'auto' }}>
+              {/* Desktop Table View */}
+              <div className="table-responsive rounded border d-none d-md-block" style={{ maxHeight: '300px', overflowY: 'auto' }}>
                 <table className="table table-striped table-hover align-middle mb-0">
                   <thead className="table-light sticky-top" style={{ zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
                     <tr>
@@ -958,6 +1026,35 @@ const AlumniProfile = () => {
                   </tbody>
                 </table>
               </div>
+
+              {/* Mobile Card View (Zero horizontal scroll) */}
+              <div className="d-block d-md-none d-flex flex-column gap-2.5">
+                {programs.length > 0 ? (
+                  programs.map(program => (
+                    <div key={program._id} className="p-3 rounded-3 border bg-light shadow-2xs d-flex flex-column gap-2">
+                      <div className="d-flex justify-content-between align-items-start gap-2">
+                        <span className="fw-bold text-dark small">{program.programTaken}</span>
+                        <span className="badge bg-secondary bg-opacity-25 text-dark border small">{program.yearGraduated}</span>
+                      </div>
+                      <div className="d-flex justify-content-between align-items-center pt-1 border-top">
+                        <div className="d-flex align-items-center gap-1.5">
+                          <span className="text-muted small">TESDA:</span>
+                          {program.tesdaCertification && program.tesdaCertification !== 'None' ? (
+                            <span className="badge bg-primary">{program.tesdaCertification}</span>
+                          ) : (
+                            <span className="text-muted small">None</span>
+                          )}
+                        </div>
+                        <button onClick={() => handleDeleteProgram(program._id)} className="btn btn-outline-danger btn-sm py-1 px-2.5 rounded-pill" style={{ fontSize: '0.78rem' }}>
+                          <i className="bi bi-trash me-1"></i>Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-center text-muted small py-4 border rounded-3 bg-light">No programs registered yet.</div>
+                )}
+              </div>
             </div>
 
             {/* Employed Career History Container - 1:1 Design Mirror of Registered Programs */}
@@ -979,13 +1076,14 @@ const AlumniProfile = () => {
                   </button>
                 </div>
 
-                <div className="table-responsive rounded border" style={{ maxHeight: '300px', overflowY: 'auto' }}>
+                {/* Desktop Table View */}
+                <div className="table-responsive rounded border d-none d-md-block" style={{ maxHeight: '300px', overflowY: 'auto' }}>
                   <table className="table table-striped table-hover align-middle mb-0">
                     <thead className="table-light sticky-top" style={{ zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
                       <tr>
                         <th>Company / Employer</th>
                         <th>Role / Position</th>
-                        <th>Sector & Type</th>
+                        <th>Sector &amp; Type</th>
                         <th>Tenure / Period</th>
                         <th>Salary Bracket</th>
                         <th className="text-center">Actions</th>
@@ -1040,6 +1138,50 @@ const AlumniProfile = () => {
                       )}
                     </tbody>
                   </table>
+                </div>
+
+                {/* Mobile Career Card View (Zero horizontal scroll) */}
+                <div className="d-block d-md-none d-flex flex-column gap-3">
+                  {profile?.employmentHistory && profile.employmentHistory.length > 0 ? (
+                    profile.employmentHistory.map((hist, idx) => (
+                      <div key={hist._id || idx} className="p-3 rounded-3 border bg-light shadow-2xs d-flex flex-column gap-2">
+                        <div className="d-flex justify-content-between align-items-start gap-2">
+                          <div>
+                            <h6 className="fw-bold text-dark mb-0">{hist.jobTitle}</h6>
+                            <div className="text-muted small">{hist.companyName}</div>
+                          </div>
+                          {hist.isCurrent && (
+                            <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25" style={{ fontSize: '0.68rem' }}>
+                              Current Role
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="d-flex flex-wrap gap-1.5 my-1">
+                          <span className="badge bg-white text-secondary border small">{hist.employmentForm || 'Private Sector'}</span>
+                          <span className="badge bg-white text-secondary border small">{hist.employmentType || 'Regular'}</span>
+                          <span className="badge bg-white text-dark border small fw-bold">{formatSalary(hist.salaryRange)}</span>
+                        </div>
+
+                        <div className="d-flex justify-content-between align-items-center pt-2 border-top mt-1">
+                          <span className="small text-muted" style={{ fontSize: '0.78rem' }}>
+                            <i className="bi bi-calendar3 me-1"></i>
+                            {hist.startDate ? hist.startDate : '—'} &rarr; {hist.isCurrent ? <span className="text-success fw-bold">Present</span> : (hist.endDate || '—')}
+                          </span>
+                          <div className="d-flex gap-2">
+                            <button onClick={() => handleOpenEditHistory(hist)} className="btn btn-outline-primary btn-sm py-1 px-2.5 rounded-pill" style={{ fontSize: '0.78rem' }}>
+                              <i className="bi bi-pencil-square me-1"></i>Edit
+                            </button>
+                            <button onClick={() => handleDeleteHistory(hist._id)} className="btn btn-outline-danger btn-sm py-1 px-2.5 rounded-pill" style={{ fontSize: '0.78rem' }}>
+                              <i className="bi bi-trash"></i>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-center text-muted small py-4 border rounded-3 bg-light">No employment history logged yet.</div>
+                  )}
                 </div>
 
                 {profile?.employmentHistory && profile.employmentHistory.length > 0 && (
@@ -1870,6 +2012,21 @@ const AlumniProfile = () => {
                     className="btn btn-sm btn-outline-secondary text-white border-secondary"
                   >
                     <i className="bi bi-x-lg me-1"></i> Close
+                  </button>
+
+                  <button 
+                    type="button"
+                    onClick={handleSaveResumeDraft}
+                    disabled={isSavingResume}
+                    className="btn btn-sm btn-success fw-bold shadow-sm d-flex align-items-center gap-1.5 px-3"
+                    title="Save your customized resume draft to your account (Ctrl+S)"
+                  >
+                    {isSavingResume ? (
+                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                    ) : (
+                      <i className="bi bi-floppy-fill"></i>
+                    )}
+                    <span>{isSavingResume ? 'Saving...' : 'Save Draft'}</span>
                   </button>
 
                   <button 

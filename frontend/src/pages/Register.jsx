@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
 import { SOP_PROGRAMS_METADATA } from '../data/programsData';
+import { API_BASE_URL } from '../utils/api';
 
 const Register = () => {
   const navigate = useNavigate();
@@ -172,7 +173,7 @@ const Register = () => {
         submitData.append('proof_document', proofFile);
       }
 
-      const res = await axios.post('http://localhost:5000/api/auth/register', submitData, {
+      const res = await axios.post(`${API_BASE_URL}/api/auth/register`, submitData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
 
@@ -229,7 +230,7 @@ const Register = () => {
     setLoading(true);
 
     try {
-      const res = await axios.post('http://localhost:5000/api/auth/verify-otp', {
+      const res = await axios.post(`${API_BASE_URL}/api/auth/verify-otp`, {
         email: targetEmail,
         otp: otpCode.trim()
       });
@@ -271,7 +272,7 @@ const Register = () => {
     setResending(true);
 
     try {
-      const res = await axios.post('http://localhost:5000/api/auth/resend-otp', {
+      const res = await axios.post(`${API_BASE_URL}/api/auth/resend-otp`, {
         email: targetEmail
       });
       setOtpEmail(targetEmail);

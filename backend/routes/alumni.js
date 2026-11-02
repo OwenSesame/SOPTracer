@@ -465,4 +465,26 @@ router.get('/leaderboard', auth, async (req, res) => {
   }
 });
 
+// @route   PUT /api/alumni/resume-draft
+// @desc    Save custom ATS resume draft HTML
+router.put('/resume-draft', auth, async (req, res) => {
+  try {
+    const { resumeHtml } = req.body;
+    if (typeof resumeHtml !== 'string') {
+      return res.status(400).json({ message: 'Invalid resume content' });
+    }
+
+    const alumni = await Alumni.findByIdAndUpdate(
+      req.user.id,
+      { $set: { savedResumeHtml: resumeHtml } },
+      { new: true }
+    ).select('-password');
+
+    res.json({ message: 'Resume draft saved successfully', savedResumeHtml: alumni.savedResumeHtml });
+  } catch (err) {
+    console.error('Error saving resume draft:', err.message);
+    res.status(500).send('Server Error');
+  }
+});
+
 module.exports = router;

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from '../utils/api';
 
 export const useAnalyticsData = (selectedBatch, selectedProgram) => {
   const [data, setData] = useState({
@@ -28,9 +29,9 @@ export const useAnalyticsData = (selectedBatch, selectedProgram) => {
       if (selectedProgram && selectedProgram !== 'All Programs') params.program = selectedProgram;
 
       const [registryRes, analyticsRes, mcpiiRes] = await Promise.all([
-        axios.get('http://localhost:5000/api/admin/registry', { headers, params }),
-        axios.get('http://localhost:5000/api/admin/analytics', { headers, params }),
-        axios.get('http://localhost:5000/api/admin/analytics/program-explainability', { headers, params })
+        axios.get(`${API_BASE_URL}/api/admin/registry`, { headers, params }),
+        axios.get(`${API_BASE_URL}/api/admin/analytics`, { headers, params }),
+        axios.get(`${API_BASE_URL}/api/admin/analytics/program-explainability`, { headers, params })
       ]);
 
       const regData = registryRes.data;

@@ -8,6 +8,7 @@ import {
     recordProgramExploration,
     searchProgramsWithRelevance
 } from '../utils/cosineRelevance';
+import { API_BASE_URL, resolveFileUrl } from '../utils/api';
 
 const Login = () => {
     const navigate = useNavigate();
@@ -15,6 +16,21 @@ const Login = () => {
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
+
+    // Forgot Password Modal States
+    const [showForgotModal, setShowForgotModal] = useState(false);
+    const [forgotStep, setForgotStep] = useState('email'); // 'email' | 'otp'
+    const [forgotIdentifier, setForgotIdentifier] = useState('');
+    const [forgotEmailTarget, setForgotEmailTarget] = useState('');
+    const [forgotMaskedEmail, setForgotMaskedEmail] = useState('');
+    const [forgotOtp, setForgotOtp] = useState('');
+    const [forgotNewPassword, setForgotNewPassword] = useState('');
+    const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
+    const [showForgotNewPassword, setShowForgotNewPassword] = useState(false);
+    const [forgotLoading, setForgotLoading] = useState(false);
+    const [forgotError, setForgotError] = useState('');
+    const [forgotDevOtp, setForgotDevOtp] = useState('');
+    const [forgotCooldown, setForgotCooldown] = useState(0);
 
     // Announcement and Program states
     const [announcements, setAnnouncements] = useState([]);
@@ -27,6 +43,32 @@ const Login = () => {
     const [searchQuery, setSearchQuery] = useState('');
     const [detailProgramModal, setDetailProgramModal] = useState(null);
     const [suggestedProgram, setSuggestedProgram] = useState(null);
+
+    // Responsive viewport state
+    const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 992 : false);
+    // Institutional Mobile Drawer (Stanford / Harvard Alumni pattern)
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+    useEffect(() => {
+        const handleResize = () => {
+            setIsMobile(window.innerWidth < 992);
+        };
+        handleResize();
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
+
+    // Prevent background scrolling when mobile menu drawer is open
+    useEffect(() => {
+        if (mobileMenuOpen) {
+            document.body.style.overflow = 'hidden';
+        } else {
+            document.body.style.overflow = '';
+        }
+        return () => {
+            document.body.style.overflow = '';
+        };
+    }, [mobileMenuOpen]);
 
     useEffect(() => {
         const explored = getExploredPrograms();
@@ -87,8 +129,7 @@ const Login = () => {
     // Helper for resolving infographic poster URLs (local static vs uploaded)
     const getPosterUrl = (url) => {
         if (!url) return '/assets/sop_infographics/35.png';
-        if (url.startsWith('/uploads')) return `http://localhost:5000${url}`;
-        return url;
+        return resolveFileUrl(url);
     };
 
     // Merge active programs from DB with rich SOP metadata
@@ -219,7 +260,7 @@ const Login = () => {
     useEffect(() => {
         const fetchAnnouncements = async () => {
             try {
-                const res = await axios.get('http://localhost:5000/api/auth/announcements');
+                const res = await axios.get(`${API_BASE_URL}/api/auth/announcements`);
                 setAnnouncements(res.data);
             } catch (err) {
                 console.error("Failed to load announcements", err);
@@ -227,7 +268,7 @@ const Login = () => {
         };
         const fetchPrograms = async () => {
             try {
-                const res = await axios.get('http://localhost:5000/api/auth/public-programs');
+                const res = await axios.get(`${API_BASE_URL}/api/auth/public-programs`);
                 setActivePrograms(res.data);
             } catch (err) {
                 console.error("Failed to load programs", err);
@@ -249,6 +290,15 @@ const Login = () => {
         };
     }, []);
 
+    // Forgot Password Resend Cooldown
+    useEffect(() => {
+        if (forgotCooldown <= 0) return;
+        const timer = setInterval(() => {
+            setForgotCooldown(prev => (prev > 0 ? prev - 1 : 0));
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [forgotCooldown]);
+
     const nextAnnouncement = () => {
         setCurrentAnnouncementIndex((prev) => (prev + 1) % announcements.length);
     };
@@ -257,13 +307,94 @@ const Login = () => {
         setCurrentAnnouncementIndex((prev) => (prev - 1 + announcements.length) % announcements.length);
     };
 
+    // Forgot Password Request OTP
+    const handleRequestForgotOtp = async (e) => {
+        e.preventDefault();
+        setForgotError('');
+        if (!forgotIdentifier.trim()) {
+            setForgotError('Please enter your username or registered email.');
+            return;
+        }
+
+        try {
+            setForgotLoading(true);
+            const res = await axios.post(`${API_BASE_URL}/api/auth/forgot-password`, {
+                identifier: forgotIdentifier.trim()
+            });
+
+            setForgotEmailTarget(res.data.targetEmail);
+            setForgotMaskedEmail(res.data.maskedEmail);
+            if (res.data.devOtp) setForgotDevOtp(res.data.devOtp);
+            setForgotStep('otp');
+            setForgotCooldown(60);
+            toast.success(res.data.message || '6-digit reset code sent! Please check your email.');
+        } catch (err) {
+            const msg = err.response?.data?.message || 'Failed to dispatch reset code.';
+            setForgotError(msg);
+            toast.error(msg);
+        } finally {
+            setForgotLoading(false);
+        }
+    };
+
+    // Forgot Password Reset Submit
+    const handleResetPasswordSubmit = async (e) => {
+        e.preventDefault();
+        setForgotError('');
+
+        if (!forgotOtp.trim() || forgotOtp.trim().length !== 6) {
+            setForgotError('Please enter the 6-digit verification code.');
+            return;
+        }
+
+        if (forgotNewPassword.length < 8) {
+            setForgotError('Password must be at least 8 characters long.');
+            return;
+        }
+
+        if (!/[A-Z]/.test(forgotNewPassword) || !/[a-z]/.test(forgotNewPassword) || !/[0-9]/.test(forgotNewPassword)) {
+            setForgotError('Password must include uppercase, lowercase, and numeric characters.');
+            return;
+        }
+
+        if (forgotNewPassword !== forgotConfirmPassword) {
+            setForgotError('Passwords do not match. Please re-enter.');
+            return;
+        }
+
+        try {
+            setForgotLoading(true);
+            const res = await axios.post(`${API_BASE_URL}/api/auth/reset-password`, {
+                email: forgotEmailTarget,
+                otpCode: forgotOtp.trim(),
+                newPassword: forgotNewPassword
+            });
+
+            toast.success(res.data.message || 'Password successfully updated!');
+            setShowForgotModal(false);
+            setUsername(forgotIdentifier);
+            setPassword('');
+            setForgotStep('email');
+            setForgotIdentifier('');
+            setForgotOtp('');
+            setForgotNewPassword('');
+            setForgotConfirmPassword('');
+        } catch (err) {
+            const msg = err.response?.data?.message || 'Error updating password. Please try again.';
+            setForgotError(msg);
+            toast.error(msg);
+        } finally {
+            setForgotLoading(false);
+        }
+    };
+
     const handleLogin = async (e) => {
         e.preventDefault();
         setError('');
         setLoading(true);
 
         try {
-            const res = await axios.post('http://localhost:5000/api/auth/login', {
+            const res = await axios.post(`${API_BASE_URL}/api/auth/login`, {
                 username: username.trim(),
                 password: password.trim()
             });
@@ -324,10 +455,27 @@ const Login = () => {
         }
     };
 
-    return (
-        <div className="d-flex min-vh-100 flex-column flex-lg-row overflow-hidden position-relative">
+    const handleScrollToLogin = (e) => {
+        if (e && e.preventDefault) e.preventDefault();
+        setMobileMenuOpen(false);
+        const el = document.getElementById('login-portal');
+        if (el) {
+            const headerOffset = 40;
+            const elementPosition = el.getBoundingClientRect().top;
+            const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
+            window.scrollTo({
+                top: offsetPosition,
+                behavior: 'smooth'
+            });
+        }
+    };
 
-            {/* White Gooey Tab (Only visible when minimized) */}
+    return (
+        <div 
+            className="d-flex min-vh-100 flex-column flex-lg-row position-relative"
+            style={{ overflowX: 'hidden', maxWidth: '100vw' }}
+        >
+            {/* White Gooey Tab (Only visible when minimized on desktop) */}
             <div
                 className="gooey-tab d-none d-lg-block"
                 style={{
@@ -338,7 +486,7 @@ const Login = () => {
                 }}
             ></div>
 
-            {/* Floating Toggle Button */}
+            {/* Floating Toggle Button (Desktop only) */}
             <button
                 onClick={() => setIsMinimized(!isMinimized)}
                 className="btn position-fixed rounded-circle d-none d-lg-flex align-items-center justify-content-center"
@@ -349,12 +497,64 @@ const Login = () => {
                     transition: 'left 0.6s cubic-bezier(0.25, 1, 0.5, 1)',
                     backgroundColor: '#ffc107',
                     border: '4px solid #fff',
-                    boxShadow: '0 4px 15px rgba(0,0,0,0.3)' /* Full shadow to highlight the white border against both backgrounds */
+                    boxShadow: '0 4px 15px rgba(0,0,0,0.3)'
                 }}
                 title={isMinimized ? "Expand Login" : "Minimize Login"}
             >
                 <i className={`bi fs-3 text-dark ${isMinimized ? 'bi-chevron-left' : 'bi-chevron-right'}`}></i>
             </button>
+
+            {/* Institutional Fixed Header (Mobile & Tablet - Stanford/Harvard Alumni Pattern) */}
+            <header
+                className="d-lg-none position-fixed top-0 start-0 w-100 d-flex align-items-center justify-content-between px-3 py-2 shadow-sm sticky-header-institutional"
+                style={{
+                    backgroundColor: 'rgba(127, 29, 29, 0.96)',
+                    backdropFilter: 'blur(12px)',
+                    WebkitBackdropFilter: 'blur(12px)',
+                    borderBottom: '1px solid rgba(255, 193, 7, 0.35)',
+                    zIndex: 1050,
+                    minHeight: '60px'
+                }}
+            >
+                {/* Institutional Branding */}
+                <div className="d-flex align-items-center gap-2 overflow-hidden me-2" style={{ minWidth: 0 }}>
+                    <div className="d-flex align-items-center gap-1 flex-shrink-0">
+                        <img src="/img/earist.png" alt="EARIST" style={{ height: '32px', width: 'auto' }} />
+                        <img src="/img/sop.png" alt="SOP" style={{ height: '32px', width: 'auto' }} />
+                    </div>
+                    <div className="d-flex flex-column leading-none text-truncate" style={{ minWidth: 0 }}>
+                        <span className="fw-bold text-white text-truncate" style={{ fontFamily: '"Playfair Display", serif', fontSize: '0.92rem', letterSpacing: '0.02em', lineHeight: 1.1 }}>
+                            EARIST SOPTracer
+                        </span>
+                        <span className="text-warning fw-semibold text-truncate" style={{ fontSize: '0.6rem', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                            Alumni Portal
+                        </span>
+                    </div>
+                </div>
+
+                {/* Header Actions */}
+                <div className="d-flex align-items-center gap-2 flex-shrink-0">
+                    <button 
+                        type="button"
+                        onClick={handleScrollToLogin}
+                        className="btn btn-warning text-dark fw-bold rounded-pill px-3 py-1 d-inline-flex align-items-center gap-1 shadow-sm"
+                        style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}
+                    >
+                        <i className="bi bi-box-arrow-in-right"></i>
+                        <span>Sign In</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setMobileMenuOpen(true)}
+                        className="btn btn-link text-white p-1 d-flex align-items-center justify-content-center text-decoration-none"
+                        aria-label="Open Navigation Menu"
+                        style={{ width: '40px', height: '40px', fontSize: '1.45rem' }}
+                    >
+                        <i className="bi bi-list"></i>
+                    </button>
+                </div>
+            </header>
 
             {/* LEFT: Infographic Panel */}
             <div
@@ -362,25 +562,57 @@ const Login = () => {
                 style={{
                     background: 'radial-gradient(circle at 10% 8%, rgba(250, 204, 21, 0.12) 0%, transparent 45%), radial-gradient(circle at 90% 80%, rgba(0, 0, 0, 0.35) 0%, transparent 55%), linear-gradient(rgba(153, 27, 27, 0.94), rgba(153, 27, 27, 0.94)), url("/img/bg-watermark.jpg") center top / cover no-repeat #991b1b',
                     color: '#ffffff',
-                    width: window.innerWidth >= 992 ? (isMinimized ? '100%' : '70%') : '100%',
+                    width: isMobile ? '100%' : (isMinimized ? '100%' : '70%'),
                     transition: 'width 0.6s cubic-bezier(0.25, 1, 0.5, 1)',
-                    height: '100vh'
+                    height: isMobile ? 'auto' : '100vh',
+                    minHeight: isMobile ? 'auto' : '100vh',
+                    paddingTop: isMobile ? 'calc(88px + env(safe-area-inset-top, 0px))' : undefined
                 }}
             >
-                <div className="position-relative z-1 w-100 mx-auto" style={{ maxWidth: isMinimized ? '1040px' : '760px', transition: 'max-width 0.6s' }}>
+                <div 
+                    className="position-relative z-1 w-100 mx-auto" 
+                    style={{ 
+                        maxWidth: isMinimized ? '1040px' : '760px', 
+                        transition: 'max-width 0.6s',
+                        paddingTop: isMobile ? 'calc(68px + env(safe-area-inset-top, 0px))' : '0px'
+                    }}
+                >
 
-                    <div className="mb-4 d-flex gap-4 align-items-center">
-                        <img src="/img/earist.png" alt="EARIST Logo" style={{ height: '70px', width: 'auto', filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.3))' }} />
-                        <img src="/img/sop.png" alt="SOP Logo" style={{ height: '70px', width: 'auto', filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.3))' }} />
+                    <div className="mb-4 d-flex gap-3 gap-md-4 align-items-center">
+                        <img src="/img/earist.png" alt="EARIST Logo" style={{ height: isMobile ? '56px' : '70px', width: 'auto', filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.3))' }} />
+                        <img src="/img/sop.png" alt="SOP Logo" style={{ height: isMobile ? '56px' : '70px', width: 'auto', filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.3))' }} />
                     </div>
 
                     <h1 className="display-4 fw-bold mb-5" style={{ fontFamily: '"Playfair Display", serif', lineHeight: '1.2', color: '#ffc107' }}>
                         Empowering the Marginalized Through Vocational <em style={{ fontStyle: 'italic', fontWeight: '900' }}>Excellence.</em>
                     </h1>
 
+                    {/* Mobile Quick Action Link */}
+                    <div className="d-lg-none mb-5 d-flex flex-wrap gap-2">
+                        <button 
+                            type="button"
+                            onClick={handleScrollToLogin}
+                            className="btn btn-outline-warning rounded-pill px-4 py-2 fw-semibold d-inline-flex align-items-center gap-2"
+                            style={{ backdropFilter: 'blur(8px)', borderColor: 'rgba(255, 193, 7, 0.6)', color: '#ffc107', fontSize: '0.88rem' }}
+                        >
+                            <i className="bi bi-box-arrow-in-right"></i>
+                            <span>Sign In to Alumni Portal</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setIsMinimized(!isMinimized)}
+                            className="btn btn-warning text-dark rounded-pill px-4 py-2 fw-bold d-inline-flex align-items-center gap-2 shadow-sm"
+                            style={{ fontSize: '0.88rem' }}
+                        >
+                            <i className={`bi ${isMinimized ? 'bi-info-circle-fill' : 'bi-mortarboard-fill'}`}></i>
+                            <span>{isMinimized ? 'View Overview & Mission' : 'Explore 25 Programs & Catalog'}</span>
+                        </button>
+                    </div>
+
                     {/* IMMERSIVE ANNOUNCEMENT CAROUSEL */}
                     {isMinimized && announcements.length > 0 && (
                         <div
+                            id="announcements-section"
                             className="mb-5 position-relative animate-fade-up shadow-lg overflow-hidden d-flex flex-column flex-md-row w-100"
                             style={{ borderRadius: '15px', backgroundColor: '#d32f2f', minHeight: '320px', cursor: 'pointer' }}
                             onClick={() => {
@@ -435,7 +667,7 @@ const Login = () => {
 
                                     <div className="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-flex gap-2" style={{ zIndex: 10 }}>
                                         {announcements.map((_, idx) => (
-                                            <div key={idx} style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: idx === currentAnnouncementIndex ? '#fff' : 'rgba(255,255,255,0.4)', transition: 'background-color 0.3s' }}></div>
+                                             <div key={idx} style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: idx === currentAnnouncementIndex ? '#fff' : 'rgba(255,255,255,0.4)', transition: 'background-color 0.3s' }}></div>
                                         ))}
                                     </div>
                                 </>
@@ -474,7 +706,7 @@ const Login = () => {
                     ) : (
                         // EXPANDED SCROLLING STORYTELLING VIEW
                         <div className="mt-4 animate-fade-up">
-                            {/* Floating "Back to Login" Header Bar */}
+                            {/* Floating "Back to Overview" Header Bar */}
                             <div className="d-flex align-items-center justify-content-between p-3 px-4 mb-4 rounded-4 true-glass border border-warning border-opacity-25">
                                 <div className="d-flex align-items-center gap-2 text-warning fw-bold">
                                     <i className="bi bi-journal-bookmark-fill fs-5"></i>
@@ -486,7 +718,7 @@ const Login = () => {
                                     className="btn btn-outline-warning btn-sm px-3 py-1.5 rounded-pill fw-semibold d-flex align-items-center gap-2"
                                 >
                                     <i className="bi bi-arrow-left"></i>
-                                    <span>Back to Login</span>
+                                    <span>Back to Overview</span>
                                 </button>
                             </div>
 
@@ -602,7 +834,7 @@ const Login = () => {
                             </div>
 
                             {/* Section 5: Programs Offered (Bento Grid with Workshop Photography & Infographics) */}
-                            <div className="mt-5 pt-4 border-top border-warning border-opacity-25">
+                            <div id="catalog-section" className="mt-5 pt-4 border-top border-warning border-opacity-25">
                                 <div className="text-center mb-4">
                                     <div className="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill bg-warning bg-opacity-10 text-warning mb-3 border border-warning border-opacity-25 small fw-bold text-uppercase tracking-wider">
                                         <i className="bi bi-award-fill"></i> TESDA-Aligned Curriculum
@@ -658,6 +890,7 @@ const Login = () => {
                                                 boxShadow: '0 4px 15px rgba(0, 0, 0, 0.25)',
                                                 color: '#ffffff'
                                             }}
+                                            id="mobile-catalog-search"
                                             placeholder="Search programs, skills, or equipment (e.g. coding, welding, baking)..."
                                             value={searchQuery}
                                             onChange={(e) => setSearchQuery(e.target.value)}
@@ -891,23 +1124,41 @@ const Login = () => {
 
             {/* RIGHT: Login Portal */}
             <div
-                className={`position-relative d-flex align-items-center justify-content-center bg-white overflow-hidden ${isMinimized ? 'p-0' : 'p-4 p-md-5'}`}
+                id="login-portal"
+                className={`position-relative d-flex align-items-center justify-content-center bg-white ${
+                    isMinimized && !isMobile ? 'p-0 overflow-hidden' : (isMobile ? 'px-3 px-sm-4 py-5' : 'p-4 p-md-5')
+                }`}
                 style={{
-                    width: window.innerWidth >= 992 ? (isMinimized ? '0%' : '30%') : '100%',
-                    opacity: isMinimized ? 0 : 1,
-                    pointerEvents: isMinimized ? 'none' : 'auto',
+                    width: isMobile ? '100%' : (isMinimized ? '0%' : '30%'),
+                    opacity: isMinimized && !isMobile ? 0 : 1,
+                    pointerEvents: isMinimized && !isMobile ? 'none' : 'auto',
                     transition: 'width 0.6s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.4s ease-in-out',
-                    height: '100vh',
-                    zIndex: 5,
-                    borderLeft: 'none' /* Removed limit to let the button blend seamlessly */
+                    height: isMobile ? 'auto' : '100vh',
+                    minHeight: isMobile ? 'calc(100vh - 60px)' : '100vh',
+                    zIndex: 10,
+                    borderLeft: 'none',
+                    borderTopLeftRadius: isMobile ? '24px' : '0',
+                    borderTopRightRadius: isMobile ? '24px' : '0',
+                    marginTop: isMobile ? '-16px' : '0',
+                    boxShadow: isMobile ? '0 -14px 40px rgba(0, 0, 0, 0.28)' : 'none',
+                    scrollMarginTop: 'calc(60px + env(safe-area-inset-top, 0px))'
                 }}
             >
-                {/* We wrap the content in a fixed width div so it doesn't squish during the sliding animation */}
-                <div style={{ width: '100%', minWidth: '350px', maxWidth: '420px', transition: 'opacity 0.3s' }}>
+                {/* Content container - responsive, zero blowout */}
+                <div style={{ width: '100%', maxWidth: '420px', transition: 'opacity 0.3s' }}>
+                    {/* Native mobile drag handle */}
+                    {isMobile && (
+                        <div className="d-flex justify-content-center mb-3">
+                            <div style={{ width: '40px', height: '4px', backgroundColor: '#cbd5e1', borderRadius: '4px' }}></div>
+                        </div>
+                    )}
 
-                    <div className="mb-5 text-center text-lg-start">
-                        <h2 className="fw-bold text-dark mb-2" style={{ fontFamily: '"Playfair Display", serif' }}>Welcome Back</h2>
-                        <p className="text-muted">Sign in to the Alumni Tracer Portal to manage your institutional track records.</p>
+                    <div className="mb-4 text-center text-lg-start">
+                        <span className="badge rounded-pill bg-danger bg-opacity-10 text-danger fw-bold text-uppercase px-3 py-1.5 mb-2 d-inline-flex align-items-center gap-1.5" style={{ fontSize: '0.74rem', letterSpacing: '0.04em' }}>
+                            <i className="bi bi-shield-lock-fill"></i> Verified Alumni Access
+                        </span>
+                        <h2 className="fw-bold text-dark mb-1" style={{ fontFamily: '"Playfair Display", serif', fontSize: isMobile ? '1.75rem' : '2rem' }}>Welcome Back</h2>
+                        <p className="text-muted small mb-0">Sign in to manage your institutional track records and ATS resume.</p>
                     </div>
 
                     {error && (
@@ -932,9 +1183,24 @@ const Login = () => {
                         </div>
 
                         <div>
-                            <label className="form-label small fw-bold text-dark text-uppercase tracking-wider d-flex justify-content-between" style={{ letterSpacing: '0.05em' }}>
-                                <span>Password</span>
-                            </label>
+                            <div className="d-flex justify-content-between align-items-center mb-1">
+                                <label className="form-label small fw-bold text-dark text-uppercase tracking-wider m-0" style={{ letterSpacing: '0.05em' }}>
+                                    Password
+                                </label>
+                                <button
+                                    type="button"
+                                    className="btn btn-link p-0 text-decoration-none text-muted small fw-medium"
+                                    onClick={() => {
+                                        setShowForgotModal(true);
+                                        setForgotStep('email');
+                                        setForgotError('');
+                                        setForgotDevOtp('');
+                                    }}
+                                    style={{ fontSize: '0.82rem' }}
+                                >
+                                    Forgot password?
+                                </button>
+                            </div>
                             <input
                                 type="password"
                                 className="form-control form-control-lg input-editorial"
@@ -1266,6 +1532,417 @@ const Login = () => {
                     </div>
                 );
             })()}
+
+            {/* Forgot / Reset Password Modal */}
+            {showForgotModal && (
+                <div 
+                    className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
+                    style={{ zIndex: 10000, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(8px)' }}
+                >
+                    <div 
+                        className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up"
+                        style={{ maxWidth: '480px', width: '100%', maxHeight: '92vh', overflowY: 'auto' }}
+                    >
+                        {/* Header */}
+                        <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
+                            <div className="d-flex align-items-center gap-3">
+                                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '42px', height: '42px' }}>
+                                    <i className="bi bi-shield-lock-fill fs-5 text-warning"></i>
+                                </div>
+                                <div>
+                                    <h5 className="fw-bold m-0 lh-1">Account Recovery</h5>
+                                    <small className="text-white-50">SOPTracer Self-Service Password Reset</small>
+                                </div>
+                            </div>
+                            <button 
+                                type="button" 
+                                className="btn-close btn-close-white" 
+                                onClick={() => setShowForgotModal(false)}
+                                aria-label="Close"
+                            ></button>
+                        </div>
+
+                        {/* Modal Body */}
+                        <div className="p-4">
+                            {forgotError && (
+                                <div className="alert alert-danger border-0 bg-danger bg-opacity-10 text-danger rounded-3 py-2 px-3 mb-3 d-flex align-items-center gap-2 small">
+                                    <i className="bi bi-exclamation-circle-fill flex-shrink-0"></i>
+                                    <div>{forgotError}</div>
+                                </div>
+                            )}
+
+                            {forgotStep === 'email' ? (
+                                <form onSubmit={handleRequestForgotOtp} className="d-flex flex-column gap-3">
+                                    <div>
+                                        <p className="text-muted small mb-3">
+                                            Enter your registered email address or username. We'll send a secure 6-digit authorization code to verify your identity.
+                                        </p>
+                                        <label className="form-label small fw-bold text-uppercase tracking-wider text-muted">
+                                            Username or Email
+                                        </label>
+                                        <div className="input-group">
+                                            <span className="input-group-text bg-light border-end-0 text-muted">
+                                                <i className="bi bi-person-fill"></i>
+                                            </span>
+                                            <input 
+                                                type="text" 
+                                                className="form-control border-start-0 ps-0"
+                                                value={forgotIdentifier}
+                                                onChange={(e) => setForgotIdentifier(e.target.value)}
+                                                placeholder="e.g. maria.santos or maria@gmail.com"
+                                                required
+                                                autoFocus
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="d-flex gap-2 pt-2">
+                                        <button 
+                                            type="button" 
+                                            className="btn btn-light flex-grow-1 fw-semibold text-muted py-2.5 rounded-3"
+                                            onClick={() => setShowForgotModal(false)}
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button 
+                                            type="submit" 
+                                            className="btn text-white fw-bold flex-grow-1 py-2.5 rounded-3 shadow-sm d-flex align-items-center justify-content-center gap-2"
+                                            style={{ backgroundColor: '#991b1b' }}
+                                            disabled={forgotLoading}
+                                        >
+                                            {forgotLoading ? (
+                                                <>
+                                                    <span className="spinner-border spinner-border-sm" role="status"></span>
+                                                    <span>Sending Code...</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <span>Send Reset Code</span>
+                                                    <i className="bi bi-arrow-right"></i>
+                                                </>
+                                            )}
+                                        </button>
+                                    </div>
+                                </form>
+                            ) : (
+                                <form onSubmit={handleResetPasswordSubmit} className="d-flex flex-column gap-3">
+                                    <div className="bg-light p-3 rounded-3 border d-flex align-items-center justify-content-between">
+                                        <div>
+                                            <div className="text-muted small">Verification code sent to:</div>
+                                            <div className="fw-bold text-dark">{forgotMaskedEmail || forgotEmailTarget}</div>
+                                        </div>
+                                        <button 
+                                            type="button" 
+                                            className="btn btn-sm btn-outline-secondary py-1 px-2"
+                                            onClick={() => setForgotStep('email')}
+                                        >
+                                            Change
+                                        </button>
+                                    </div>
+
+                                    {forgotDevOtp && (
+                                        <div className="alert alert-warning py-2 px-3 small border-0 bg-warning bg-opacity-25 rounded-3 d-flex align-items-center justify-content-between">
+                                            <span>
+                                                <i className="bi bi-terminal-fill me-1"></i> Dev Code: <strong>{forgotDevOtp}</strong>
+                                            </span>
+                                            <button 
+                                                type="button" 
+                                                className="btn btn-link p-0 text-dark fw-bold text-decoration-none small"
+                                                onClick={() => setForgotOtp(forgotDevOtp)}
+                                            >
+                                                Auto-fill
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    <div>
+                                        <label className="form-label small fw-bold text-uppercase tracking-wider text-muted d-flex justify-content-between">
+                                            <span>6-Digit Verification Code</span>
+                                            <button 
+                                                type="button" 
+                                                className="btn btn-link p-0 text-decoration-none small text-danger"
+                                                disabled={forgotCooldown > 0 || forgotLoading}
+                                                onClick={handleRequestForgotOtp}
+                                            >
+                                                {forgotCooldown > 0 ? `Resend in ${forgotCooldown}s` : 'Resend Code'}
+                                            </button>
+                                        </label>
+                                        <input 
+                                            type="text" 
+                                            maxLength="6"
+                                            className="form-control text-center fw-bold fs-4 py-2 letter-spacing-2"
+                                            style={{ letterSpacing: '8px', fontFamily: 'monospace' }}
+                                            value={forgotOtp}
+                                            onChange={(e) => setForgotOtp(e.target.value.replace(/[^0-9]/g, ''))}
+                                            placeholder="------"
+                                            required
+                                            autoFocus
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="form-label small fw-bold text-uppercase tracking-wider text-muted">
+                                            New Password
+                                        </label>
+                                        <div className="input-group">
+                                            <input 
+                                                type={showForgotNewPassword ? 'text' : 'password'}
+                                                className="form-control border-end-0"
+                                                value={forgotNewPassword}
+                                                onChange={(e) => setForgotNewPassword(e.target.value)}
+                                                placeholder="At least 8 chars, 1 uppercase, 1 digit"
+                                                required
+                                            />
+                                            <button 
+                                                type="button" 
+                                                className="btn btn-outline-secondary border-start-0"
+                                                onClick={() => setShowForgotNewPassword(!showForgotNewPassword)}
+                                            >
+                                                <i className={`bi bi-eye${showForgotNewPassword ? '-slash' : ''}`}></i>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="form-label small fw-bold text-uppercase tracking-wider text-muted">
+                                            Confirm New Password
+                                        </label>
+                                        <input 
+                                            type="password"
+                                            className="form-control"
+                                            value={forgotConfirmPassword}
+                                            onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                                            placeholder="Re-enter new password"
+                                            required
+                                        />
+                                    </div>
+
+                                    {/* Password Criteria Checklist */}
+                                    <div className="bg-light p-2.5 rounded-3 border small">
+                                        <div className="fw-semibold text-muted mb-1" style={{ fontSize: '0.75rem' }}>PASSWORD STRENGTH CRITERIA:</div>
+                                        <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.78rem' }}>
+                                            <span className={forgotNewPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
+                                                <i className={`bi bi-${forgotNewPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
+                                            </span>
+                                            <span className={/[A-Z]/.test(forgotNewPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                                                <i className={`bi bi-${/[A-Z]/.test(forgotNewPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
+                                            </span>
+                                            <span className={/[a-z]/.test(forgotNewPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                                                <i className={`bi bi-${/[a-z]/.test(forgotNewPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
+                                            </span>
+                                            <span className={/[0-9]/.test(forgotNewPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                                                <i className={`bi bi-${/[0-9]/.test(forgotNewPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <div className="d-flex gap-2 pt-2">
+                                        <button 
+                                            type="button" 
+                                            className="btn btn-light flex-grow-1 fw-semibold text-muted py-2.5 rounded-3"
+                                            onClick={() => setForgotStep('email')}
+                                        >
+                                            Back
+                                        </button>
+                                        <button 
+                                            type="submit" 
+                                            className="btn text-white fw-bold flex-grow-1 py-2.5 rounded-3 shadow-sm d-flex align-items-center justify-content-center gap-2"
+                                            style={{ backgroundColor: '#991b1b' }}
+                                            disabled={forgotLoading}
+                                        >
+                                            {forgotLoading ? (
+                                                <>
+                                                    <span className="spinner-border spinner-border-sm" role="status"></span>
+                                                    <span>Updating...</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <span>Reset Password</span>
+                                                    <i className="bi bi-check2-circle"></i>
+                                                </>
+                                            )}
+                                        </button>
+                                    </div>
+                                </form>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Off-Canvas Institutional Drawer (Mobile - Stanford/Harvard Alumni Pattern) */}
+            {mobileMenuOpen && (
+                <>
+                    {/* Dimmed Backdrop */}
+                    <div
+                        className="position-fixed top-0 start-0 w-100 h-100"
+                        style={{
+                            backgroundColor: 'rgba(15, 23, 42, 0.72)',
+                            backdropFilter: 'blur(6px)',
+                            zIndex: 1060
+                        }}
+                        onClick={() => setMobileMenuOpen(false)}
+                    />
+
+                    {/* Slide-in Drawer Container */}
+                    <div
+                        className="position-fixed top-0 end-0 h-100 d-flex flex-column"
+                        style={{
+                            width: '85%',
+                            maxWidth: '340px',
+                            background: 'linear-gradient(180deg, #7f1d1d 0%, #991b1b 60%, #450a0a 100%)',
+                            boxShadow: '-8px 0 35px rgba(0, 0, 0, 0.65)',
+                            zIndex: 1065,
+                            color: '#ffffff'
+                        }}
+                    >
+                        {/* Drawer Institutional Header */}
+                        <div className="p-3 d-flex align-items-center justify-content-between border-bottom" style={{ borderColor: 'rgba(255, 193, 7, 0.25)' }}>
+                            <div className="d-flex align-items-center gap-2">
+                                <img src="/img/earist.png" alt="EARIST" style={{ height: '32px', width: 'auto' }} />
+                                <img src="/img/sop.png" alt="SOP" style={{ height: '32px', width: 'auto' }} />
+                                <div className="d-flex flex-column">
+                                    <span className="fw-bold text-white small" style={{ fontFamily: '"Playfair Display", serif' }}>EARIST Manila</span>
+                                    <span className="text-warning text-uppercase" style={{ fontSize: '0.62rem', letterSpacing: '0.05em' }}>Special Opportunity Program</span>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                className="btn btn-link text-white-50 p-2 text-decoration-none"
+                                onClick={() => setMobileMenuOpen(false)}
+                                aria-label="Close Navigation Menu"
+                                style={{ fontSize: '1.25rem' }}
+                            >
+                                <i className="bi bi-x-lg text-white"></i>
+                            </button>
+                        </div>
+
+                        {/* Drawer Nav Items */}
+                        <div className="p-3 flex-grow-1 overflow-y-auto custom-scroll d-flex flex-column gap-2">
+                            <div className="text-warning fw-bold text-uppercase px-2 mb-1" style={{ fontSize: '0.7rem', letterSpacing: '0.1em' }}>
+                                Portal Navigation
+                            </div>
+
+                            {/* 1. Alumni Tracer Portal */}
+                            <button
+                                type="button"
+                                onClick={handleScrollToLogin}
+                                className="d-flex align-items-center gap-3 p-2.5 rounded-3 text-decoration-none text-white border-0 text-start w-100"
+                                style={{ backgroundColor: 'rgba(255, 255, 255, 0.08)', border: '1px solid rgba(255, 255, 255, 0.12)' }}
+                            >
+                                <div className="rounded-circle bg-warning text-dark p-2 d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
+                                    <i className="bi bi-box-arrow-in-right fs-5"></i>
+                                </div>
+                                <div className="d-flex flex-column">
+                                    <span className="fw-bold" style={{ fontSize: '0.92rem' }}>Alumni Tracer Sign In</span>
+                                    <span className="text-white-50" style={{ fontSize: '0.74rem' }}>Log in to profile, ATS &amp; tracer records</span>
+                                </div>
+                            </button>
+
+                            {/* 2. New Alumni Registration */}
+                            <Link
+                                to="/register"
+                                onClick={() => setMobileMenuOpen(false)}
+                                className="d-flex align-items-center gap-3 p-2.5 rounded-3 text-decoration-none text-white"
+                                style={{ backgroundColor: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(255, 255, 255, 0.08)' }}
+                            >
+                                <div className="rounded-circle bg-white bg-opacity-15 text-warning p-2 d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
+                                    <i className="bi bi-person-plus-fill fs-5"></i>
+                                </div>
+                                <div className="d-flex flex-column">
+                                    <span className="fw-bold" style={{ fontSize: '0.92rem' }}>New Alumni Registration</span>
+                                    <span className="text-white-50" style={{ fontSize: '0.74rem' }}>Submit graduate tracer &amp; credentials</span>
+                                </div>
+                            </Link>
+
+                            <div className="text-warning fw-bold text-uppercase px-2 mt-3 mb-1" style={{ fontSize: '0.7rem', letterSpacing: '0.1em' }}>
+                                Academic Directory
+                            </div>
+
+                            {/* 3. Explore 25 Programs */}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setIsMinimized(true);
+                                    setMobileMenuOpen(false);
+                                    setTimeout(() => {
+                                        const catalog = document.getElementById('catalog-section');
+                                        if (catalog) catalog.scrollIntoView({ behavior: 'smooth' });
+                                    }, 100);
+                                }}
+                                className="d-flex align-items-center gap-3 p-2.5 rounded-3 text-start text-white border-0 w-100"
+                                style={{ backgroundColor: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(255, 255, 255, 0.08)' }}
+                            >
+                                <div className="rounded-circle bg-white bg-opacity-15 text-warning p-2 d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
+                                    <i className="bi bi-mortarboard-fill fs-5"></i>
+                                </div>
+                                <div className="d-flex flex-column">
+                                    <span className="fw-bold" style={{ fontSize: '0.92rem' }}>25 Vocational Programs</span>
+                                    <span className="text-white-50" style={{ fontSize: '0.74rem' }}>Curriculum, syllabus &amp; TESDA standards</span>
+                                </div>
+                            </button>
+
+                            {/* 4. Announcements */}
+                            {announcements.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setIsMinimized(true);
+                                        setMobileMenuOpen(false);
+                                        setTimeout(() => {
+                                            const ann = document.getElementById('announcements-section');
+                                            if (ann) ann.scrollIntoView({ behavior: 'smooth' });
+                                        }, 100);
+                                    }}
+                                    className="d-flex align-items-center gap-3 p-2.5 rounded-3 text-start text-white border-0 w-100"
+                                    style={{ backgroundColor: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(255, 255, 255, 0.08)' }}
+                                >
+                                    <div className="rounded-circle bg-white bg-opacity-15 text-warning p-2 d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
+                                        <i className="bi bi-megaphone-fill fs-5"></i>
+                                    </div>
+                                    <div className="d-flex flex-column">
+                                        <span className="fw-bold" style={{ fontSize: '0.92rem' }}>Official Announcements</span>
+                                        <span className="text-white-50" style={{ fontSize: '0.74rem' }}>Institutional bulletins &amp; updates</span>
+                                    </div>
+                                </button>
+                            )}
+
+                            {/* 5. Institutional Overview */}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setIsMinimized(false);
+                                    setMobileMenuOpen(false);
+                                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                                }}
+                                className="d-flex align-items-center gap-3 p-2.5 rounded-3 text-start text-white border-0 w-100"
+                                style={{ backgroundColor: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(255, 255, 255, 0.08)' }}
+                            >
+                                <div className="rounded-circle bg-white bg-opacity-15 text-warning p-2 d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '38px', height: '38px' }}>
+                                    <i className="bi bi-bank2 fs-5"></i>
+                                </div>
+                                <div className="d-flex flex-column">
+                                    <span className="fw-bold" style={{ fontSize: '0.92rem' }}>About SOP &amp; Leadership</span>
+                                    <span className="text-white-50" style={{ fontSize: '0.74rem' }}>University mission &amp; executive council</span>
+                                </div>
+                            </button>
+                        </div>
+
+                        {/* Drawer Institutional Footer */}
+                        <div className="p-3 border-top mt-auto" style={{ borderColor: 'rgba(255, 193, 7, 0.25)', backgroundColor: 'rgba(0, 0, 0, 0.2)' }}>
+                            <div className="small text-white-50 mb-1" style={{ fontSize: '0.72rem' }}>
+                                <i className="bi bi-geo-alt-fill text-warning me-1"></i>
+                                Nagtahan St., Sampaloc, Manila, Philippines
+                            </div>
+                            <div className="d-flex justify-content-between align-items-center text-white-50" style={{ fontSize: '0.7rem' }}>
+                                <span>EARIST • CHED / TESDA</span>
+                                <span className="badge bg-warning bg-opacity-25 text-warning">v2.4 Dual-Tracer</span>
+                            </div>
+                        </div>
+                    </div>
+                </>
+            )}
+
         </div>
     );
 };

@@ -244,4 +244,91 @@ const sendRejectionEmail = async (toEmail, recipientName, reason) => {
   }
 };
 
-module.exports = { sendOtpEmail, sendApprovalEmail, sendRejectionEmail };
+/**
+ * Sends a 6-digit Password Reset OTP email.
+ */
+const sendPasswordResetEmail = async (toEmail, otpCode, recipientName = 'Alumnus') => {
+  const mailTransporter = getTransporter();
+  const fromAddress = process.env.EMAIL_FROM || '"EARIST SOPTracer Security" <no-reply@soptracer.edu.ph>';
+  const subject = `Your SOPTracer Password Reset Code: ${otpCode}`;
+
+  const htmlContent = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; margin: 0; padding: 24px; color: #1e293b; }
+        .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.06); }
+        .header { background: linear-gradient(135deg, #b91c1c 0%, #7f1d1d 100%); padding: 32px 24px; text-align: center; color: #ffffff; }
+        .header h1 { margin: 0; font-size: 22px; font-weight: 700; }
+        .header p { margin: 6px 0 0; font-size: 13px; color: #fecaca; }
+        .content { padding: 32px 28px; }
+        .greeting { font-size: 16px; font-weight: 600; color: #0f172a; margin-bottom: 12px; }
+        .text { font-size: 14px; line-height: 1.6; color: #475569; margin-bottom: 24px; }
+        .otp-container { text-align: center; margin: 28px 0; }
+        .otp-box { display: inline-block; background: #fef2f2; border: 2px dashed #b91c1c; border-radius: 12px; padding: 16px 36px; letter-spacing: 8px; font-size: 32px; font-weight: 800; color: #b91c1c; font-family: monospace; }
+        .warning-box { background: #fffbeb; border-left: 4px solid #f59e0b; padding: 12px 16px; border-radius: 6px; font-size: 13px; color: #92400e; margin-top: 20px; }
+        .footer { background: #f8fafc; padding: 20px 28px; text-align: center; font-size: 12px; color: #94a3b8; border-top: 1px solid #f1f5f9; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="header">
+          <h1>Password Reset Request</h1>
+          <p>EARIST School of Opportunities & Professional Studies</p>
+        </div>
+        <div class="content">
+          <div class="greeting">Hello, ${recipientName}!</div>
+          <div class="text">
+            We received a request to reset the password for your SOPTracer account.
+            Use the 6-digit authorization code below to verify your identity and set a new password:
+          </div>
+          <div class="otp-container">
+            <div class="otp-box">${otpCode}</div>
+            <div style="margin-top: 10px; font-size: 12px; color: #64748b;">This code is valid for <strong>15 minutes</strong>.</div>
+          </div>
+          <div class="warning-box">
+            <strong>Security Notice:</strong> If you did not request this password reset, please ignore this email. Your existing password will remain secure and unchanged.
+          </div>
+        </div>
+        <div class="footer">
+          &copy; ${new Date().getFullYear()} EARIST SOPTracer Platform. Confidential security dispatch.
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  if (mailTransporter) {
+    try {
+      const info = await mailTransporter.sendMail({
+        from: fromAddress,
+        to: toEmail,
+        subject,
+        html: htmlContent
+      });
+      console.log(`[MAILER] Password reset email dispatched to ${toEmail} (MessageId: ${info.messageId})`);
+      return { success: true, messageId: info.messageId };
+    } catch (err) {
+      console.error(`[MAILER ERROR] Failed to send reset email to ${toEmail}:`, err.message);
+      logSimulatedResetEmail(toEmail, otpCode, recipientName);
+      return { success: false, error: err.message, fallback: true };
+    }
+  } else {
+    logSimulatedResetEmail(toEmail, otpCode, recipientName);
+    return { success: true, simulated: true };
+  }
+};
+
+const logSimulatedResetEmail = (toEmail, otpCode, recipientName) => {
+  console.log('\n================================================================');
+  console.log('🔑 [SOPTRACER PASSWORD RESET - DEV SIMULATION]');
+  console.log(`Recipient:   ${recipientName} <${toEmail}>`);
+  console.log(`Reset Code:  >>> [ ${otpCode} ] <<<`);
+  console.log('Valid for:   15 minutes');
+  console.log('================================================================\n');
+};
+
+module.exports = { sendOtpEmail, sendApprovalEmail, sendRejectionEmail, sendPasswordResetEmail };
+

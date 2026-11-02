@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
-const { sendOtpEmail } = require('../utils/mailer');
+const { sendOtpEmail, sendPasswordResetEmail } = require('../utils/mailer');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
@@ -636,6 +636,132 @@ router.post('/change-password', auth, async (req, res) => {
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');
+  }
+});
+
+// @route   POST /api/auth/forgot-password
+// @desc    Initiate self-service password reset by dispatching a 6-digit OTP to user's registered email
+router.post('/forgot-password', async (req, res) => {
+  try {
+    const { identifier } = req.body;
+    const cleanId = (identifier || '').trim().toLowerCase();
+
+    if (!cleanId) {
+      return res.status(400).json({ message: 'Please provide your registered email address or username.' });
+    }
+
+    // Search alumni by email or username
+    const alumni = await Alumni.findOne({
+      $or: [
+        { email: cleanId },
+        { username: cleanId }
+      ]
+    });
+
+    if (!alumni) {
+      return res.status(404).json({ 
+        message: 'No account found matching that email or username. Please check your spelling or register.' 
+      });
+    }
+
+    // Generate secure 6-digit OTP
+    const otpCode = crypto.randomInt(100000, 999999).toString();
+    const otpExpires = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes validity
+
+    alumni.otpCode = otpCode;
+    alumni.otpExpires = otpExpires;
+    alumni.otpAttempts = 0;
+    alumni.otpLastSent = new Date();
+    await alumni.save();
+
+    // Dispatch email
+    const mailResult = await sendPasswordResetEmail(alumni.email, otpCode, alumni.firstName);
+
+    // Masked email for display: j***e@example.com
+    const emailParts = alumni.email.split('@');
+    const maskedName = emailParts[0].length <= 2 
+      ? emailParts[0][0] + '***' 
+      : emailParts[0][0] + '***' + emailParts[0][emailParts[0].length - 1];
+    const maskedEmail = `${maskedName}@${emailParts[1]}`;
+
+    return res.json({
+      message: `A 6-digit password reset code has been sent to ${maskedEmail}.`,
+      targetEmail: alumni.email,
+      maskedEmail,
+      devOtp: mailResult.simulated ? otpCode : undefined
+    });
+
+  } catch (err) {
+    console.error('Error in /forgot-password:', err.message);
+    res.status(500).json({ message: 'Server error processing password reset request.' });
+  }
+});
+
+// @route   POST /api/auth/reset-password
+// @desc    Verify OTP and update user's password
+router.post('/reset-password', async (req, res) => {
+  try {
+    const { email, otpCode, newPassword } = req.body;
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanOtp = (otpCode || '').trim();
+    const cleanPass = (newPassword || '').trim();
+
+    if (!cleanEmail || !cleanOtp || !cleanPass) {
+      return res.status(400).json({ message: 'Email, verification code, and new password are required.' });
+    }
+
+    const alumni = await Alumni.findOne({ email: cleanEmail });
+    if (!alumni) {
+      return res.status(404).json({ message: 'Account not found.' });
+    }
+
+    // Verify OTP code
+    if (!alumni.otpCode || alumni.otpCode !== cleanOtp) {
+      alumni.otpAttempts = (alumni.otpAttempts || 0) + 1;
+      await alumni.save();
+      return res.status(400).json({ message: 'Invalid 6-digit verification code. Please check your email.' });
+    }
+
+    // Verify expiration
+    if (!alumni.otpExpires || new Date() > new Date(alumni.otpExpires)) {
+      return res.status(400).json({ message: 'Verification code has expired. Please request a new one.' });
+    }
+
+    // Password Complexity Validation
+    if (cleanPass.length < 8) {
+      return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
+    }
+    if (!/[A-Z]/.test(cleanPass)) {
+      return res.status(400).json({ message: 'Password must contain at least one uppercase letter (A-Z).' });
+    }
+    if (!/[a-z]/.test(cleanPass)) {
+      return res.status(400).json({ message: 'Password must contain at least one lowercase letter (a-z).' });
+    }
+    if (!/[0-9]/.test(cleanPass)) {
+      return res.status(400).json({ message: 'Password must contain at least one number (0-9).' });
+    }
+
+    // Hash new password
+    const salt = await bcrypt.genSalt(12);
+    const hashedPassword = await bcrypt.hash(cleanPass, salt);
+
+    alumni.password = hashedPassword;
+    alumni.otpCode = null;
+    alumni.otpExpires = null;
+    alumni.otpAttempts = 0;
+    alumni.requiresPasswordChange = false;
+    await alumni.save();
+
+    console.log(`[AUTH] Password successfully reset for user: ${alumni.username} (${alumni.email})`);
+
+    return res.json({
+      success: true,
+      message: 'Password successfully updated! You can now log in with your new credentials.'
+    });
+
+  } catch (err) {
+    console.error('Error in /reset-password:', err.message);
+    res.status(500).json({ message: 'Server error updating password.' });
   }
 });
 

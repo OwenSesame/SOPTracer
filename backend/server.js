@@ -82,16 +82,7 @@ app.use(limiter);
 
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net", "https://fonts.googleapis.com"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdn.jsdelivr.net"],
-      imgSrc: ["'self'", "data:", "blob:", "http://localhost:5000"],
-      connectSrc: ["'self'", "http://localhost:5000", "http://127.0.0.1:8000"]
-    }
-  },
+  contentSecurityPolicy: false, // Let reverse-proxy / Vite handle CSP in multi-origin environments
   hsts: { maxAge: 31536000, includeSubDomains: true },
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   permissionsPolicy: {
@@ -99,19 +90,46 @@ app.use(helmet({
   }
 }));
 
-// CORS — restrict to known frontend origin only
-const allowedOrigins = [
+// CORS — Dynamic origin resolver supporting localhost, custom domains, and LAN IPs
+const customClientUrls = process.env.CLIENT_URL 
+  ? process.env.CLIENT_URL.split(',').map(u => u.trim().replace(/\/$/, '')) 
+  : [];
+
+const defaultAllowedOrigins = [
   'http://localhost:5173',
-  'http://127.0.0.1:5173'
+  'http://127.0.0.1:5173',
+  'http://localhost:5000',
+  'http://127.0.0.1:5000',
+  ...customClientUrls
 ];
+
 app.use(cors({
   origin: function (origin, callback) {
-    // Allow requests with no origin (server-to-server, curl, Postman in dev)
-    if (!origin || allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error('Not allowed by CORS'));
+    // Allow requests with no origin (curl, server-to-server, mobile native, or same-origin)
+    if (!origin) return callback(null, true);
+
+    // Explicitly allowed origins
+    if (defaultAllowedOrigins.includes(origin)) {
+      return callback(null, true);
     }
+
+    // Allow LAN network addresses (e.g., PC acting as server accessed via Wi-Fi/Ethernet)
+    const isLocalNetwork = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?$/.test(origin);
+    if (isLocalNetwork) {
+      return callback(null, true);
+    }
+
+    // If custom domain is set in production without protocol
+    if (process.env.APP_DOMAIN && origin.includes(process.env.APP_DOMAIN)) {
+      return callback(null, true);
+    }
+
+    // In dev / self-host mode, if wildcard is requested via env
+    if (process.env.CORS_ALLOW_ALL === 'true') {
+      return callback(null, true);
+    }
+
+    callback(new Error(`Origin ${origin} not allowed by CORS`));
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -122,10 +140,15 @@ app.use(cors({
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+const path = require('path');
+
 // Disable X-Powered-By to stop leaking server tech
 app.disable('x-powered-by');
 
-app.use('/uploads', express.static('uploads'));
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// Static fallbacks for frontend public assets
+app.use('/assets', express.static(path.join(__dirname, '../frontend/public/assets')));
+app.use('/img', express.static(path.join(__dirname, '../frontend/public/img')));
 
 // Connect to MongoDB
 mongoose.connect(process.env.MONGO_URI, {
@@ -273,6 +296,6 @@ app.use('/api/admin', require('./routes/admin'));
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server running on port ${PORT} (0.0.0.0)`);
 });
