@@ -45,7 +45,7 @@ const Register = () => {
     privacy_consent: false
   });
 
-  // If redirected with ?verify=email or saved in localStorage, populate OTP email and allow jumping to OTP
+  // If redirected with ?verify=email or ?resubmit=true or saved in localStorage
   useEffect(() => {
     const queryEmail = searchParams.get('verify');
     const cachedEmail = localStorage.getItem('pending_verification_email');
@@ -58,6 +58,19 @@ const Register = () => {
         setStep('otp');
         setInfoMessage(`Please enter the 6-digit verification code sent to ${queryEmail}`);
       }
+    }
+
+    const resubmitParam = searchParams.get('resubmit');
+    const emailParam = searchParams.get('email');
+    if (resubmitParam || emailParam) {
+      if (emailParam) {
+        setFormData(prev => ({
+          ...prev,
+          email: emailParam.includes('@') ? emailParam : prev.email,
+          username: !emailParam.includes('@') ? emailParam : prev.username
+        }));
+      }
+      setInfoMessage('Application Resubmission Mode: Please update your information and upload your new proof of affiliation (Certificate of Completion, Student ID, or Enrollment Form) to resubmit for administrator review.');
     }
   }, [searchParams]);
 
@@ -177,6 +190,17 @@ const Register = () => {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
 
+      // If this was a resubmission by an already verified user:
+      if (res.data.resubmitted && !res.data.requiresVerification) {
+        const effectiveEmail = res.data.email || formData.email;
+        setOtpEmail(effectiveEmail);
+        setStep('pending_review');
+        const successMsg = res.data.message || 'Application resubmitted successfully for administrator review!';
+        setInfoMessage(successMsg);
+        toast.success(successMsg, { duration: 6000 });
+        return;
+      }
+
       const effectiveEmail = res.data.email || formData.email;
       setOtpEmail(effectiveEmail);
       setManualEmail(effectiveEmail);
@@ -193,9 +217,47 @@ const Register = () => {
         toast.success(`[DEV SIMULATION] Verification Code: ${res.data.devOtp}`, { duration: 15000 });
       }
     } catch (err) {
-      const errFail = err.response?.data?.message || 'Registration failed. Please check your information.';
-      setError(errFail);
-      toast.error(errFail);
+      const data = err.response?.data;
+      if (data?.approvalStatus === 'approved') {
+        setError(
+          <div className="d-flex flex-column gap-2 text-start">
+            <span className="fw-bold text-success"><i className="bi bi-check-circle-fill me-1"></i> Account Already Approved</span>
+            <span className="small">{data.message}</span>
+            <div className="pt-2 border-top border-secondary border-opacity-25 mt-1">
+              <Link to="/login" className="btn btn-sm btn-danger fw-bold text-white shadow-sm">
+                <i className="bi bi-box-arrow-in-right me-1"></i> Sign In to Portal
+              </Link>
+            </div>
+          </div>
+        );
+        toast.error('An active account already exists. Please sign in.');
+      } else if (data?.approvalStatus === 'pending') {
+        setError(
+          <div className="d-flex flex-column gap-2 text-start">
+            <span className="fw-bold text-warning"><i className="bi bi-hourglass-split me-1"></i> Application Pending Review</span>
+            <span className="small">{data.message}</span>
+            <div className="pt-2 border-top border-secondary border-opacity-25 mt-1">
+              <Link to="/login" className="btn btn-sm btn-outline-warning fw-bold">
+                <i className="bi bi-box-arrow-in-right me-1"></i> Check Status on Sign In
+              </Link>
+            </div>
+          </div>
+        );
+        toast.error('Application is already pending administrator review.');
+      } else if (data?.approvalStatus === 'rejected') {
+        setError(
+          <div className="d-flex flex-column gap-2 text-start">
+            <span className="fw-bold text-danger"><i className="bi bi-x-circle-fill me-1"></i> Previous Application Not Approved</span>
+            <span className="small">{data.message}</span>
+            <span className="small text-muted fst-italic">Please choose an updated proof document (Certificate of Completion, Student ID, or Enrollment Form) above and submit to re-apply.</span>
+          </div>
+        );
+        toast.error('Please upload an updated proof document to resubmit.');
+      } else {
+        const errFail = data?.message || 'Registration failed. Please check your information.';
+        setError(errFail);
+        toast.error(errFail);
+      }
     } finally {
       setLoading(false);
     }

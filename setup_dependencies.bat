@@ -41,8 +41,11 @@ echo [1/3] Installing Backend Dependencies (Node.js)...
 cd /d "%~dp0backend"
 call npm install
 if not exist uploads (
-    echo Creating uploads directory for announcements...
+    echo Creating uploads directory for announcements and proof documents...
     mkdir uploads
+)
+if not exist uploads\proofs (
+    mkdir uploads\proofs
 )
 if not exist .env (
     if exist .env.example (

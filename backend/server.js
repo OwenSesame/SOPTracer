@@ -8,6 +8,9 @@ const errorHandler = require('./middleware/errorHandler');
 
 const app = express();
 
+// Trust reverse proxy headers (e.g. Cloudflare CF-Connecting-IP, X-Forwarded-For)
+app.set('trust proxy', 1);
+
 const rateLimitMessage = `
 <!DOCTYPE html>
 <html lang="en">

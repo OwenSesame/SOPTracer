@@ -16,6 +16,9 @@ module.exports = function(req, res, next) {
     req.user = decoded.user;
     next();
   } catch (err) {
+    if (err.name === 'TokenExpiredError') {
+      return res.status(401).json({ message: 'Session expired. Please sign in again.', isExpired: true });
+    }
     res.status(401).json({ message: 'Token is not valid' });
   }
 };

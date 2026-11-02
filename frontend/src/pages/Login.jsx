@@ -134,8 +134,9 @@ const Login = () => {
 
     // Merge active programs from DB with rich SOP metadata
     // DB overrides allow admin replaced infographics, categories, and syllabus to reflect immediately
+    const programsArray = Array.isArray(activePrograms) ? activePrograms : [];
     const displayPrograms = SOP_PROGRAMS_METADATA.map(meta => {
-        const dbMatch = activePrograms.find(p => p.name?.trim().toUpperCase() === meta.name.trim().toUpperCase());
+        const dbMatch = programsArray.find(p => p.name?.trim().toUpperCase() === meta.name.trim().toUpperCase());
         // Category resolution: use dbMatch.category if set and valid, otherwise fallback to meta.category
         const resolvedCategory = (dbMatch?.category && dbMatch.category !== 'services') ? dbMatch.category : meta.category;
         const resolvedCategoryLabel = (dbMatch?.categoryLabel && dbMatch.categoryLabel.trim()) ? dbMatch.categoryLabel : meta.categoryLabel;
@@ -184,7 +185,7 @@ const Login = () => {
     });
 
     // Merge any additional programs created in DB not present in static metadata
-    activePrograms.forEach(dbProg => {
+    programsArray.forEach(dbProg => {
         if (!displayPrograms.some(dp => dp.name.trim().toUpperCase() === dbProg.name?.trim().toUpperCase())) {
             let progImgs = Array.isArray(dbProg.images) && dbProg.images.length > 0
                 ? [...dbProg.images.filter(Boolean)]
@@ -261,7 +262,7 @@ const Login = () => {
         const fetchAnnouncements = async () => {
             try {
                 const res = await axios.get(`${API_BASE_URL}/api/auth/announcements`);
-                setAnnouncements(res.data);
+                setAnnouncements(Array.isArray(res.data) ? res.data : []);
             } catch (err) {
                 console.error("Failed to load announcements", err);
             }
@@ -269,7 +270,7 @@ const Login = () => {
         const fetchPrograms = async () => {
             try {
                 const res = await axios.get(`${API_BASE_URL}/api/auth/public-programs`);
-                setActivePrograms(res.data);
+                setActivePrograms(Array.isArray(res.data) ? res.data : []);
             } catch (err) {
                 console.error("Failed to load programs", err);
             }
@@ -421,7 +422,7 @@ const Login = () => {
                 setError(
                     <span>
                         {data.message}{' '}
-                        <Link 
+                        <Link
                             to={`/register?verify=${encodeURIComponent(targetEmail)}`}
                             className="text-danger fw-bold text-decoration-underline ms-1"
                         >
@@ -440,9 +441,23 @@ const Login = () => {
             } else if (data?.approvalStatus === 'rejected') {
                 toast.error('Application not approved. Please review administrator remarks.');
                 setError(
-                    <div className="d-flex flex-column gap-1">
-                        <span className="fw-bold"><i className="bi bi-x-circle-fill me-1 text-danger"></i> Application Not Approved</span>
-                        <span className="small">{data.message}</span>
+                    <div className="d-flex flex-column gap-2 text-start p-1">
+                        <div>
+                            <span className="fw-bold text-danger d-flex align-items-center gap-1">
+                                <i className="bi bi-x-circle-fill"></i> Registration Not Approved
+                            </span>
+                            <div className="small mt-1 text-muted" style={{ lineHeight: '1.5' }}>
+                                {data.message}
+                            </div>
+                        </div>
+                        <div className="pt-2 border-top border-secondary border-opacity-25 mt-1">
+                            <Link 
+                                to={`/register?resubmit=true&email=${encodeURIComponent(username.trim())}`}
+                                className="btn btn-sm btn-danger w-100 fw-bold d-flex align-items-center justify-content-center gap-1 text-white shadow-sm"
+                            >
+                                <i className="bi bi-arrow-repeat"></i> Resubmit Application with New Proof
+                            </Link>
+                        </div>
                     </div>
                 );
             } else {
@@ -471,7 +486,7 @@ const Login = () => {
     };
 
     return (
-        <div 
+        <div
             className="d-flex min-vh-100 flex-column flex-lg-row position-relative"
             style={{ overflowX: 'hidden', maxWidth: '100vw' }}
         >
@@ -534,7 +549,7 @@ const Login = () => {
 
                 {/* Header Actions */}
                 <div className="d-flex align-items-center gap-2 flex-shrink-0">
-                    <button 
+                    <button
                         type="button"
                         onClick={handleScrollToLogin}
                         className="btn btn-warning text-dark fw-bold rounded-pill px-3 py-1 d-inline-flex align-items-center gap-1 shadow-sm"
@@ -569,10 +584,10 @@ const Login = () => {
                     paddingTop: isMobile ? 'calc(88px + env(safe-area-inset-top, 0px))' : undefined
                 }}
             >
-                <div 
-                    className="position-relative z-1 w-100 mx-auto" 
-                    style={{ 
-                        maxWidth: isMinimized ? '1040px' : '760px', 
+                <div
+                    className="position-relative z-1 w-100 mx-auto"
+                    style={{
+                        maxWidth: isMinimized ? '1040px' : '760px',
                         transition: 'max-width 0.6s',
                         paddingTop: isMobile ? 'calc(68px + env(safe-area-inset-top, 0px))' : '0px'
                     }}
@@ -589,7 +604,7 @@ const Login = () => {
 
                     {/* Mobile Quick Action Link */}
                     <div className="d-lg-none mb-5 d-flex flex-wrap gap-2">
-                        <button 
+                        <button
                             type="button"
                             onClick={handleScrollToLogin}
                             className="btn btn-outline-warning rounded-pill px-4 py-2 fw-semibold d-inline-flex align-items-center gap-2"
@@ -667,7 +682,7 @@ const Login = () => {
 
                                     <div className="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-flex gap-2" style={{ zIndex: 10 }}>
                                         {announcements.map((_, idx) => (
-                                             <div key={idx} style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: idx === currentAnnouncementIndex ? '#fff' : 'rgba(255,255,255,0.4)', transition: 'background-color 0.3s' }}></div>
+                                            <div key={idx} style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: idx === currentAnnouncementIndex ? '#fff' : 'rgba(255,255,255,0.4)', transition: 'background-color 0.3s' }}></div>
                                         ))}
                                     </div>
                                 </>
@@ -1125,9 +1140,8 @@ const Login = () => {
             {/* RIGHT: Login Portal */}
             <div
                 id="login-portal"
-                className={`position-relative d-flex align-items-center justify-content-center bg-white ${
-                    isMinimized && !isMobile ? 'p-0 overflow-hidden' : (isMobile ? 'px-3 px-sm-4 py-5' : 'p-4 p-md-5')
-                }`}
+                className={`position-relative d-flex align-items-center justify-content-center bg-white ${isMinimized && !isMobile ? 'p-0 overflow-hidden' : (isMobile ? 'px-3 px-sm-4 py-5' : 'p-4 p-md-5')
+                    }`}
                 style={{
                     width: isMobile ? '100%' : (isMinimized ? '0%' : '30%'),
                     opacity: isMinimized && !isMobile ? 0 : 1,
@@ -1154,9 +1168,6 @@ const Login = () => {
                     )}
 
                     <div className="mb-4 text-center text-lg-start">
-                        <span className="badge rounded-pill bg-danger bg-opacity-10 text-danger fw-bold text-uppercase px-3 py-1.5 mb-2 d-inline-flex align-items-center gap-1.5" style={{ fontSize: '0.74rem', letterSpacing: '0.04em' }}>
-                            <i className="bi bi-shield-lock-fill"></i> Verified Alumni Access
-                        </span>
                         <h2 className="fw-bold text-dark mb-1" style={{ fontFamily: '"Playfair Display", serif', fontSize: isMobile ? '1.75rem' : '2rem' }}>Welcome Back</h2>
                         <p className="text-muted small mb-0">Sign in to manage your institutional track records and ATS resume.</p>
                     </div>
@@ -1235,14 +1246,14 @@ const Login = () => {
 
             {/* Expanded Announcement Modal */}
             {selectedAnnouncement && (
-                <div 
-                    className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center" 
+                <div
+                    className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
                     style={{ zIndex: 9999, backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(5px)' }}
                     data-bs-backdrop="static"
                     data-bs-keyboard="false"
                 >
-                    <div 
-                        className="bg-white rounded-4 overflow-hidden shadow-lg mx-3 animate-fade-up" 
+                    <div
+                        className="bg-white rounded-4 overflow-hidden shadow-lg mx-3 animate-fade-up"
                         style={{ maxWidth: '600px', width: '100%', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
                         onClick={(e) => e.stopPropagation()}
                     >
@@ -1535,11 +1546,11 @@ const Login = () => {
 
             {/* Forgot / Reset Password Modal */}
             {showForgotModal && (
-                <div 
+                <div
                     className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
                     style={{ zIndex: 10000, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(8px)' }}
                 >
-                    <div 
+                    <div
                         className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up"
                         style={{ maxWidth: '480px', width: '100%', maxHeight: '92vh', overflowY: 'auto' }}
                     >
@@ -1554,9 +1565,9 @@ const Login = () => {
                                     <small className="text-white-50">SOPTracer Self-Service Password Reset</small>
                                 </div>
                             </div>
-                            <button 
-                                type="button" 
-                                className="btn-close btn-close-white" 
+                            <button
+                                type="button"
+                                className="btn-close btn-close-white"
                                 onClick={() => setShowForgotModal(false)}
                                 aria-label="Close"
                             ></button>
@@ -1584,8 +1595,8 @@ const Login = () => {
                                             <span className="input-group-text bg-light border-end-0 text-muted">
                                                 <i className="bi bi-person-fill"></i>
                                             </span>
-                                            <input 
-                                                type="text" 
+                                            <input
+                                                type="text"
                                                 className="form-control border-start-0 ps-0"
                                                 value={forgotIdentifier}
                                                 onChange={(e) => setForgotIdentifier(e.target.value)}
@@ -1597,15 +1608,15 @@ const Login = () => {
                                     </div>
 
                                     <div className="d-flex gap-2 pt-2">
-                                        <button 
-                                            type="button" 
+                                        <button
+                                            type="button"
                                             className="btn btn-light flex-grow-1 fw-semibold text-muted py-2.5 rounded-3"
                                             onClick={() => setShowForgotModal(false)}
                                         >
                                             Cancel
                                         </button>
-                                        <button 
-                                            type="submit" 
+                                        <button
+                                            type="submit"
                                             className="btn text-white fw-bold flex-grow-1 py-2.5 rounded-3 shadow-sm d-flex align-items-center justify-content-center gap-2"
                                             style={{ backgroundColor: '#991b1b' }}
                                             disabled={forgotLoading}
@@ -1631,8 +1642,8 @@ const Login = () => {
                                             <div className="text-muted small">Verification code sent to:</div>
                                             <div className="fw-bold text-dark">{forgotMaskedEmail || forgotEmailTarget}</div>
                                         </div>
-                                        <button 
-                                            type="button" 
+                                        <button
+                                            type="button"
                                             className="btn btn-sm btn-outline-secondary py-1 px-2"
                                             onClick={() => setForgotStep('email')}
                                         >
@@ -1645,8 +1656,8 @@ const Login = () => {
                                             <span>
                                                 <i className="bi bi-terminal-fill me-1"></i> Dev Code: <strong>{forgotDevOtp}</strong>
                                             </span>
-                                            <button 
-                                                type="button" 
+                                            <button
+                                                type="button"
                                                 className="btn btn-link p-0 text-dark fw-bold text-decoration-none small"
                                                 onClick={() => setForgotOtp(forgotDevOtp)}
                                             >
@@ -1658,8 +1669,8 @@ const Login = () => {
                                     <div>
                                         <label className="form-label small fw-bold text-uppercase tracking-wider text-muted d-flex justify-content-between">
                                             <span>6-Digit Verification Code</span>
-                                            <button 
-                                                type="button" 
+                                            <button
+                                                type="button"
                                                 className="btn btn-link p-0 text-decoration-none small text-danger"
                                                 disabled={forgotCooldown > 0 || forgotLoading}
                                                 onClick={handleRequestForgotOtp}
@@ -1667,8 +1678,8 @@ const Login = () => {
                                                 {forgotCooldown > 0 ? `Resend in ${forgotCooldown}s` : 'Resend Code'}
                                             </button>
                                         </label>
-                                        <input 
-                                            type="text" 
+                                        <input
+                                            type="text"
                                             maxLength="6"
                                             className="form-control text-center fw-bold fs-4 py-2 letter-spacing-2"
                                             style={{ letterSpacing: '8px', fontFamily: 'monospace' }}
@@ -1685,7 +1696,7 @@ const Login = () => {
                                             New Password
                                         </label>
                                         <div className="input-group">
-                                            <input 
+                                            <input
                                                 type={showForgotNewPassword ? 'text' : 'password'}
                                                 className="form-control border-end-0"
                                                 value={forgotNewPassword}
@@ -1693,8 +1704,8 @@ const Login = () => {
                                                 placeholder="At least 8 chars, 1 uppercase, 1 digit"
                                                 required
                                             />
-                                            <button 
-                                                type="button" 
+                                            <button
+                                                type="button"
                                                 className="btn btn-outline-secondary border-start-0"
                                                 onClick={() => setShowForgotNewPassword(!showForgotNewPassword)}
                                             >
@@ -1707,7 +1718,7 @@ const Login = () => {
                                         <label className="form-label small fw-bold text-uppercase tracking-wider text-muted">
                                             Confirm New Password
                                         </label>
-                                        <input 
+                                        <input
                                             type="password"
                                             className="form-control"
                                             value={forgotConfirmPassword}
@@ -1737,15 +1748,15 @@ const Login = () => {
                                     </div>
 
                                     <div className="d-flex gap-2 pt-2">
-                                        <button 
-                                            type="button" 
+                                        <button
+                                            type="button"
                                             className="btn btn-light flex-grow-1 fw-semibold text-muted py-2.5 rounded-3"
                                             onClick={() => setForgotStep('email')}
                                         >
                                             Back
                                         </button>
-                                        <button 
-                                            type="submit" 
+                                        <button
+                                            type="submit"
                                             className="btn text-white fw-bold flex-grow-1 py-2.5 rounded-3 shadow-sm d-flex align-items-center justify-content-center gap-2"
                                             style={{ backgroundColor: '#991b1b' }}
                                             disabled={forgotLoading}

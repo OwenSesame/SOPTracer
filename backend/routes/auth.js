@@ -191,12 +191,25 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
     });
 
     if (existingAlumni) {
-      if (existingAlumni.isVerified) {
+      // 1. Account is already approved
+      if (existingAlumni.isVerified && existingAlumni.approvalStatus === 'approved') {
         cleanupUploadedFile();
-        return res.status(400).json({ message: 'An active, verified account already exists with this email or username. Please sign in.' });
+        return res.status(400).json({ 
+          message: 'An active, approved account already exists with this email or username. Please sign in.',
+          approvalStatus: 'approved'
+        });
       }
 
-      // If the user already initiated registration and pressed "Edit Details", update their unverified record!
+      // 2. Account is already submitted and pending admin review
+      if (existingAlumni.isVerified && existingAlumni.approvalStatus === 'pending') {
+        cleanupUploadedFile();
+        return res.status(400).json({ 
+          message: 'An application with this email or username is already under review by the EARIST SOP Administration. Please wait for institutional approval or sign in to check your status.',
+          approvalStatus: 'pending'
+        });
+      }
+
+      // Conflict check against other verified accounts
       const emailConflict = await Alumni.findOne({ 
         _id: { $ne: existingAlumni._id }, 
         email: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
@@ -211,6 +224,65 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       if (emailConflict || usernameConflict) {
         cleanupUploadedFile();
         return res.status(400).json({ message: 'That email or username is already registered and verified by another user.' });
+      }
+
+      // 3. User was previously rejected: allow resubmission with updated proof
+      if (existingAlumni.approvalStatus === 'rejected') {
+        if (!req.file && !existingAlumni.proofDocumentPath) {
+          cleanupUploadedFile();
+          return res.status(400).json({ 
+            message: `Your previous application was not approved: "${existingAlumni.rejectionReason || 'Submitted proof did not match records'}". Please upload an updated proof of affiliation document to resubmit.`,
+            approvalStatus: 'rejected',
+            rejectionReason: existingAlumni.rejectionReason
+          });
+        }
+
+        const salt = await bcrypt.genSalt(12);
+        const hashedPassword = await bcrypt.hash(cleanPassword, salt);
+
+        if (cleanFirstName) existingAlumni.firstName = cleanFirstName;
+        if (cleanMiddleName !== undefined) existingAlumni.middleName = cleanMiddleName;
+        if (cleanLastName) existingAlumni.lastName = cleanLastName;
+        if (cleanUsername) existingAlumni.username = cleanUsername;
+        if (cleanStudentNumber) existingAlumni.studentNumber = cleanStudentNumber;
+        if (birthday && !isNaN(new Date(birthday).getTime())) {
+          existingAlumni.birthday = new Date(birthday);
+        } else if (!existingAlumni.birthday) {
+          existingAlumni.birthday = new Date('2000-01-01');
+        }
+        if (cleanEmail) existingAlumni.email = cleanEmail;
+        if (cleanContact) existingAlumni.contactNumber = cleanContact;
+        if (cleanPassword) existingAlumni.password = hashedPassword;
+        if (cleanProgram) existingAlumni.programTaken = cleanProgram;
+        if (cleanYear) existingAlumni.yearCompleted = cleanYear;
+        if (req.file) {
+          existingAlumni.proofDocumentPath = `/uploads/proofs/${req.file.filename}`;
+        }
+        existingAlumni.approvalStatus = 'pending';
+        existingAlumni.rejectionReason = undefined;
+        existingAlumni.registrationDate = new Date();
+        existingAlumni.requiresPasswordChange = false;
+
+        // On resubmission, always dispatch a fresh verification OTP to verify the user's email
+        const otpCode = crypto.randomInt(100000, 1000000).toString();
+        const otpExpires = new Date(Date.now() + 10 * 60 * 1000);
+        const hashedOtp = await bcrypt.hash(otpCode, 10);
+        existingAlumni.otpCode = hashedOtp;
+        existingAlumni.otpExpires = otpExpires;
+        existingAlumni.otpAttempts = 0;
+        existingAlumni.otpLastSent = new Date();
+        existingAlumni.isVerified = false; // require OTP re-confirmation
+        await existingAlumni.save();
+        const mailRes = await sendOtpEmail(cleanEmail, otpCode, cleanFirstName);
+        return res.status(200).json({
+          message: 'Application resubmitted! Please enter the 6-digit verification code sent to your email.',
+          email: cleanEmail,
+          username: existingAlumni.username,
+          requiresVerification: true,
+          pendingApproval: true,
+          resubmitted: true,
+          ...(mailRes?.simulated || mailRes?.fallback ? { devOtp: otpCode } : {})
+        });
       }
 
       const salt = await bcrypt.genSalt(12);

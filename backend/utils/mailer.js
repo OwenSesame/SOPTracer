@@ -19,18 +19,36 @@ const getTransporter = () => {
     pass.includes('your_gmail_app_password');
 
   if (!isPlaceholder) {
-    transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure,
-      auth: { user, pass },
-      tls: {
-        rejectUnauthorized: false
-      }
-    });
+    if (user.endsWith('@gmail.com') || (host && host.includes('gmail'))) {
+      transporter = nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user, pass },
+        tls: {
+          rejectUnauthorized: false
+        }
+      });
+    } else {
+      transporter = nodemailer.createTransport({
+        host,
+        port,
+        secure,
+        auth: { user, pass },
+        tls: {
+          rejectUnauthorized: false
+        }
+      });
+    }
   }
 
   return transporter;
+};
+
+const getFromAddress = () => {
+  const user = process.env.EMAIL_USER;
+  if (user && user.endsWith('@gmail.com')) {
+    return `"EARIST SOPTracer" <${user}>`;
+  }
+  return process.env.EMAIL_FROM || '"EARIST SOPTracer" <no-reply@soptracer.edu.ph>';
 };
 
 /**
@@ -44,7 +62,7 @@ const getTransporter = () => {
 const sendOtpEmail = async (toEmail, otpCode, recipientName = 'Alumnus') => {
   const mailTransporter = getTransporter();
 
-  const fromAddress = process.env.EMAIL_FROM || '"EARIST SOPTracer" <no-reply@soptracer.edu.ph>';
+  const fromAddress = getFromAddress();
   const subject = `Your SOPTracer Verification Code: ${otpCode}`;
 
   const htmlContent = `
@@ -131,7 +149,8 @@ const logSimulatedEmail = (toEmail, otpCode, recipientName) => {
 
 const sendApprovalEmail = async (toEmail, recipientName, username) => {
   const mailTransporter = getTransporter();
-  const fromAddress = process.env.EMAIL_FROM || '"EARIST SOPTracer" <no-reply@soptracer.edu.ph>';
+  const fromAddress = getFromAddress();
+  const clientUrl = process.env.CLIENT_URL || 'https://soptrace.ragetech.dev';
   const subject = 'Your EARIST SOPTracer Registration Has Been Approved!';
 
   const htmlContent = `
@@ -168,7 +187,7 @@ const sendApprovalEmail = async (toEmail, recipientName, username) => {
             <strong style="font-size: 16px; color: #0f172a;">${username}</strong>
           </div>
           <div style="text-align: center; margin: 24px 0;">
-            <a href="http://localhost:5173/login" class="btn">Sign In to SOPTracer</a>
+            <a href="${clientUrl}/login" class="btn">Sign In to SOPTracer</a>
           </div>
         </div>
         <div class="footer">
@@ -193,7 +212,7 @@ const sendApprovalEmail = async (toEmail, recipientName, username) => {
 
 const sendRejectionEmail = async (toEmail, recipientName, reason) => {
   const mailTransporter = getTransporter();
-  const fromAddress = process.env.EMAIL_FROM || '"EARIST SOPTracer" <no-reply@soptracer.edu.ph>';
+  const fromAddress = getFromAddress();
   const subject = 'Update on Your EARIST SOPTracer Registration';
 
   const htmlContent = `
@@ -249,7 +268,7 @@ const sendRejectionEmail = async (toEmail, recipientName, reason) => {
  */
 const sendPasswordResetEmail = async (toEmail, otpCode, recipientName = 'Alumnus') => {
   const mailTransporter = getTransporter();
-  const fromAddress = process.env.EMAIL_FROM || '"EARIST SOPTracer Security" <no-reply@soptracer.edu.ph>';
+  const fromAddress = getFromAddress();
   const subject = `Your SOPTracer Password Reset Code: ${otpCode}`;
 
   const htmlContent = `

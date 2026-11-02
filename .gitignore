@@ -41,7 +41,9 @@ Thumbs.db
 # Project specific
 SOP-Alumni.zip
 
-data/
+# Root local database directory
+/data/
+!frontend/src/data/**
 backend/uploads/*
 !backend/uploads/default-banner.png
 

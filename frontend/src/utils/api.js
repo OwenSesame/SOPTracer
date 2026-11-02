@@ -13,8 +13,12 @@ export const getApiBaseUrl = () => {
   }
   
   if (typeof window !== 'undefined') {
-    const { protocol, hostname } = window.location;
-    // Default to port 5000 on the same host unless on standard ports
+    const { protocol, hostname, port } = window.location;
+    // If on a domain without explicit development port (e.g. Cloudflare tunnel or reverse proxy)
+    if ((!port || port === '80' || port === '443') && hostname !== 'localhost' && hostname !== '127.0.0.1') {
+      return '';
+    }
+    // Default to port 5000 on the same host for local / LAN dev
     return `${protocol}//${hostname}:5000`;
   }
   
@@ -36,7 +40,10 @@ export const getAnalyticsBaseUrl = () => {
   }
 
   if (typeof window !== 'undefined') {
-    const { protocol, hostname } = window.location;
+    const { protocol, hostname, port } = window.location;
+    if ((!port || port === '80' || port === '443') && hostname !== 'localhost' && hostname !== '127.0.0.1') {
+      return '';
+    }
     return `${protocol}//${hostname}:8000`;
   }
 
@@ -80,8 +87,9 @@ export const resolveFileUrl = (filePath) => {
     return cleanPath;
   }
 
+  const base = getApiBaseUrl();
   const normalized = cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`;
-  return `${getApiBaseUrl()}${normalized}`;
+  return base ? `${base}${normalized}` : normalized;
 };
 
 // Create a pre-configured Axios client

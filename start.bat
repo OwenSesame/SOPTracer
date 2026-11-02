@@ -21,6 +21,9 @@ if errorlevel 1 (
 if not exist "backend\uploads\" (
     mkdir "backend\uploads" >nul 2>&1
 )
+if not exist "backend\uploads\proofs\" (
+    mkdir "backend\uploads\proofs" >nul 2>&1
+)
 if not exist "backend\.env" (
     if exist "backend\.env.example" (
         echo [INFO] Creating backend\.env from .env.example...
