@@ -662,7 +662,7 @@ const Login = () => {
                                     style={{
                                         width: '55%',
                                         flexShrink: 0,
-                                        backgroundImage: `url(${announcements[currentAnnouncementIndex].imagePath})`,
+                                        backgroundImage: `url(${resolveFileUrl(announcements[currentAnnouncementIndex].imagePath)})`,
                                         backgroundSize: 'cover',
                                         backgroundPosition: 'center',
                                         backgroundColor: 'rgba(0,0,0,0.1)'
@@ -1258,7 +1258,7 @@ const Login = () => {
                         onClick={(e) => e.stopPropagation()}
                     >
                         {selectedAnnouncement.imagePath && (
-                            <img src={selectedAnnouncement.imagePath} alt={selectedAnnouncement.title} className="w-100" style={{ height: '250px', objectFit: 'cover' }} />
+                            <img src={resolveFileUrl(selectedAnnouncement.imagePath)} alt={selectedAnnouncement.title} className="w-100" style={{ height: '250px', objectFit: 'cover' }} />
                         )}
                         <div className="p-4 p-md-5 overflow-auto custom-scroll" style={{ flex: 1 }}>
                             <div className="d-flex justify-content-between align-items-start mb-4">

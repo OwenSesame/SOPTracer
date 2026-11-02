@@ -555,15 +555,17 @@ const Dashboard = () => {
     formData.append('image', file);
 
     try {
+      const token = localStorage.getItem('token');
       const res = await axios.post(`${API_BASE_URL}/api/admin/upload-image`, formData, {
         headers: {
-          Authorization: `Bearer ${localStorage.getItem('token')}`,
+          Authorization: `Bearer ${token}`,
           'Content-Type': 'multipart/form-data'
         }
       });
-      // Use dynamic base URL
-      const fullUrl = `${API_BASE_URL}${res.data.imageUrl}`;
-      setAnnouncementForm(prev => ({ ...prev, imagePath: fullUrl }));
+      // Store relative path in state so it works seamlessly on any domain/origin
+      const relativePath = res.data.imageUrl;
+      setAnnouncementForm(prev => ({ ...prev, imagePath: relativePath }));
+      toast.success('Image uploaded successfully!');
     } catch (err) {
       toast.error(`Image Upload Failed: ${err.response?.data?.message || err.message}`);
     } finally {
@@ -2105,7 +2107,7 @@ const Dashboard = () => {
                     <div key={idx} className="col-lg-4 col-md-6">
                       <div className="card h-100 border-0 shadow-sm glass-card overflow-hidden">
                         {ann.imagePath && (
-                          <img src={ann.imagePath} alt={ann.title} className="card-img-top" style={{ height: '160px', objectFit: 'cover' }} />
+                          <img src={resolveFileUrl(ann.imagePath)} alt={ann.title} className="card-img-top" style={{ height: '160px', objectFit: 'cover' }} />
                         )}
                         <div className="card-body">
                           <div className="d-flex justify-content-between align-items-start mb-2">
@@ -2760,15 +2762,40 @@ const Dashboard = () => {
                     <textarea className="form-control" rows="5" required value={announcementForm.content} onChange={e => setAnnouncementForm({ ...announcementForm, content: e.target.value })} placeholder="Write the announcement details here..."></textarea>
                   </div>
                   <div className="mb-3">
-                    <label className="form-label fw-bold text-secondary">Image (URL or Upload)</label>
+                    <label className="form-label fw-bold text-secondary">Announcement Poster / Image</label>
                     <div className="input-group mb-2">
-                      <input type="url" className="form-control" value={announcementForm.imagePath} onChange={e => setAnnouncementForm({ ...announcementForm, imagePath: e.target.value })} placeholder="https://example.com/image.png or upload a local file" />
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        value={announcementForm.imagePath} 
+                        onChange={e => setAnnouncementForm({ ...announcementForm, imagePath: e.target.value })} 
+                        placeholder="Paste image URL (e.g. https://...) or click Upload File" 
+                      />
                       <input type="file" ref={imageInputRef} style={{ display: 'none' }} accept="image/jpeg, image/png, image/webp" onChange={handleImageUpload} />
                       <button type="button" onClick={() => imageInputRef.current.click()} disabled={imageUploading} className="btn btn-outline-secondary">
                         {imageUploading ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> : <><i className="bi bi-upload me-2"></i>Upload File</>}
                       </button>
                     </div>
-                    <div className="form-text">You can either paste an external link or upload a local .jpg/.png file. Uploading is recommended for offline setups.</div>
+                    {announcementForm.imagePath && (
+                      <div className="mt-2 position-relative d-inline-block rounded-3 overflow-hidden border shadow-sm" style={{ maxWidth: '240px' }}>
+                        <img 
+                          src={resolveFileUrl(announcementForm.imagePath)} 
+                          alt="Announcement Preview" 
+                          className="img-fluid rounded-3" 
+                          style={{ maxHeight: '140px', objectFit: 'cover', width: '100%' }} 
+                        />
+                        <button 
+                          type="button" 
+                          className="btn btn-sm btn-danger position-absolute top-0 end-0 m-1 rounded-circle p-1 d-flex align-items-center justify-content-center shadow-sm"
+                          style={{ width: '24px', height: '24px', lineHeight: 1 }}
+                          onClick={() => setAnnouncementForm(prev => ({ ...prev, imagePath: '' }))}
+                          title="Remove image"
+                        >
+                          <i className="bi bi-x"></i>
+                        </button>
+                      </div>
+                    )}
+                    <div className="form-text">You can either paste an external image link or upload a local .jpg/.png/.webp file.</div>
                   </div>
                   <div className="mb-3">
                     <label className="form-label fw-bold text-secondary">Action Link URL (Optional)</label>

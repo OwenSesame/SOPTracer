@@ -1122,20 +1122,17 @@ router.post('/announcements', adminAuth, async (req, res) => {
 
 // @route   POST /api/admin/upload-image
 // @desc    Upload an image for an announcement
-router.post('/upload-image', adminAuth, uploadImage.single('image'), async (req, res) => {
-  try {
-    if (req.user.role !== 'admin') {
-      return res.status(403).json({ message: 'Access denied.' });
+router.post('/upload-image', adminAuth, (req, res) => {
+  uploadImage.single('image')(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ message: err.message || 'Error uploading image' });
     }
     if (!req.file) {
       return res.status(400).json({ message: 'No file uploaded or invalid file format.' });
     }
     const imageUrl = `/uploads/${req.file.filename}`;
     res.json({ imageUrl });
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server Error');
-  }
+  });
 });
 
 // @route   PUT /api/admin/announcements/:id
