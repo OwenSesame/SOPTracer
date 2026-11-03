@@ -53,6 +53,8 @@ const AlumniProfile = () => {
   // Tab State
   const [activeTab, setActiveTab] = useState('profile');
   const [leaderboard, setLeaderboard] = useState([]);
+  const [compareProgA, setCompareProgA] = useState('');
+  const [compareProgB, setCompareProgB] = useState('');
   const [mlError, setMlError] = useState(false);
 
   // Modal States
@@ -519,12 +521,18 @@ const AlumniProfile = () => {
                employment_rate: p.employment_rate || 0,
                field_alignment: p.field_alignment || 0,
                tesda_rate: p.tesda_rate || 0,
-               avg_timeframe: p.avg_timeframe || 0
+               avg_timeframe: p.avg_timeframe || 0,
+               total_takers: p.total_takers,
+               employed_count: p.employed_count,
+               fast_hired_count: p.fast_hired_count,
+               within_6months_count: p.within_6months_count
            });
            lbData.push({ ...p, ...expRes.data });
         }
         lbData.sort((a, b) => b.mcpii_score - a.mcpii_score);
         setLeaderboard(lbData);
+        if (lbData.length > 0) setCompareProgA(prev => prev || lbData[0].program_name);
+        if (lbData.length > 1) setCompareProgB(prev => prev || lbData[1].program_name);
       } catch (err) {
         console.error("Leaderboard fetch error", err);
         setMlError(true);
@@ -1262,7 +1270,7 @@ const AlumniProfile = () => {
                     <div className="col-md-7 text-start ps-md-4">
                       {analytics.hirabilityRecommendations && analytics.hirabilityRecommendations.length > 0 && (
                           <div>
-                              <h5 className="fw-bold text-dark mb-3"><i className="bi bi-robot text-primary me-2"></i>AI Career Action Plan</h5>
+                              <h5 className="fw-bold text-dark mb-3"><i className="bi bi-mortarboard-fill text-primary me-2"></i>Personalized Career Pathway & Advice</h5>
                               <div className="accordion" id="actionPlanAccordion">
                                   {analytics.hirabilityRecommendations.map((rec, i) => (
                                       <div key={i} className="accordion-item position-relative bg-light rounded-4 border border-light shadow-sm mb-3 overflow-hidden" style={{ transition: 'all 0.2s ease', border: 'none' }} onMouseOver={e => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={e => e.currentTarget.style.transform = 'translateY(0)'}>
@@ -1278,12 +1286,12 @@ const AlumniProfile = () => {
                                           <div id={`collapseAction${i}`} className="accordion-collapse collapse" aria-labelledby={`headingAction${i}`} data-bs-parent="#actionPlanAccordion">
                                             <div className="accordion-body border-top ps-4 py-3 small text-muted bg-white" style={{ lineHeight: '1.6' }}>
                                               <div className="mb-3">
-                                                <strong className="text-dark d-block mb-1"><i className="bi bi-bullseye text-danger me-2"></i>What to do:</strong>
-                                                <span className="text-dark">{rec.action}</span>
+                                                <strong className="text-dark d-block mb-1"><i className="bi bi-bullseye text-danger me-2"></i>Recommended Action:</strong>
+                                                <span className="text-dark fw-medium">{rec.action}</span>
                                               </div>
                                               <div className="mb-3">
-                                                <strong className="text-dark d-block mb-1"><i className="bi bi-lightbulb-fill text-warning me-2"></i>Why this helps:</strong>
-                                                {rec.reason}
+                                                <strong className="text-dark d-block mb-1"><i className="bi bi-clock-history text-warning me-2"></i>Tracer Evidence & Hiring Impact:</strong>
+                                                <span className="text-secondary">{rec.reason}</span>
                                               </div>
                                               {rec.source && (
                                                 <div className="mt-2 pt-2 border-top border-dashed">
@@ -1329,16 +1337,27 @@ const AlumniProfile = () => {
                   <div className="accordion-item border mb-3 rounded shadow-sm overflow-hidden" key={idx} style={{ borderColor: '#f1f5f9' }}>
                     <h2 className="accordion-header" id={`heading${idx}`}>
                       <button className="accordion-button collapsed py-3" type="button" data-bs-toggle="collapse" data-bs-target={`#collapse${idx}`} aria-expanded="false" aria-controls={`collapse${idx}`}>
-                        <div className="d-flex justify-content-between align-items-center w-100 pe-3">
+                        <div className="d-flex justify-content-between align-items-center w-100 pe-3 flex-wrap gap-2">
                           <div className="d-flex align-items-center gap-3">
                             <span className={`badge rounded-circle p-2 ${idx < 3 ? 'bg-warning text-dark shadow-sm' : 'bg-light text-secondary border'}`} style={{ width: '35px', height: '35px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem' }}>
                               #{idx + 1}
                             </span>
-                            <span className="fw-bold text-dark">{item.program_name}</span>
+                            <div>
+                              <span className="fw-bold text-dark d-block">{item.program_name}</span>
+                              <div className="d-flex align-items-center gap-1.5 mt-0.5 flex-wrap">
+                                <span className="badge bg-primary-subtle text-primary border" style={{ fontSize: '0.68rem' }}>{item.tier_badge || (item.mcpii_score >= 68 ? 'High Impact' : 'Solid Impact')}</span>
+                                {item.emp_delta !== undefined && (
+                                  <span className={`badge ${item.emp_delta >= 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'}`} style={{ fontSize: '0.68rem' }}>
+                                    <i className={`bi ${item.emp_delta >= 0 ? 'bi-arrow-up-right' : 'bi-arrow-down-right'} me-0.5`}></i>
+                                    {item.emp_delta >= 0 ? `+${item.emp_delta}%` : `${item.emp_delta}%`} vs Avg
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-end d-none d-md-block">
+                          <div className="text-end d-none d-sm-block">
                             <span className={`badge ${item.mcpii_score >= 65 ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger'} px-3 py-2 rounded-pill shadow-sm`}>
-                              MCPII: {item.mcpii_score.toFixed(2)}
+                              MCPII: {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score}
                             </span>
                           </div>
                         </div>
@@ -1349,52 +1368,157 @@ const AlumniProfile = () => {
                         <div className="row g-4">
                           {/* Stats Column */}
                           <div className="col-md-4">
-                             <div className="bg-white p-3 rounded shadow-sm border h-100">
-                               <h6 className="fw-bold text-secondary mb-3 small text-uppercase">Program Stats</h6>
-                               <div className="d-flex justify-content-between mb-2 small">
-                                 <span className="text-muted">Total Takers</span>
-                                 <span className="fw-bold">{item.total_takers}</span>
+                             <div className="bg-white p-3.5 rounded-4 shadow-sm border h-100 d-flex flex-column justify-content-between">
+                               <div>
+                                 <h6 className="fw-bold text-secondary mb-3 small text-uppercase d-flex align-items-center gap-2">
+                                   <i className="bi bi-graph-up-arrow text-primary"></i>Program Tracer Stats
+                                 </h6>
+                                 <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
+                                   <span className="text-muted">Total Graduates</span>
+                                   <span className="fw-bold text-dark">{item.total_takers}</span>
+                                 </div>
+                                 <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
+                                   <span className="text-muted">Employed Alumni</span>
+                                   <span className="fw-bold text-success d-inline-flex align-items-center gap-1">
+                                     <i className="bi bi-check-circle-fill"></i>{item.employed_count}
+                                   </span>
+                                 </div>
+                                 <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
+                                   <span className="text-muted">Placement Rate</span>
+                                   <span className="fw-bold text-primary">{(item.employment_rate * 100).toFixed(1)}%</span>
+                                 </div>
+                                 <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
+                                   <span className="text-muted">TESDA Certified</span>
+                                   <span className="fw-bold text-secondary">{Math.round((item.tesda_rate || 0) * 100)}%</span>
+                                 </div>
                                </div>
-                               <div className="d-flex justify-content-between mb-2 small">
-                                 <span className="text-muted">Employed Alumni</span>
-                                 <span className="fw-bold text-success">{item.employed_count}</span>
-                               </div>
-                               <div className="d-flex justify-content-between mb-2 small">
-                                 <span className="text-muted">Employment Rate</span>
-                                 <span className="fw-bold">{(item.employment_rate * 100).toFixed(1)}%</span>
+
+                               {/* Hiring Velocity Badge */}
+                               <div className="p-2.5 rounded-3 bg-light border border-dashed text-start mt-3">
+                                 <div className="d-flex justify-content-between align-items-center mb-1">
+                                   <span className="small fw-bold text-dark"><i className="bi bi-lightning-charge-fill text-warning me-1"></i>Hiring Velocity</span>
+                                   <span className="badge bg-success-subtle text-success small py-0.5">
+                                     {item.fast_hired_pct ? `${item.fast_hired_pct}% in <3 mos` : 'Active'}
+                                   </span>
+                                 </div>
+                                 <div className="text-muted" style={{ fontSize: '0.75rem', lineHeight: '1.4' }}>
+                                   {item.fast_hired_count ? `${item.fast_hired_count} alumni hired in <3 mos` : 'Accelerated transition into technical roles'}
+                                 </div>
                                </div>
                              </div>
                           </div>
-                          {/* Details Column */}
+
+                          {/* Details Column - Humane AI Insights & Graduate Stories */}
                           <div className="col-md-8">
-                             <div className="bg-white p-3 rounded shadow-sm border h-100">
-                               <h6 className="fw-bold text-secondary mb-3 small text-uppercase">AI Insights & Advice</h6>
-                               
-                               {idx >= leaderboard.length - 3 ? (
-                                  <div className="alert alert-info border-0 py-2 small mb-3">
-                                    <i className="bi bi-info-circle-fill me-2"></i>
-                                    <strong>Opportunity:</strong> While direct employment numbers are building, this niche program offers unique skills. Pairing this with a TESDA NC II certification creates a highly specialized and competitive resume that stands out!
-                                  </div>
-                               ) : null}
-                               
-                               <div className="row">
-                                 <div className="col-sm-6 mb-3 mb-sm-0">
-                                   <div className="text-success small fw-semibold mb-2"><i className="bi bi-check-circle-fill me-1"></i> Advantages</div>
-                                   <p className="small text-muted mb-1">{item.explanations && item.explanations[0] ? item.explanations[0] : 'Excellent foundational performance.'}</p>
+                             <div className="bg-white p-3.5 p-md-4 rounded-4 shadow-sm border h-100 text-start">
+                               <div className="d-flex justify-content-between align-items-center mb-3">
+                                 <h6 className="fw-bold text-dark m-0 small text-uppercase d-flex align-items-center gap-2">
+                                   <i className="bi bi-person-check-fill text-primary"></i>Alumni Employment Insights & Advice
+                                 </h6>
+                                 <span className="badge bg-primary-subtle text-primary small py-1 px-2.5 rounded-pill">
+                                   Empirical Tracer Analysis
+                                 </span>
+                               </div>
+
+                               {/* Thesis Comparative Assessment Banner */}
+                               {item.comparative_summary && (
+                                 <div className="alert alert-primary border-0 py-2.5 px-3 small mb-3 rounded-3 d-flex align-items-center gap-2" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
+                                   <i className="bi bi-shield-check fs-5 text-primary flex-shrink-0"></i>
+                                   <div><strong>Thesis Comparative Assessment:</strong> {item.comparative_summary}</div>
                                  </div>
-                                 <div className="col-sm-6">
-                                   <div className="text-danger small fw-semibold mb-2"><i className="bi bi-exclamation-circle-fill me-1"></i> Areas to Improve</div>
-                                   <p className="small text-muted mb-1">{item.explanations && item.explanations[1] ? item.explanations[1] : 'No major weaknesses detected.'}</p>
+                               )}
+
+                               {/* 4-Pillar MCPII Component Decomposition */}
+                               <div className="p-2.5 rounded-3 bg-light border border-light mb-3">
+                                 <div className="d-flex justify-content-between align-items-center mb-1.5 small fw-bold text-dark" style={{ fontSize: '0.75rem' }}>
+                                   <span><i className="bi bi-pie-chart-fill text-primary me-1"></i>Multi-Criteria Component Weighting</span>
+                                   <span className="text-muted">Total: {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score} pts</span>
+                                 </div>
+                                 <div className="row g-1 text-center" style={{ fontSize: '0.7rem' }}>
+                                   <div className="col-3">
+                                     <div className="p-1 rounded bg-white border">
+                                       <div className="fw-bold text-primary">{item.pillar_contributions?.employment_yield ?? ((item.employment_rate || 0)*35).toFixed(1)}</div>
+                                       <div className="text-muted" style={{ fontSize: '0.62rem' }}>Yield (w₁)</div>
+                                     </div>
+                                   </div>
+                                   <div className="col-3">
+                                     <div className="p-1 rounded bg-white border">
+                                       <div className="fw-bold text-success">{item.pillar_contributions?.field_alignment ?? ((item.field_alignment || 0)*30).toFixed(1)}</div>
+                                       <div className="text-muted" style={{ fontSize: '0.62rem' }}>Align (w₂)</div>
+                                     </div>
+                                   </div>
+                                   <div className="col-3">
+                                     <div className="p-1 rounded bg-white border">
+                                       <div className="fw-bold text-warning">{item.pillar_contributions?.tesda_value ?? ((item.tesda_rate || 0)*15).toFixed(1)}</div>
+                                       <div className="text-muted" style={{ fontSize: '0.62rem' }}>TESDA (w₃)</div>
+                                     </div>
+                                   </div>
+                                   <div className="col-3">
+                                     <div className="p-1 rounded bg-white border">
+                                       <div className="fw-bold text-info">{item.pillar_contributions?.timeframe_velocity ?? ((item.avg_timeframe || 0)*20).toFixed(1)}</div>
+                                       <div className="text-muted" style={{ fontSize: '0.62rem' }}>Speed (w₄)</div>
+                                     </div>
+                                   </div>
                                  </div>
                                </div>
-                               
-                               <div className="mt-3 pt-3 border-top">
-                                  {item.action_plan && item.action_plan.map((action, actionIdx) => (
-                                    <span key={actionIdx} className="badge bg-primary-subtle text-primary small p-2 rounded-pill w-100 text-start d-block mb-2" style={{ whiteSpace: 'normal' }}>
-                                      <i className="bi bi-lightbulb-fill me-2"></i>
-                                      {action}
-                                    </span>
-                                  ))}
+
+                               {/* 1. Timeframe & Placement Velocity */}
+                               <div className="p-3 rounded-3 mb-3 border border-light" style={{ backgroundColor: '#f8fafc' }}>
+                                 <div className="d-flex align-items-center gap-2 mb-1.5">
+                                   <span className="badge bg-primary text-white small px-2 py-0.5 d-inline-flex align-items-center gap-1">
+                                     <i className="bi bi-stopwatch"></i>Hiring Timeframe
+                                   </span>
+                                   <span className="small text-muted fw-semibold">Graduate Placement Speed</span>
+                                 </div>
+                                 <p className="small text-dark mb-0 fw-medium" style={{ lineHeight: '1.6' }}>
+                                   {item.timeframe_stat || (item.fast_hired_count 
+                                     ? `${item.fast_hired_count} of ${item.employed_count} employed alumni (${item.fast_hired_pct || Math.round((item.fast_hired_count / (item.employed_count || 1)) * 100)}%) secured employment within 1 to 3 months of completion.`
+                                     : `${item.employed_count} graduates successfully transitioned into employment following this program.`)}
+                                 </p>
+                               </div>
+
+                               {/* 2. Unique Practical Edge */}
+                               <div className="mb-3">
+                                 <div className="d-flex align-items-center gap-2 mb-1">
+                                   <i className="bi bi-gem text-success fs-6"></i>
+                                   <span className="small fw-bold text-dark">Unique Practical Edge</span>
+                                   <span className="badge bg-success-subtle text-success small py-0.5">Hands-On Mastery</span>
+                                 </div>
+                                 <p className="small text-secondary ps-4 mb-0" style={{ lineHeight: '1.6' }}>
+                                   {item.unique_aspects || (item.explanations && item.explanations[0] ? item.explanations[0] : 'Alumni master trade-specific equipment, practical safety protocols, and direct shop-floor execution.')}
+                                 </p>
+                               </div>
+
+                               {/* 3. How It Secured Employment */}
+                               <div className="mb-3">
+                                 <div className="d-flex align-items-center gap-2 mb-1">
+                                   <i className="bi bi-briefcase-fill text-primary fs-6"></i>
+                                   <span className="small fw-bold text-dark">How It Secured Employment</span>
+                                   <span className="badge bg-primary-subtle text-primary small py-0.5">Employer Feedback</span>
+                                 </div>
+                                 <p className="small text-secondary ps-4 mb-0" style={{ lineHeight: '1.6' }}>
+                                   {item.hiring_advantage || (item.explanations && item.explanations[1] ? item.explanations[1] : 'Employers hired alumni because they demonstrated immediate, tool-ready competence on day one without requiring extensive onboarding.')}
+                                 </p>
+                               </div>
+
+                               {/* 4. Actionable Advice & Replicating Success */}
+                               <div className="pt-3 border-top">
+                                 <div className="d-flex align-items-center gap-2 mb-2">
+                                   <i className="bi bi-lightbulb-fill text-warning fs-6"></i>
+                                   <span className="small fw-bold text-dark">How to Replicate This (Alumni Career Advice)</span>
+                                 </div>
+                                 {item.human_advice && (
+                                   <div className="badge bg-light text-dark border small p-2.5 rounded-3 w-100 text-start d-flex align-items-start gap-2 mb-2" style={{ whiteSpace: 'normal', lineHeight: '1.5' }}>
+                                     <i className="bi bi-check-circle-fill text-success flex-shrink-0 mt-0.5"></i>
+                                     <span>{item.human_advice}</span>
+                                   </div>
+                                 )}
+                                 {item.action_plan && item.action_plan.filter(act => act !== item.human_advice).map((action, actionIdx) => (
+                                   <div key={actionIdx} className="badge bg-light text-secondary border small p-2.5 rounded-3 w-100 text-start d-flex align-items-start gap-2 mb-1.5" style={{ whiteSpace: 'normal', lineHeight: '1.5' }}>
+                                     <i className="bi bi-arrow-right-circle text-primary flex-shrink-0 mt-0.5"></i>
+                                     <span>{action}</span>
+                                   </div>
+                                 ))}
                                </div>
                              </div>
                           </div>

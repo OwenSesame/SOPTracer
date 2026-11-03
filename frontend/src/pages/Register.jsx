@@ -50,7 +50,7 @@ const Register = () => {
     const queryEmail = searchParams.get('verify');
     const cachedEmail = localStorage.getItem('pending_verification_email');
     const targetEmail = queryEmail || cachedEmail;
-    
+
     if (targetEmail) {
       setOtpEmail(targetEmail);
       setManualEmail(targetEmail);
@@ -368,7 +368,7 @@ const Register = () => {
     <div className="min-vh-100 py-4 py-md-5" style={{ backgroundColor: '#eaedf2' }}>
       <div className="container">
         <div className="registration-wrapper" style={{ maxWidth: '780px', margin: '0 auto' }}>
-          
+
           {error && (
             <div className="alert alert-danger alert-dismissible fade show shadow-sm mb-4" role="alert">
               <i className="bi bi-exclamation-triangle-fill me-2"></i>
@@ -384,7 +384,7 @@ const Register = () => {
               <button type="button" className="btn-close" onClick={() => setInfoMessage('')} aria-label="Close"></button>
             </div>
           )}
-          
+
           <div className="text-center mb-4">
             <div className="d-flex justify-content-center align-items-center gap-3 mb-3">
               <img src="/img/earist.png" alt="earist-logo" style={{ height: '80px', width: 'auto', objectFit: 'contain' }} />
@@ -416,8 +416,8 @@ const Register = () => {
                         Editing registration details for <strong>{otpEmail}</strong>.
                       </span>
                     </div>
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       className="btn btn-sm btn-primary fw-semibold px-3 py-1 shadow-sm mt-1 mt-sm-0"
                       onClick={() => {
                         setStep('otp');
@@ -451,7 +451,7 @@ const Register = () => {
 
                 <div className="row g-3 mb-3">
                   <div className="col-md-6">
-                    <label className="form-label fw-medium small">Desired Username</label>
+                    <label className="form-label fw-medium small">Username</label>
                     <div className="input-group">
                       <span className="input-group-text text-secondary" style={{ backgroundColor: '#f1f5f9' }}><i className="bi bi-person"></i></span>
                       <input type="text" name="username" className="form-control" placeholder="e.g., juandelacruz" required autoComplete="off" value={formData.username} onChange={handleChange} />
@@ -485,15 +485,15 @@ const Register = () => {
                   <label className="form-label fw-medium small">Account Password</label>
                   <div className="input-group">
                     <span className="input-group-text text-secondary" style={{ backgroundColor: '#f1f5f9' }}><i className="bi bi-lock"></i></span>
-                    <input 
-                      type="password" 
-                      name="password" 
-                      className="form-control" 
-                      placeholder="Min 8 characters, 1 uppercase & 1 number (or 'password123')" 
-                      autoComplete="new-password" 
+                    <input
+                      type="password"
+                      name="password"
+                      className="form-control"
+                      placeholder="Min 8 characters, 1 uppercase & 1 number (or 'password123')"
+                      autoComplete="new-password"
                       required
-                      value={formData.password} 
-                      onChange={handleChange} 
+                      value={formData.password}
+                      onChange={handleChange}
                     />
                   </div>
                 </div>
@@ -506,11 +506,11 @@ const Register = () => {
                 <div className="row g-3 mb-3">
                   <div className="col-md-8">
                     <label className="form-label fw-medium small">SOP Vocational Program Attended / Completed</label>
-                    <select 
-                      name="program_taken" 
-                      className="form-select" 
-                      required 
-                      value={formData.program_taken} 
+                    <select
+                      name="program_taken"
+                      className="form-select"
+                      required
+                      value={formData.program_taken}
                       onChange={handleChange}
                     >
                       <option value="">-- Select Your SOP Vocational Track --</option>
@@ -521,11 +521,11 @@ const Register = () => {
                   </div>
                   <div className="col-md-4">
                     <label className="form-label fw-medium small">Year Attended / Completed</label>
-                    <select 
-                      name="year_completed" 
-                      className="form-select" 
-                      required 
-                      value={formData.year_completed} 
+                    <select
+                      name="year_completed"
+                      className="form-select"
+                      required
+                      value={formData.year_completed}
                       onChange={handleChange}
                     >
                       {yearOptions.map((yr) => (
@@ -579,10 +579,10 @@ const Register = () => {
                   {proofPreview && (
                     <div className="mt-3 p-2 bg-white rounded border d-inline-block">
                       <span className="small text-muted d-block mb-1">Document Preview:</span>
-                      <img 
-                        src={proofPreview} 
-                        alt="Proof preview" 
-                        style={{ maxHeight: '140px', maxWidth: '100%', objectFit: 'contain', borderRadius: '4px' }} 
+                      <img
+                        src={proofPreview}
+                        alt="Proof preview"
+                        style={{ maxHeight: '140px', maxWidth: '100%', objectFit: 'contain', borderRadius: '4px' }}
                       />
                     </div>
                   )}
@@ -655,7 +655,7 @@ const Register = () => {
           {step === 'otp' && (
             <div className="card p-4 p-md-5 bg-white rounded-4 position-relative overflow-hidden text-center" style={{ border: '1px solid #cbd5e1', boxShadow: '0 10px 30px -5px rgba(15, 23, 42, 0.08)' }}>
               <div className="position-absolute top-0 start-0 w-100" style={{ height: '5px', backgroundColor: '#991b1b' }}></div>
-              
+
               <div className="d-flex justify-content-start mb-2">
                 <button
                   type="button"
@@ -668,12 +668,12 @@ const Register = () => {
 
               {/* Centered Security Shield Icon Badge */}
               <div className="d-flex justify-content-center mb-3">
-                <div 
+                <div
                   className="rounded-circle d-flex align-items-center justify-content-center shadow-sm"
-                  style={{ 
-                    width: '76px', 
-                    height: '76px', 
-                    backgroundColor: '#fee2e2', 
+                  style={{
+                    width: '76px',
+                    height: '76px',
+                    backgroundColor: '#fee2e2',
                     color: '#991b1b',
                     border: '2px solid #fecaca'
                   }}
@@ -693,8 +693,8 @@ const Register = () => {
                   <div className="d-inline-flex align-items-center gap-2 px-3 py-1.5 bg-light border rounded-pill shadow-sm">
                     <i className="bi bi-envelope-at-fill text-danger"></i>
                     <strong className="text-dark">{otpEmail}</strong>
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       className="btn btn-sm btn-link text-muted p-0 ms-1 text-decoration-none"
                       title="Change email"
                       onClick={() => {
@@ -786,8 +786,8 @@ const Register = () => {
                   </div>
                 </div>
 
-                <button 
-                  type="submit" 
+                <button
+                  type="submit"
                   className="btn btn-danger w-100 py-3 fw-bold shadow-sm mb-3"
                   style={{ backgroundColor: '#991b1b', borderColor: '#991b1b' }}
                   disabled={loading || otpCode.length !== 6}
@@ -842,12 +842,12 @@ const Register = () => {
             <div className="card p-4 p-md-5 bg-white rounded-4 position-relative overflow-hidden text-center" style={{ border: '1px solid #cbd5e1', boxShadow: '0 10px 30px -5px rgba(15, 23, 42, 0.08)' }}>
               <div className="position-absolute top-0 start-0 w-100" style={{ height: '5px', backgroundColor: '#f59e0b' }}></div>
               <div className="d-flex justify-content-center mb-3">
-                <div 
+                <div
                   className="rounded-circle d-flex align-items-center justify-content-center shadow-sm"
-                  style={{ 
-                    width: '76px', 
-                    height: '76px', 
-                    backgroundColor: '#fef3c7', 
+                  style={{
+                    width: '76px',
+                    height: '76px',
+                    backgroundColor: '#fef3c7',
                     color: '#d97706',
                     border: '2px solid #fde68a'
                   }}
@@ -882,12 +882,12 @@ const Register = () => {
             <div className="card p-4 p-md-5 bg-white rounded-4 position-relative overflow-hidden text-center" style={{ border: '1px solid #cbd5e1', boxShadow: '0 10px 30px -5px rgba(15, 23, 42, 0.08)' }}>
               <div className="position-absolute top-0 start-0 w-100" style={{ height: '5px', backgroundColor: '#10b981' }}></div>
               <div className="d-flex justify-content-center mb-3">
-                <div 
+                <div
                   className="rounded-circle d-flex align-items-center justify-content-center shadow-sm"
-                  style={{ 
-                    width: '76px', 
-                    height: '76px', 
-                    backgroundColor: '#d1fae5', 
+                  style={{
+                    width: '76px',
+                    height: '76px',
+                    backgroundColor: '#d1fae5',
                     color: '#059669',
                     border: '2px solid #a7f3d0'
                   }}
@@ -903,8 +903,8 @@ const Register = () => {
                 <span className="visually-hidden">Loading...</span>
               </div>
               <p className="text-muted small">Redirecting to your alumni profile dashboard...</p>
-              <button 
-                type="button" 
+              <button
+                type="button"
                 className="btn btn-success px-4 py-2 fw-semibold mt-2"
                 onClick={() => navigate('/profile')}
               >

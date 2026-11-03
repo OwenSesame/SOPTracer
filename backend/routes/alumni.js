@@ -423,6 +423,34 @@ router.get('/leaderboard', auth, async (req, res) => {
           employedCount: { 
             $sum: { $cond: [{ $eq: ['$alumniData.employmentStatus', 'Employed'] }, 1, 0] } 
           },
+          fastHiredCount: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+                    { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months']] }
+                  ]
+                },
+                1,
+                0
+              ]
+            }
+          },
+          within6MonthsCount: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+                    { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months', '3-6_months']] }
+                  ]
+                },
+                1,
+                0
+              ]
+            }
+          },
           totalFieldRelevance: { $sum: '$alumniData.fieldRelevance' },
           tesdaCount: { 
             $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] } 
@@ -448,6 +476,8 @@ router.get('/leaderboard', auth, async (req, res) => {
           program_name: '$_id',
           total_takers: '$totalAlumni',
           employed_count: '$employedCount',
+          fast_hired_count: '$fastHiredCount',
+          within_6months_count: '$within6MonthsCount',
           employment_rate: { $divide: ['$employedCount', '$totalAlumni'] },
           field_alignment: { $divide: [{ $divide: ['$totalFieldRelevance', '$totalAlumni'] }, 5] },
           tesda_rate: { $divide: ['$tesdaCount', '$totalAlumni'] },

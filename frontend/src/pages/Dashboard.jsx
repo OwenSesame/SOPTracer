@@ -21,6 +21,8 @@ const Dashboard = () => {
   // Impact Engine States
   const [modelDiagnostics, setModelDiagnostics] = useState(null);
   const [leaderboard, setLeaderboard] = useState([]);
+  const [compareProgA, setCompareProgA] = useState('');
+  const [compareProgB, setCompareProgB] = useState('');
   const [mlError, setMlError] = useState(false);
   const [showDefenseStats, setShowDefenseStats] = useState(false);
 
@@ -266,7 +268,10 @@ const Dashboard = () => {
       });
       if (res.data) {
         setModelDiagnostics(res.data.modelDiagnostics);
-        setLeaderboard(res.data.leaderboard || []);
+        const lb = res.data.leaderboard || [];
+        setLeaderboard(lb);
+        if (lb.length > 0) setCompareProgA(prev => prev || lb[0].program_name);
+        if (lb.length > 1) setCompareProgB(prev => prev || lb[1].program_name);
         setMlError(false);
         toast.success('Machine Learning diagnostics re-synchronized!');
       }
@@ -302,7 +307,10 @@ const Dashboard = () => {
           });
           if (impactAnalyticsRes.data) {
             setModelDiagnostics(impactAnalyticsRes.data.modelDiagnostics);
-            setLeaderboard(impactAnalyticsRes.data.leaderboard || []);
+            const lb = impactAnalyticsRes.data.leaderboard || [];
+            setLeaderboard(lb);
+            if (lb.length > 0) setCompareProgA(prev => prev || lb[0].program_name);
+            if (lb.length > 1) setCompareProgB(prev => prev || lb[1].program_name);
             setMlError(false);
           }
         } catch (mlErr) {
@@ -1566,16 +1574,67 @@ const Dashboard = () => {
                   <div className="row g-3">
                     {leaderboard.length > 0 ? leaderboard.map((prog, index) => (
                       <div className="col-md-6" key={index}>
-                        <div className={`card shadow-sm border-0 h-100 ${index === 0 ? 'border-start border-4 border-warning' : (prog.mcpii_score < 40 ? 'border-start border-4 border-danger' : 'border-start border-4 border-secondary')}`}>
+                        <div className={`card shadow-sm border-0 h-100 ${index === 0 ? 'border-start border-4 border-warning' : (prog.mcpii_score < 40 ? 'border-start border-4 border-danger' : 'border-start border-4 border-primary')}`}>
                           <div className="card-body p-4">
-                            <div className="d-flex justify-content-between align-items-start mb-3">
+                            <div className="d-flex justify-content-between align-items-start mb-2">
                               <div>
-                                <span className={`badge mb-2 ${index === 0 ? 'bg-warning text-dark' : 'bg-light text-secondary border'}`}>Rank #{index + 1}</span>
-                                <h6 className="fw-bold text-dark m-0">{prog.program_name}</h6>
+                                <div className="d-flex align-items-center gap-2 mb-1.5 flex-wrap">
+                                  <span className={`badge ${index === 0 ? 'bg-warning text-dark' : 'bg-light text-secondary border'}`}>Rank #{index + 1}</span>
+                                  <span className="badge bg-primary-subtle text-primary border small">{prog.impact_tier || (prog.mcpii_score >= 68 ? 'Tier 1: High Impact' : 'Tier 2: Core Track')}</span>
+                                  {prog.emp_delta !== undefined && (
+                                    <span className={`badge ${prog.emp_delta >= 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'} small`}>
+                                      <i className={`bi ${prog.emp_delta >= 0 ? 'bi-arrow-up-right' : 'bi-arrow-down-right'} me-1`}></i>
+                                      {prog.emp_delta >= 0 ? `+${prog.emp_delta}%` : `${prog.emp_delta}%`} vs Campus Avg
+                                    </span>
+                                  )}
+                                </div>
+                                <h5 className="fw-bold text-dark m-0">{prog.program_name}</h5>
                               </div>
                               <div className="text-end">
-                                <div className="fs-2 fw-bold" style={{ color: index === 0 ? '#b45309' : '#475569', lineHeight: '1' }}>{prog.mcpii_score}</div>
+                                <div className="fs-2 fw-bold" style={{ color: index === 0 ? '#b45309' : '#1e3a8a', lineHeight: '1' }}>{prog.mcpii_score}</div>
                                 <small className="text-muted fw-semibold">MCPII Score</small>
+                              </div>
+                            </div>
+
+                            {/* Comparative Summary Pill */}
+                            {prog.comparative_summary && (
+                              <div className="p-2.5 rounded-3 bg-light border border-light small text-dark my-3 fw-medium" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
+                                <i className="bi bi-bullseye text-danger me-1.5"></i>
+                                {prog.comparative_summary}
+                              </div>
+                            )}
+
+                            {/* 4-Pillar MCPII Decomposition Bar */}
+                            <div className="p-2.5 rounded-3 bg-light border border-light mb-3">
+                              <div className="d-flex justify-content-between align-items-center mb-1.5 small fw-bold text-dark" style={{ fontSize: '0.75rem' }}>
+                                <span><i className="bi bi-pie-chart-fill text-primary me-1"></i>Multi-Criteria Component Weighting</span>
+                                <span className="text-muted">Total: {prog.mcpii_score} pts</span>
+                              </div>
+                              <div className="row g-1 text-center" style={{ fontSize: '0.7rem' }}>
+                                <div className="col-3">
+                                  <div className="p-1 rounded bg-white border">
+                                    <div className="fw-bold text-primary">{prog.pillar_contributions?.employment_yield ?? ((prog.employment_rate || 0)*35).toFixed(1)}</div>
+                                    <div className="text-muted" style={{ fontSize: '0.62rem' }}>Yield (w₁)</div>
+                                  </div>
+                                </div>
+                                <div className="col-3">
+                                  <div className="p-1 rounded bg-white border">
+                                    <div className="fw-bold text-success">{prog.pillar_contributions?.field_alignment ?? ((prog.field_alignment || 0)*30).toFixed(1)}</div>
+                                    <div className="text-muted" style={{ fontSize: '0.62rem' }}>Align (w₂)</div>
+                                  </div>
+                                </div>
+                                <div className="col-3">
+                                  <div className="p-1 rounded bg-white border">
+                                    <div className="fw-bold text-warning">{prog.pillar_contributions?.tesda_value ?? ((prog.tesda_rate || 0)*15).toFixed(1)}</div>
+                                    <div className="text-muted" style={{ fontSize: '0.62rem' }}>TESDA (w₃)</div>
+                                  </div>
+                                </div>
+                                <div className="col-3">
+                                  <div className="p-1 rounded bg-white border">
+                                    <div className="fw-bold text-info">{prog.pillar_contributions?.timeframe_velocity ?? ((prog.avg_timeframe || 0)*20).toFixed(1)}</div>
+                                    <div className="text-muted" style={{ fontSize: '0.62rem' }}>Speed (w₄)</div>
+                                  </div>
+                                </div>
                               </div>
                             </div>
 
@@ -2083,10 +2142,10 @@ const Dashboard = () => {
 
           {activeTab === 'announcements' && (
             <div className="tab-pane fade show active" role="tabpanel">
-              <div className="d-flex justify-content-between align-items-center mb-4">
+              <div className="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
                 <h4 className="fw-bold m-0 text-dark">Manage Announcements</h4>
                 <button
-                  className="btn btn-primary fw-bold px-4 rounded-pill shadow-sm"
+                  className="btn btn-primary fw-bold px-4 rounded-pill shadow-sm w-100 w-sm-auto"
                   onClick={() => {
                     setAnnouncementForm({ title: '', content: '', imagePath: '', actionLink: '' });
                     setIsEditingAnnouncement(null);
@@ -2104,7 +2163,7 @@ const Dashboard = () => {
                   </div>
                 ) : (
                   announcements.map((ann, idx) => (
-                    <div key={idx} className="col-lg-4 col-md-6">
+                    <div key={idx} className="col-12 col-md-6 col-lg-4">
                       <div className="card h-100 border-0 shadow-sm glass-card overflow-hidden">
                         {ann.imagePath && (
                           <img src={resolveFileUrl(ann.imagePath)} alt={ann.title} className="card-img-top" style={{ height: '160px', objectFit: 'cover' }} />
@@ -2745,7 +2804,7 @@ const Dashboard = () => {
       {/* Announcement Form Modal */}
       {showAnnouncementModal && (
         <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
-          <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-dialog modal-dialog-centered modal-lg mx-2 mx-sm-auto" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content border-0 shadow-lg rounded-4">
               <div className="modal-header border-bottom-0 pb-0">
                 <h5 className="fw-bold text-dark m-0">{isEditingAnnouncement ? 'Edit Announcement' : 'Post New Announcement'}</h5>
@@ -2803,9 +2862,9 @@ const Dashboard = () => {
                     <div className="form-text">If provided, users can click a button to visit this link.</div>
                   </div>
                 </div>
-                <div className="modal-footer border-top-0 pt-0">
-                  <button type="button" className="btn btn-outline-secondary fw-semibold px-4" onClick={() => setShowAnnouncementModal(false)}>Cancel</button>
-                  <button type="submit" className="btn btn-primary fw-bold px-4">{isEditingAnnouncement ? 'Save Changes' : 'Post Announcement'}</button>
+                <div className="modal-footer border-top-0 pt-0 d-flex flex-column flex-sm-row gap-2">
+                  <button type="button" className="btn btn-outline-secondary fw-semibold px-4 w-100 w-sm-auto" onClick={() => setShowAnnouncementModal(false)}>Cancel</button>
+                  <button type="submit" className="btn btn-primary fw-bold px-4 w-100 w-sm-auto">{isEditingAnnouncement ? 'Save Changes' : 'Post Announcement'}</button>
                 </div>
               </form>
             </div>
@@ -2816,7 +2875,7 @@ const Dashboard = () => {
       {/* Program Form Modal */}
       {showProgramModal && (
         <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
-          <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-dialog modal-dialog-centered modal-lg mx-2 mx-sm-auto" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content border-0 shadow-lg rounded-4">
               <div className="modal-header border-bottom-0 pb-0">
                 <h5 className="fw-bold text-dark m-0">{isEditingProgram ? 'Edit Vocational Program & Poster' : 'Add New Vocational Program'}</h5>
@@ -3118,7 +3177,7 @@ const Dashboard = () => {
       {/* Edit Alumni Profile Modal */}
       {showEditModal && editingAlumni && (
         <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
-          <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-dialog modal-dialog-centered modal-lg mx-2 mx-sm-auto" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content border-0 shadow-lg rounded-4">
               <div className="modal-header border-bottom-0 pb-0">
                 <h5 className="fw-bold text-dark m-0">Edit Registry Record</h5>
@@ -3199,7 +3258,7 @@ const Dashboard = () => {
       {/* Selected Career History Modal */}
       {selectedCareerAlumni && (
         <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
-          <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-dialog modal-dialog-centered modal-lg mx-2 mx-sm-auto" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content border-0 shadow-lg" style={{ borderRadius: '16px' }}>
               <div className="modal-header border-bottom-0 pb-0">
                 <div className="d-flex align-items-center gap-3">
@@ -3342,7 +3401,7 @@ const Dashboard = () => {
       {/* Inspect Proof Document Modal */}
       {inspectProofModal && (
         <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }} data-bs-backdrop="static" data-bs-keyboard="false">
-          <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-dialog modal-dialog-centered modal-lg mx-2 mx-sm-auto" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
               <div className="modal-header bg-dark text-white border-0 py-3">
                 <div>

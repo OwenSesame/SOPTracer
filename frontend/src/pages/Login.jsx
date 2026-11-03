@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
@@ -306,6 +306,23 @@ const Login = () => {
 
     const prevAnnouncement = () => {
         setCurrentAnnouncementIndex((prev) => (prev - 1 + announcements.length) % announcements.length);
+    };
+
+    // Mobile touch swipe handling for announcement carousel
+    const touchStartXRef = useRef(0);
+    const handleTouchStart = (e) => {
+        touchStartXRef.current = e.touches[0].clientX;
+    };
+    const handleTouchEnd = (e) => {
+        if (!touchStartXRef.current) return;
+        const touchEndX = e.changedTouches[0].clientX;
+        const diff = touchStartXRef.current - touchEndX;
+        if (diff > 45) {
+            nextAnnouncement();
+        } else if (diff < -45) {
+            prevAnnouncement();
+        }
+        touchStartXRef.current = 0;
     };
 
     // Forgot Password Request OTP
@@ -625,70 +642,208 @@ const Login = () => {
                     </div>
 
                     {/* IMMERSIVE ANNOUNCEMENT CAROUSEL */}
-                    {isMinimized && announcements.length > 0 && (
-                        <div
-                            id="announcements-section"
-                            className="mb-5 position-relative animate-fade-up shadow-lg overflow-hidden d-flex flex-column flex-md-row w-100"
-                            style={{ borderRadius: '15px', backgroundColor: '#d32f2f', minHeight: '320px', cursor: 'pointer' }}
-                            onClick={() => {
-                                setSelectedAnnouncement(announcements[currentAnnouncementIndex]);
-                            }}
-                        >
-                            {/* Left Side: Content */}
-                            <div className="p-4 p-md-5 d-flex flex-column justify-content-center position-relative flex-grow-1" style={{ width: announcements[currentAnnouncementIndex].imagePath ? '45%' : '100%', zIndex: 2 }}>
-                                <span className="text-white-50 small fw-bold text-uppercase tracking-wider mb-2 d-block"><i className="bi bi-bell-fill me-2 text-warning"></i>Official Announcement</span>
-                                <h2 className="fw-bold text-white mb-4" style={{ fontFamily: '"Playfair Display", serif', textTransform: 'uppercase', lineHeight: '1.2' }}>
-                                    {announcements[currentAnnouncementIndex].title}
-                                </h2>
+                    {isMinimized && announcements.length > 0 && (() => {
+                        const currentAnn = announcements[currentAnnouncementIndex];
+                        return (
+                            <div
+                                id="announcements-section"
+                                className="mb-4 mb-md-5 position-relative animate-fade-up shadow-lg overflow-hidden d-flex flex-column flex-md-row w-100"
+                                style={{ 
+                                    borderRadius: '16px', 
+                                    background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)', 
+                                    minHeight: '260px', 
+                                    cursor: 'pointer',
+                                    border: '1px solid rgba(250, 204, 21, 0.25)',
+                                    boxShadow: '0 12px 30px -8px rgba(0,0,0,0.45)'
+                                }}
+                                onClick={() => setSelectedAnnouncement(currentAnn)}
+                                onTouchStart={handleTouchStart}
+                                onTouchEnd={handleTouchEnd}
+                            >
+                                {/* Mobile Top Image Banner (if exists) */}
+                                {currentAnn.imagePath && (
+                                    <div className="d-block d-md-none w-100 position-relative overflow-hidden" style={{ height: '170px' }}>
+                                        <img 
+                                            src={resolveFileUrl(currentAnn.imagePath)} 
+                                            alt={currentAnn.title} 
+                                            className="w-100 h-100" 
+                                            style={{ objectFit: 'cover' }} 
+                                        />
+                                        <div className="position-absolute bottom-0 start-0 w-100" style={{ height: '50px', background: 'linear-gradient(to top, #7f1d1d, transparent)' }}></div>
+                                    </div>
+                                )}
 
-                                <div>
-                                    <button
-                                        className="btn btn-outline-light rounded-0 fw-bold px-4 py-2 text-uppercase"
-                                        style={{ letterSpacing: '1px', border: '2px solid #fff' }}
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setSelectedAnnouncement(announcements[currentAnnouncementIndex]);
+                                {/* Content Side (100% full width on mobile, 52% on desktop) */}
+                                <div 
+                                    className="p-4 p-md-5 d-flex flex-column justify-content-between position-relative w-100 flex-grow-1" 
+                                    style={{ zIndex: 2, padding: isMobile ? '1.5rem 1.35rem' : '2.5rem' }}
+                                >
+                                    <div className="d-flex align-items-center justify-content-between mb-2">
+                                        <span className="badge rounded-pill text-uppercase fw-bold px-2.5 py-1" style={{ backgroundColor: 'rgba(250, 204, 21, 0.18)', color: '#facc15', border: '1px solid rgba(250, 204, 21, 0.35)', fontSize: '0.72rem', letterSpacing: '0.05em' }}>
+                                            <i className="bi bi-megaphone-fill me-1"></i>Official Announcement
+                                        </span>
+                                        {announcements.length > 1 && (
+                                            <span className="text-white-50 small fw-semibold d-md-none">
+                                                {currentAnnouncementIndex + 1} of {announcements.length}
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    <h2 
+                                        className="fw-bold text-white mb-2 mb-md-3" 
+                                        style={{ 
+                                            fontFamily: '"Playfair Display", serif', 
+                                            lineHeight: '1.25',
+                                            fontSize: 'clamp(1.15rem, 3.8vw, 1.85rem)'
                                         }}
                                     >
-                                        Read Full Announcement
-                                    </button>
-                                </div>
-                            </div>
+                                        {currentAnn.title}
+                                    </h2>
 
-                            {/* Right Side: Image (if exists) */}
-                            {announcements[currentAnnouncementIndex].imagePath ? (
-                                <div
-                                    className="d-none d-md-block"
-                                    style={{
-                                        width: '55%',
-                                        flexShrink: 0,
-                                        backgroundImage: `url(${resolveFileUrl(announcements[currentAnnouncementIndex].imagePath)})`,
-                                        backgroundSize: 'cover',
-                                        backgroundPosition: 'center',
-                                        backgroundColor: 'rgba(0,0,0,0.1)'
-                                    }}
-                                ></div>
-                            ) : (
-                                <div className="d-none d-md-flex align-items-center justify-content-center" style={{ width: '55%', flexShrink: 0, backgroundColor: 'rgba(0,0,0,0.1)' }}>
-                                    <i className="bi bi-megaphone text-white" style={{ fontSize: '6rem', opacity: 0.3 }}></i>
-                                </div>
-                            )}
+                                    {currentAnn.content && (
+                                        <p 
+                                            className="text-white-50 small mb-3 mb-md-4" 
+                                            style={{ 
+                                                lineHeight: '1.55',
+                                                display: '-webkit-box',
+                                                WebkitLineClamp: 2,
+                                                WebkitBoxOrient: 'vertical',
+                                                overflow: 'hidden'
+                                            }}
+                                        >
+                                            {currentAnn.content}
+                                        </p>
+                                    )}
 
-                            {/* Chevrons & Pagination */}
-                            {announcements.length > 1 && (
-                                <>
-                                    <button onClick={(e) => { e.stopPropagation(); prevAnnouncement(); }} className="btn position-absolute start-0 top-50 translate-middle-y text-white border-0" style={{ fontSize: '2rem', background: 'transparent', zIndex: 10 }}><i className="bi bi-chevron-left text-shadow"></i></button>
-                                    <button onClick={(e) => { e.stopPropagation(); nextAnnouncement(); }} className="btn position-absolute end-0 top-50 translate-middle-y text-white border-0" style={{ fontSize: '2rem', background: 'transparent', zIndex: 10 }}><i className="bi bi-chevron-right text-shadow"></i></button>
+                                    <div className="d-flex align-items-center justify-content-between flex-wrap gap-2.5 mt-auto pt-2">
+                                        <div className="d-flex align-items-center gap-2">
+                                            <button
+                                                className="btn btn-warning text-dark fw-bold px-3.5 py-1.5 rounded-pill text-uppercase d-inline-flex align-items-center gap-1.5 shadow-sm"
+                                                style={{ fontSize: '0.78rem', letterSpacing: '0.05em' }}
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setSelectedAnnouncement(currentAnn);
+                                                }}
+                                            >
+                                                <span>Read Full Details</span>
+                                                <i className="bi bi-arrow-right"></i>
+                                            </button>
+                                            <span className="text-white-50 small fst-italic d-none d-lg-inline">
+                                                Tap card to expand
+                                            </span>
+                                        </div>
 
-                                    <div className="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-flex gap-2" style={{ zIndex: 10 }}>
-                                        {announcements.map((_, idx) => (
-                                            <div key={idx} style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: idx === currentAnnouncementIndex ? '#fff' : 'rgba(255,255,255,0.4)', transition: 'background-color 0.3s' }}></div>
-                                        ))}
+                                        {/* Mobile-Only Integrated Navigator (Zero Overlap) */}
+                                        {announcements.length > 1 && (
+                                            <div 
+                                                className="d-flex d-md-none align-items-center gap-1.5 px-2.5 py-1 rounded-pill"
+                                                style={{ backgroundColor: 'rgba(0,0,0,0.32)', backdropFilter: 'blur(4px)', border: '1px solid rgba(255,255,255,0.12)' }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={prevAnnouncement}
+                                                    className="btn btn-sm text-white p-0 border-0 d-flex align-items-center justify-content-center"
+                                                    style={{ width: '26px', height: '26px' }}
+                                                    aria-label="Previous announcement"
+                                                >
+                                                    <i className="bi bi-chevron-left" style={{ fontSize: '0.75rem' }}></i>
+                                                </button>
+
+                                                <div className="d-flex align-items-center gap-1 px-1">
+                                                    {announcements.map((_, idx) => (
+                                                        <div 
+                                                            key={idx} 
+                                                            style={{ 
+                                                                width: idx === currentAnnouncementIndex ? '14px' : '5px', 
+                                                                height: '5px', 
+                                                                borderRadius: '3px', 
+                                                                backgroundColor: idx === currentAnnouncementIndex ? '#facc15' : 'rgba(255,255,255,0.4)', 
+                                                                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)' 
+                                                            }}
+                                                        ></div>
+                                                    ))}
+                                                </div>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={nextAnnouncement}
+                                                    className="btn btn-sm text-white p-0 border-0 d-flex align-items-center justify-content-center"
+                                                    style={{ width: '26px', height: '26px' }}
+                                                    aria-label="Next announcement"
+                                                >
+                                                    <i className="bi bi-chevron-right" style={{ fontSize: '0.75rem' }}></i>
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
-                                </>
-                            )}
-                        </div>
-                    )}
+                                </div>
+
+                                {/* Desktop Right Side: Image Cover (if exists) */}
+                                {currentAnn.imagePath ? (
+                                    <div
+                                        className="d-none d-md-block"
+                                        style={{
+                                            width: '48%',
+                                            flexShrink: 0,
+                                            backgroundImage: `url(${resolveFileUrl(currentAnn.imagePath)})`,
+                                            backgroundSize: 'cover',
+                                            backgroundPosition: 'center',
+                                            backgroundColor: 'rgba(0,0,0,0.15)'
+                                        }}
+                                    ></div>
+                                ) : (
+                                    <div className="d-none d-md-flex align-items-center justify-content-center" style={{ width: '45%', flexShrink: 0, backgroundColor: 'rgba(0,0,0,0.1)' }}>
+                                        <i className="bi bi-megaphone text-white" style={{ fontSize: '5rem', opacity: 0.25 }}></i>
+                                    </div>
+                                )}
+
+                                {/* Desktop Navigation Arrows */}
+                                {announcements.length > 1 && (
+                                    <>
+                                        <button 
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); prevAnnouncement(); }} 
+                                            className="btn position-absolute start-0 top-50 translate-middle-y text-white border-0 d-none d-md-flex align-items-center justify-content-center rounded-circle" 
+                                            style={{ width: '42px', height: '42px', backgroundColor: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)', margin: '0 12px', zIndex: 10 }}
+                                            aria-label="Previous announcement"
+                                        >
+                                            <i className="bi bi-chevron-left fs-5"></i>
+                                        </button>
+                                        <button 
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); nextAnnouncement(); }} 
+                                            className="btn position-absolute end-0 top-50 translate-middle-y text-white border-0 d-none d-md-flex align-items-center justify-content-center rounded-circle" 
+                                            style={{ width: '42px', height: '42px', backgroundColor: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)', margin: '0 12px', zIndex: 10 }}
+                                            aria-label="Next announcement"
+                                        >
+                                            <i className="bi bi-chevron-right fs-5"></i>
+                                        </button>
+
+                                        {/* Desktop Bottom Indicators */}
+                                        <div 
+                                            className="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-none d-md-flex align-items-center gap-1.5" 
+                                            style={{ zIndex: 10 }}
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            {announcements.map((_, idx) => (
+                                                <div 
+                                                    key={idx} 
+                                                    style={{ 
+                                                        width: idx === currentAnnouncementIndex ? '20px' : '6px', 
+                                                        height: '6px', 
+                                                        borderRadius: '3px', 
+                                                        backgroundColor: idx === currentAnnouncementIndex ? '#facc15' : 'rgba(255,255,255,0.4)', 
+                                                        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)' 
+                                                    }}
+                                                ></div>
+                                            ))}
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        );
+                    })()}
 
                     {!isMinimized ? (
                         // ORIGINAL EDITORIAL LANDING VIEW WITH BRIEF DESCRIPTION
@@ -1254,28 +1409,43 @@ const Login = () => {
                 >
                     <div
                         className="bg-white rounded-4 overflow-hidden shadow-lg mx-3 animate-fade-up"
-                        style={{ maxWidth: '600px', width: '100%', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+                        style={{ maxWidth: '640px', width: 'calc(100% - 2rem)', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}
                         onClick={(e) => e.stopPropagation()}
                     >
                         {selectedAnnouncement.imagePath && (
-                            <img src={resolveFileUrl(selectedAnnouncement.imagePath)} alt={selectedAnnouncement.title} className="w-100" style={{ height: '250px', objectFit: 'cover' }} />
+                            <img 
+                                src={resolveFileUrl(selectedAnnouncement.imagePath)} 
+                                alt={selectedAnnouncement.title} 
+                                className="w-100" 
+                                style={{ maxHeight: '220px', minHeight: '140px', objectFit: 'cover' }} 
+                            />
                         )}
-                        <div className="p-4 p-md-5 overflow-auto custom-scroll" style={{ flex: 1 }}>
-                            <div className="d-flex justify-content-between align-items-start mb-4">
-                                <h3 className="fw-bold text-dark m-0">{selectedAnnouncement.title}</h3>
-                                <button onClick={() => setSelectedAnnouncement(null)} className="btn-close ms-3"></button>
+                        <div className="p-4 p-md-5 overflow-auto custom-scroll" style={{ flex: 1, padding: isMobile ? '1.5rem 1.25rem' : undefined }}>
+                            <div className="d-flex justify-content-between align-items-start mb-3 mb-md-4">
+                                <h3 className="fw-bold text-dark m-0" style={{ fontSize: 'clamp(1.15rem, 3.5vw, 1.55rem)', lineHeight: '1.3' }}>
+                                    {selectedAnnouncement.title}
+                                </h3>
+                                <button onClick={() => setSelectedAnnouncement(null)} className="btn-close ms-2" aria-label="Close"></button>
                             </div>
-                            <div className="text-muted small mb-4">
+                            <div className="text-muted small mb-3 mb-md-4">
                                 <i className="bi bi-calendar3 me-2"></i>
                                 {new Date(selectedAnnouncement.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
                             </div>
-                            <div className="text-secondary" style={{ lineHeight: '1.8', whiteSpace: 'pre-wrap' }}>
+                            <div className="text-secondary" style={{ lineHeight: '1.75', fontSize: '0.95rem', whiteSpace: 'pre-wrap' }}>
                                 {selectedAnnouncement.content}
                             </div>
                         </div>
-                        <div className="p-3 bg-light border-top d-flex justify-content-end gap-2">
+                        <div className="p-3 bg-light border-top d-flex flex-column flex-sm-row justify-content-end gap-2">
                             {selectedAnnouncement.actionLink && (
-                                <a href={selectedAnnouncement.actionLink} target="_blank" rel="noopener noreferrer" className="btn btn-primary fw-medium px-4">Visit Link <i className="bi bi-box-arrow-up-right ms-2"></i></a>
+                                <a 
+                                    href={selectedAnnouncement.actionLink} 
+                                    target="_blank" 
+                                    rel="noopener noreferrer" 
+                                    className="btn btn-primary fw-semibold px-4 d-inline-flex align-items-center justify-content-center gap-2"
+                                >
+                                    <span>Visit Action Link</span>
+                                    <i className="bi bi-box-arrow-up-right"></i>
+                                </a>
                             )}
                             <button onClick={() => setSelectedAnnouncement(null)} className="btn btn-secondary px-4 fw-medium">Close</button>
                         </div>
