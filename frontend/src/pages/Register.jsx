@@ -29,6 +29,10 @@ const Register = () => {
   const [proofPreview, setProofPreview] = useState(null);
   const fileInputRef = useRef(null);
 
+  // Password visibility toggles
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   // Form Data
   const [formData, setFormData] = useState({
     first_name: '',
@@ -40,8 +44,10 @@ const Register = () => {
     email: '',
     contact_number: '',
     password: '',
+    confirm_password: '',
     program_taken: '',
-    year_completed: new Date().getFullYear().toString(),
+    year_completed: `${new Date().getFullYear() - 1}-${new Date().getFullYear()}`,
+    semester: '1st Semester',
     privacy_consent: false
   });
 
@@ -168,6 +174,13 @@ const Register = () => {
       }
     }
 
+    if (cleanPassword !== (formData.confirm_password || '').trim()) {
+      const msg = 'Passwords do not match. Please ensure both fields are identical.';
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
+
     if (!formData.program_taken) {
       const msg = 'Please select the SOP Vocational Program you attended or completed.';
       setError(msg);
@@ -225,7 +238,7 @@ const Register = () => {
             <span className="small">{data.message}</span>
             <div className="pt-2 border-top border-secondary border-opacity-25 mt-1">
               <Link to="/login" className="btn btn-sm btn-danger fw-bold text-white shadow-sm">
-                <i className="bi bi-box-arrow-in-right me-1"></i> Sign In to Portal
+                <i className="bi bi-box-arrow-in-right me-2"></i> Sign In to Portal
               </Link>
             </div>
           </div>
@@ -238,7 +251,7 @@ const Register = () => {
             <span className="small">{data.message}</span>
             <div className="pt-2 border-top border-secondary border-opacity-25 mt-1">
               <Link to="/login" className="btn btn-sm btn-outline-warning fw-bold">
-                <i className="bi bi-box-arrow-in-right me-1"></i> Check Status on Sign In
+                <i className="bi bi-box-arrow-in-right me-2"></i> Check Status on Sign In
               </Link>
             </div>
           </div>
@@ -357,11 +370,11 @@ const Register = () => {
     }
   };
 
-  // Generate Year Options
+  // Generate Academic Year / Batch Timeframe Options (e.g. 2023-2024)
   const currentYear = new Date().getFullYear();
   const yearOptions = [];
-  for (let y = currentYear; y >= currentYear - 15; y--) {
-    yearOptions.push(y);
+  for (let y = currentYear + 1; y >= currentYear - 15; y--) {
+    yearOptions.push(`${y - 1}-${y}`);
   }
 
   return (
@@ -424,7 +437,7 @@ const Register = () => {
                         navigate(`?verify=${encodeURIComponent(otpEmail)}`, { replace: true });
                       }}
                     >
-                      Return to Code Entry <i className="bi bi-arrow-right ms-1"></i>
+                      Return to Code Entry <i className="bi bi-arrow-right ms-2"></i>
                     </button>
                   </div>
                 )}
@@ -481,22 +494,120 @@ const Register = () => {
                   </div>
                 </div>
 
-                <div className="mb-4">
-                  <label className="form-label fw-medium small">Account Password</label>
-                  <div className="input-group">
-                    <span className="input-group-text text-secondary" style={{ backgroundColor: '#f1f5f9' }}><i className="bi bi-lock"></i></span>
-                    <input
-                      type="password"
-                      name="password"
-                      className="form-control"
-                      placeholder="Min 8 characters, 1 uppercase & 1 number (or 'password123')"
-                      autoComplete="new-password"
-                      required
-                      value={formData.password}
-                      onChange={handleChange}
-                    />
+                <div className="row g-3 mb-2">
+                  <div className="col-md-6">
+                    <label className="form-label fw-medium small d-flex justify-content-between align-items-center">
+                      <span>Account Password</span>
+                      {formData.password && (
+                        <span className="text-muted" style={{ fontSize: '0.72rem' }}>
+                          {formData.password.length >= 8 ? '✓ Length OK' : `${formData.password.length}/8 chars`}
+                        </span>
+                      )}
+                    </label>
+                    <div className="input-group">
+                      <span className="input-group-text text-secondary" style={{ backgroundColor: '#f1f5f9' }}>
+                        <i className="bi bi-lock-fill"></i>
+                      </span>
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        name="password"
+                        className="form-control"
+                        placeholder="Min 8 chars, 1 uppercase & 1 number"
+                        autoComplete="new-password"
+                        required
+                        value={formData.password}
+                        onChange={handleChange}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-outline-secondary"
+                        style={{ borderColor: '#ced4da' }}
+                        onClick={() => setShowPassword(!showPassword)}
+                        tabIndex={-1}
+                        title={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        <i className={`bi ${showPassword ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="col-md-6">
+                    <label className="form-label fw-medium small">Confirm Password</label>
+                    <div className="input-group">
+                      <span className="input-group-text text-secondary" style={{ backgroundColor: '#f1f5f9' }}>
+                        <i className="bi bi-shield-lock-fill"></i>
+                      </span>
+                      <input
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        name="confirm_password"
+                        className={`form-control ${
+                          formData.confirm_password
+                            ? formData.password === formData.confirm_password
+                              ? 'is-valid'
+                              : 'is-invalid'
+                            : ''
+                        }`}
+                        placeholder="Re-enter your password"
+                        autoComplete="new-password"
+                        required
+                        value={formData.confirm_password}
+                        onChange={handleChange}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-outline-secondary"
+                        style={{ borderColor: '#ced4da' }}
+                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                        tabIndex={-1}
+                        title={showConfirmPassword ? 'Hide password' : 'Show password'}
+                      >
+                        <i className={`bi ${showConfirmPassword ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                      </button>
+                    </div>
                   </div>
                 </div>
+
+                {/* Immersive Password Match Notice */}
+                {formData.confirm_password && (
+                  <div className="mb-4">
+                    {formData.password === formData.confirm_password ? (
+                      <div 
+                        className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill animate-fade-up shadow-sm"
+                        style={{ 
+                          backgroundColor: 'rgba(16, 185, 129, 0.12)', 
+                          border: '1px solid rgba(16, 185, 129, 0.4)',
+                          color: '#065f46',
+                          fontSize: '0.82rem'
+                        }}
+                      >
+                        <span className="badge rounded-circle bg-success text-white p-1 d-inline-flex align-items-center justify-content-center" style={{ width: '18px', height: '18px', fontSize: '0.65rem' }}>
+                          <i className="bi bi-check-lg"></i>
+                        </span>
+                        <span className="fw-semibold">
+                          Passwords match! Your credentials are verified and identical.
+                        </span>
+                      </div>
+                    ) : (
+                      <div 
+                        className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill animate-fade-up shadow-sm"
+                        style={{ 
+                          backgroundColor: 'rgba(239, 68, 68, 0.08)', 
+                          border: '1px solid rgba(239, 68, 68, 0.3)',
+                          color: '#991b1b',
+                          fontSize: '0.82rem'
+                        }}
+                      >
+                        <span className="badge rounded-circle bg-danger text-white p-1 d-inline-flex align-items-center justify-content-center" style={{ width: '18px', height: '18px', fontSize: '0.65rem' }}>
+                          <i className="bi bi-x-lg"></i>
+                        </span>
+                        <span>
+                          Passwords do not match yet. Please make sure both fields are identical.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {!formData.confirm_password && <div className="mb-3"></div>}
 
                 {/* Section B: SOP Academic & Proof of Affiliation */}
                 <h6 className="fw-bold text-danger text-uppercase tracking-wider small mb-3 pt-3 border-top">
@@ -504,7 +615,7 @@ const Register = () => {
                 </h6>
 
                 <div className="row g-3 mb-3">
-                  <div className="col-md-8">
+                  <div className="col-md-6">
                     <label className="form-label fw-medium small">SOP Vocational Program Attended / Completed</label>
                     <select
                       name="program_taken"
@@ -519,8 +630,8 @@ const Register = () => {
                       ))}
                     </select>
                   </div>
-                  <div className="col-md-4">
-                    <label className="form-label fw-medium small">Year Attended / Completed</label>
+                  <div className="col-md-3">
+                    <label className="form-label fw-medium small">Batch Timeframe (AY)</label>
                     <select
                       name="year_completed"
                       className="form-select"
@@ -528,9 +639,24 @@ const Register = () => {
                       value={formData.year_completed}
                       onChange={handleChange}
                     >
+                      <option value="">-- Select Timeframe --</option>
                       {yearOptions.map((yr) => (
-                        <option key={yr} value={yr}>{yr}</option>
+                        <option key={yr} value={yr}>{yr} (AY {yr})</option>
                       ))}
+                    </select>
+                  </div>
+                  <div className="col-md-3">
+                    <label className="form-label fw-medium small">Academic Term / Semester</label>
+                    <select
+                      name="semester"
+                      className="form-select"
+                      required
+                      value={formData.semester}
+                      onChange={handleChange}
+                    >
+                      <option value="1st Semester">1st Semester</option>
+                      <option value="2nd Semester">2nd Semester</option>
+                      <option value="Summer">Summer Term</option>
                     </select>
                   </div>
                 </div>
@@ -571,7 +697,7 @@ const Register = () => {
 
                   {otpEmail && !proofFile && (
                     <div className="mt-2 text-success small d-flex align-items-center gap-1">
-                      <i className="bi bi-check-circle-fill"></i> Proof document previously uploaded. Choose a file only if you wish to replace it.
+                      <i className="bi bi-check-circle-fill me-2"></i> Proof document previously uploaded. Choose a file only if you wish to replace it.
                     </div>
                   )}
 
@@ -612,7 +738,7 @@ const Register = () => {
 
                 <div className="d-flex justify-content-between align-items-center mt-4">
                   <Link to="/login" className="text-decoration-none text-muted small fw-medium">
-                    <i className="bi bi-arrow-left me-1"></i> Return to Sign In
+                    <i className="bi bi-arrow-left me-2"></i> Return to Sign In
                   </Link>
                   <button type="submit" className="btn btn-primary btn-md px-4 fw-semibold" disabled={loading}>
                     {loading ? (
@@ -621,7 +747,7 @@ const Register = () => {
                         Uploading Proof &amp; Registering...
                       </>
                     ) : (
-                      <>Continue to Email Verification <i className="bi bi-arrow-right ms-1"></i></>
+                      <>Continue to Email Verification <i className="bi bi-arrow-right ms-2"></i></>
                     )}
                   </button>
                 </div>
@@ -662,7 +788,7 @@ const Register = () => {
                   className="btn btn-link text-decoration-none text-muted p-0 small fw-medium"
                   onClick={handleEditDetails}
                 >
-                  <i className="bi bi-arrow-left me-1"></i> Back to Registration Form
+                  <i className="bi bi-arrow-left me-2"></i> Back to Registration Form
                 </button>
               </div>
 
@@ -709,7 +835,7 @@ const Register = () => {
               ) : (
                 <div className="mb-4 text-start" style={{ maxWidth: '360px', margin: '0 auto' }}>
                   <label className="form-label small fw-semibold text-muted mb-1">
-                    <i className="bi bi-envelope me-1"></i> Registered Email Address:
+                    <i className="bi bi-envelope me-2"></i> Registered Email Address:
                   </label>
                   <div className="input-group">
                     <input
@@ -782,7 +908,7 @@ const Register = () => {
                     onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   />
                   <div className="form-text small text-muted text-start mt-2">
-                    <i className="bi bi-clock me-1"></i> Code expires in 10 minutes (Max 5 attempts).
+                    <i className="bi bi-clock me-2"></i> Code expires in 10 minutes (Max 5 attempts).
                   </div>
                 </div>
 
@@ -808,7 +934,7 @@ const Register = () => {
                     className="btn btn-link text-decoration-none text-muted p-0 small"
                     onClick={handleEditDetails}
                   >
-                    <i className="bi bi-pencil-square me-1"></i> Edit Details
+                    <i className="bi bi-pencil-square me-2"></i> Edit Details
                   </button>
 
                   <button
@@ -872,7 +998,7 @@ const Register = () => {
               </div>
 
               <Link to="/login" className="btn btn-outline-dark px-4 py-2.5 fw-semibold shadow-sm">
-                <i className="bi bi-arrow-left me-1"></i> Return to Portal Sign In
+                <i className="bi bi-arrow-left me-2"></i> Return to Portal Sign In
               </Link>
             </div>
           )}
@@ -908,7 +1034,7 @@ const Register = () => {
                 className="btn btn-success px-4 py-2 fw-semibold mt-2"
                 onClick={() => navigate('/profile')}
               >
-                Go to Profile Now <i className="bi bi-arrow-right ms-1"></i>
+                Go to Profile Now <i className="bi bi-arrow-right ms-2"></i>
               </button>
             </div>
           )}

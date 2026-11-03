@@ -1295,4 +1295,66 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
   padding-left: max(0.75rem, env(safe-area-inset-left, 0px)) !important;
   padding-right: max(0.75rem, env(safe-area-inset-right, 0px)) !important;
 }
-
+
+
+/* ==========================================================================
+   Icon & Fractional Spacing Utilities (Ensures clean breathing room)
+   ========================================================================== */
+.me-1\.5 { margin-right: 0.45rem !important; }
+.me-2\.5 { margin-right: 0.75rem !important; }
+.ms-1\.5 { margin-left: 0.45rem !important; }
+.ms-2\.5 { margin-left: 0.75rem !important; }
+.gap-1\.5 { gap: 0.45rem !important; }
+.gap-2\.5 { gap: 0.75rem !important; }
+.py-1\.5 { padding-top: 0.4rem !important; padding-bottom: 0.4rem !important; }
+.px-1\.5 { padding-left: 0.4rem !important; padding-right: 0.4rem !important; }
+.px-2\.5 { padding-left: 0.75rem !important; padding-right: 0.75rem !important; }
+.px-3\.5 { padding-left: 1rem !important; padding-right: 1rem !important; }
+.p-2\.5 { padding: 0.75rem !important; }
+.p-3\.5 { padding: 1rem !important; }
+.pt-3\.5 { padding-top: 1rem !important; }
+.mb-2\.5 { margin-bottom: 0.75rem !important; }
+.mt-3\.5 { margin-top: 1rem !important; }
+
+/* Explicit margins */
+.me-1 { margin-right: 0.35rem !important; }
+.me-2 { margin-right: 0.55rem !important; }
+.me-3 { margin-right: 1rem !important; }
+.ms-1 { margin-left: 0.35rem !important; }
+.ms-2 { margin-left: 0.55rem !important; }
+.ms-3 { margin-left: 1rem !important; }
+
+/* Navigation & tab icon spacing */
+.dashboard-tabs .nav-link i.bi,
+.nav-tabs .nav-link i.bi,
+.nav-link i.bi {
+  margin-right: 0.6rem !important;
+  display: inline-block;
+}
+
+/* Tab button layout */
+.dashboard-tabs .nav-link {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 0.35rem !important;
+}
+
+/* Announcement Card Content Spacing - clears navigation arrow cleanly */
+.announcement-content-panel {
+  padding: 2.5rem !important;
+  padding-left: 5.5rem !important;
+}
+
+@media (max-width: 767.98px) {
+  .announcement-content-panel {
+    padding: 1.5rem 1.25rem !important;
+    padding-left: 1.25rem !important;
+  }
+}
+
+/* Base font scaling on desktop monitors (Creates 1.1x / 110% proportions without duplicate scrollbars) */
+@media (min-width: 1200px) {
+  html {
+    font-size: 17.6px;
+  }
+}

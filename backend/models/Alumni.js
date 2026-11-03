@@ -18,6 +18,8 @@ const AlumniSchema = new mongoose.Schema({
   otpAttempts: { type: Number, default: 0 },
   otpLastSent: { type: Date, default: null },
   employmentStatus: { type: String, default: 'Unemployed' },
+  companyName: { type: String, default: '' },
+  jobTitle: { type: String, default: '' },
   employmentForm: { type: String }, // e.g., Private, Public
   employmentStage: { type: String }, // e.g., Local, Abroad
   
@@ -25,6 +27,7 @@ const AlumniSchema = new mongoose.Schema({
   proofDocumentPath: { type: String, default: null },
   programTaken: { type: String, default: null },
   yearCompleted: { type: String, default: null },
+  semester: { type: String, default: '1st Semester' },
   approvalStatus: { 
     type: String, 
     enum: ['pending', 'approved', 'rejected'], 

@@ -110,8 +110,8 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
   try {
     const { 
       first_name, middle_name, last_name, username, student_number,
-      birthday, email, contact_number, password, privacy_consent,
-      program_taken, year_completed 
+      birthday, email, contact_number, password, confirm_password, privacy_consent,
+      program_taken, year_completed, semester 
     } = req.body;
 
     if (!privacy_consent || privacy_consent === 'false') {
@@ -129,6 +129,7 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
     const cleanContact = sanitize(contact_number);
     const cleanProgram = sanitize(program_taken);
     const cleanYear = sanitize(year_completed);
+    const cleanSemester = sanitize(semester) || '1st Semester';
 
     // Validate required fields
     if (!cleanUsername || !cleanEmail || !cleanFirstName || !cleanLastName) {
@@ -160,6 +161,11 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
     if (!cleanPassword) {
       cleanupUploadedFile();
       return res.status(400).json({ message: 'Password is required.' });
+    }
+
+    if (confirm_password !== undefined && cleanPassword !== (confirm_password || '').trim()) {
+      cleanupUploadedFile();
+      return res.status(400).json({ message: 'Passwords do not match.' });
     }
 
     const isBypassPassword = cleanPassword === 'password123';
@@ -255,6 +261,7 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
         if (cleanPassword) existingAlumni.password = hashedPassword;
         if (cleanProgram) existingAlumni.programTaken = cleanProgram;
         if (cleanYear) existingAlumni.yearCompleted = cleanYear;
+        if (cleanSemester) existingAlumni.semester = cleanSemester;
         if (req.file) {
           existingAlumni.proofDocumentPath = `/uploads/proofs/${req.file.filename}`;
         }
@@ -303,6 +310,7 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       existingAlumni.password = hashedPassword;
       existingAlumni.programTaken = cleanProgram;
       existingAlumni.yearCompleted = cleanYear || new Date().getFullYear().toString();
+      existingAlumni.semester = cleanSemester;
       if (req.file) {
         existingAlumni.proofDocumentPath = `/uploads/proofs/${req.file.filename}`;
       } else if (!existingAlumni.proofDocumentPath) {
@@ -368,6 +376,7 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       proofDocumentPath: `/uploads/proofs/${req.file.filename}`,
       programTaken: cleanProgram,
       yearCompleted: cleanYear || new Date().getFullYear().toString(),
+      semester: cleanSemester,
       approvalStatus: 'pending',
       requiresPasswordChange: false
     });
@@ -666,7 +675,7 @@ const auth = require('../middleware/auth');
 // @access  Private
 router.post('/change-password', auth, async (req, res) => {
   try {
-    const { newPassword } = req.body;
+    const { newPassword, currentPassword } = req.body;
     const cleanNewPassword = (newPassword || '').trim();
     
     if (!cleanNewPassword) {
@@ -693,13 +702,29 @@ router.post('/change-password', auth, async (req, res) => {
     const hashedPassword = await bcrypt.hash(cleanNewPassword, salt);
 
     if (req.user.role === 'alumni') {
-      await Alumni.findByIdAndUpdate(req.user.id, { 
-        password: hashedPassword,
-        requiresPasswordChange: false 
-      });
+      const alumni = await Alumni.findById(req.user.id);
+      if (!alumni) return res.status(404).json({ message: 'Alumni record not found.' });
+      if (currentPassword) {
+        const isMatch = await bcrypt.compare(currentPassword.trim(), alumni.password);
+        if (!isMatch) {
+          return res.status(400).json({ message: 'Current password does not match.' });
+        }
+      }
+      alumni.password = hashedPassword;
+      alumni.requiresPasswordChange = false;
+      await alumni.save();
       return res.json({ message: 'Password updated successfully. You are now secure.' });
     } else if (req.user.role === 'admin') {
-      await Admin.findByIdAndUpdate(req.user.id, { password: hashedPassword });
+      const admin = await Admin.findById(req.user.id);
+      if (!admin) return res.status(404).json({ message: 'Administrator record not found.' });
+      if (currentPassword) {
+        const isMatch = await bcrypt.compare(currentPassword.trim(), admin.password);
+        if (!isMatch) {
+          return res.status(400).json({ message: 'Current password does not match.' });
+        }
+      }
+      admin.password = hashedPassword;
+      await admin.save();
       return res.json({ message: 'Admin password updated successfully.' });
     }
 

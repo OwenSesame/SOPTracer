@@ -49,7 +49,7 @@ const AlumniProfile = () => {
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
   const fileInputRef = React.useRef(null);
-  
+
   // Tab State
   const [activeTab, setActiveTab] = useState('profile');
   const [leaderboard, setLeaderboard] = useState([]);
@@ -150,7 +150,7 @@ const AlumniProfile = () => {
     document.title = ''; // Strips document title so browser header doesn't print "SOPTracer"
     setIsPrinting(true);
     document.body.classList.add('printing-resume-document');
-    
+
     // Allow React render tick to completely unmount the toolbar from DOM
     setTimeout(() => {
       window.print();
@@ -207,8 +207,8 @@ const AlumniProfile = () => {
     const fullName = `${profile?.firstName || ''} ${profile?.lastName || ''}`.trim() || 'ALUMNI NAME';
     const email = profile?.email || 'email@example.com';
     const contact = profile?.contactNumber || '09XX-XXX-XXXX';
-    const summary = profile?.testimonial 
-      ? profile.testimonial 
+    const summary = profile?.testimonial
+      ? profile.testimonial
       : "Dedicated and highly skilled vocational professional with extensive training from the EARIST Special Opportunity Program. Proven ability to adhere to industry standards and deliver high-quality results. Seeking to leverage technical competencies and problem-solving skills in a dynamic employment environment.";
 
     const historyItems = (profile?.employmentHistory && profile.employmentHistory.length > 0)
@@ -314,7 +314,7 @@ const AlumniProfile = () => {
       setIsSavingResume(true);
       const token = localStorage.getItem('token');
       const htmlContent = resumeRef.current.innerHTML;
-      
+
       await axios.put(`${API_BASE_URL}/api/alumni/resume-draft`, {
         resumeHtml: htmlContent
       }, {
@@ -403,18 +403,26 @@ const AlumniProfile = () => {
   const [passwordForm, setPasswordForm] = useState({ newPassword: '', confirmPassword: '' });
   const [empFormData, setEmpFormData] = useState({
     employment_status: cachedUser?.employmentStatus || 'Unemployed',
-    employment_form: cachedUser?.employmentForm || 'Private',
+    companyName: cachedUser?.companyName || (cachedUser?.employmentHistory?.[0]?.companyName || ''),
+    jobTitle: cachedUser?.jobTitle || (cachedUser?.employmentHistory?.[0]?.jobTitle || ''),
+    employment_form: cachedUser?.employmentForm || 'Private Sector',
     employment_stage: cachedUser?.employmentStage || 'Local',
-    timeframeToJob: cachedUser?.timeframeToJob || 'N/A',
-    salaryRange: cachedUser?.salaryRange || 'N/A',
-    jobStability: cachedUser?.jobStability || 3,
-    employmentType: cachedUser?.employmentType || 'N/A',
-    fieldRelevance: cachedUser?.fieldRelevance || 3
+    timeframeToJob: cachedUser?.timeframeToJob || '1-3_months',
+    salaryRange: cachedUser?.salaryRange || '20k_35k',
+    jobStability: cachedUser?.jobStability || 4,
+    employmentType: cachedUser?.employmentType || 'Regular',
+    fieldRelevance: cachedUser?.fieldRelevance || 4
   });
+  const currentAcademicYear = new Date().getFullYear();
+  const academicTimeframes = [];
+  for (let y = currentAcademicYear + 1; y >= currentAcademicYear - 15; y--) {
+    academicTimeframes.push(`${y - 1}-${y}`);
+  }
+
   const [testimonialData, setTestimonialData] = useState(cachedUser?.testimonial || '');
-  const [progFormData, setProgFormData] = useState({ 
-    program_name: '', year_graduated: '', tesda_certification: '',
-    timeSpentSOP: 'N/A', isCompleted: true, attainedSkills: '', assessmentResult: 'N/A', trainingSatisfaction: 3
+  const [progFormData, setProgFormData] = useState({
+    program_name: '', year_graduated: `${currentAcademicYear - 1}-${currentAcademicYear}`, semester: '1st Semester', tesda_certification: '',
+    timeSpentSOP: 'N/A', isCompleted: true, attainedSkills: '', assessmentResult: 'N/A', trainingSatisfaction: 5
   });
   const [historyFormData, setHistoryFormData] = useState({
     companyName: '',
@@ -429,6 +437,10 @@ const AlumniProfile = () => {
     jobStability: 4,
     fieldRelevance: 4
   });
+
+  // Profile Card Collapsible Contact Info & Employed Recommendations Toggle
+  const [showContactDetails, setShowContactDetails] = useState(false);
+  const [showAdvancementRecs, setShowAdvancementRecs] = useState(false);
 
   const formatSalary = (code) => {
     switch (code) {
@@ -450,7 +462,7 @@ const AlumniProfile = () => {
         const res = await axios.get(`${API_BASE_URL}/api/alumni/profile`, {
           headers: { Authorization: `Bearer ${token}` }
         });
-        
+
         setProfile(res.data.profile);
         localStorage.setItem('user', JSON.stringify(res.data.profile));
         setPrograms(res.data.programs);
@@ -460,11 +472,18 @@ const AlumniProfile = () => {
         } else {
           setShowForcePasswordModal(false);
         }
-        
+
         setEmpFormData({
           employment_status: res.data.profile.employmentStatus || 'Unemployed',
-          employment_form: res.data.profile.employmentForm || 'Private',
-          employment_stage: res.data.profile.employmentStage || 'Local'
+          companyName: res.data.profile.companyName || (res.data.profile.employmentHistory?.[0]?.companyName || ''),
+          jobTitle: res.data.profile.jobTitle || (res.data.profile.employmentHistory?.[0]?.jobTitle || ''),
+          employment_form: res.data.profile.employmentForm || 'Private Sector',
+          employment_stage: res.data.profile.employmentStage || 'Local',
+          timeframeToJob: res.data.profile.timeframeToJob || '1-3_months',
+          salaryRange: res.data.profile.salaryRange || '20k_35k',
+          jobStability: res.data.profile.jobStability || 4,
+          employmentType: res.data.profile.employmentType || 'Regular',
+          fieldRelevance: res.data.profile.fieldRelevance || 4
         });
         setTestimonialData(res.data.profile.testimonial || '');
       } catch (err) {
@@ -502,7 +521,7 @@ const AlumniProfile = () => {
         setAnalyticsLoading(false);
       }
     };
-    
+
     // Fetch Alumni Leaderboard (MCPII ranking)
     const fetchLeaderboard = async () => {
       setLeaderboardLoading(true);
@@ -510,24 +529,24 @@ const AlumniProfile = () => {
         const impactRes = await axios.get(`${API_BASE_URL}/api/alumni/leaderboard`, {
           headers: { Authorization: `Bearer ${token}` }
         });
-        
+
         const programsData = impactRes.data;
         const lbData = [];
-        
+
         // Fetch Explainability from Python for each program
         for (let p of programsData) {
-           const expRes = await axios.post(`${ANALYTICS_BASE_URL}/analytics/program-explainability`, {
-               program_name: p.program_name,
-               employment_rate: p.employment_rate || 0,
-               field_alignment: p.field_alignment || 0,
-               tesda_rate: p.tesda_rate || 0,
-               avg_timeframe: p.avg_timeframe || 0,
-               total_takers: p.total_takers,
-               employed_count: p.employed_count,
-               fast_hired_count: p.fast_hired_count,
-               within_6months_count: p.within_6months_count
-           });
-           lbData.push({ ...p, ...expRes.data });
+          const expRes = await axios.post(`${ANALYTICS_BASE_URL}/analytics/program-explainability`, {
+            program_name: p.program_name,
+            employment_rate: p.employment_rate || 0,
+            field_alignment: p.field_alignment || 0,
+            tesda_rate: p.tesda_rate || 0,
+            avg_timeframe: p.avg_timeframe || 0,
+            total_takers: p.total_takers,
+            employed_count: p.employed_count,
+            fast_hired_count: p.fast_hired_count,
+            within_6months_count: p.within_6months_count
+          });
+          lbData.push({ ...p, ...expRes.data });
         }
         lbData.sort((a, b) => b.mcpii_score - a.mcpii_score);
         setLeaderboard(lbData);
@@ -561,7 +580,7 @@ const AlumniProfile = () => {
 
     try {
       const res = await axios.post(`${API_BASE_URL}/api/alumni/profile/avatar`, formData, {
-        headers: { 
+        headers: {
           Authorization: `Bearer ${localStorage.getItem('token')}`,
           'Content-Type': 'multipart/form-data'
         }
@@ -575,15 +594,54 @@ const AlumniProfile = () => {
 
   const handleUpdateEmployment = async (e) => {
     e.preventDefault();
+    if (empFormData.employment_status === 'Employed') {
+      if (!empFormData.companyName || !empFormData.companyName.trim()) {
+        toast.error('Please specify your Company / Employer Name.');
+        return;
+      }
+      if (!empFormData.jobTitle || !empFormData.jobTitle.trim()) {
+        toast.error('Please specify your Position / Job Title.');
+        return;
+      }
+      if (!empFormData.employment_form || !empFormData.employment_form.trim()) {
+        toast.error('Please select Sector Type.');
+        return;
+      }
+      if (!empFormData.employment_stage || !empFormData.employment_stage.trim()) {
+        toast.error('Please select Operational Scope.');
+        return;
+      }
+      if (!empFormData.employmentType || !empFormData.employmentType.trim()) {
+        toast.error('Please select Employment Type.');
+        return;
+      }
+      if (!empFormData.salaryRange || !empFormData.salaryRange.trim() || empFormData.salaryRange === 'N/A') {
+        toast.error('Please select a Salary Range.');
+        return;
+      }
+      if (!empFormData.timeframeToJob || !empFormData.timeframeToJob.trim() || empFormData.timeframeToJob === 'N/A') {
+        toast.error('Please specify your Timeframe to Job after SOP training.');
+        return;
+      }
+      if (!empFormData.jobStability || empFormData.jobStability < 1 || empFormData.jobStability > 5) {
+        toast.error('Please select your Job Stability Rating (1 to 5).');
+        return;
+      }
+      if (!empFormData.fieldRelevance || empFormData.fieldRelevance < 1 || empFormData.fieldRelevance > 5) {
+        toast.error('Please select your Field Relevance Rating (1 to 5).');
+        return;
+      }
+    }
     try {
       const res = await axios.put(`${API_BASE_URL}/api/alumni/profile`, empFormData, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       setProfile(res.data);
       setShowEmpModal(false);
-      toast.success('Employment status updated!');
+      toast.success('Employment details updated successfully!');
+      refreshAnalytics();
     } catch (err) {
-      toast.error('Error updating employment status');
+      toast.error(err.response?.data?.message || 'Error updating employment status');
     }
   };
 
@@ -605,7 +663,7 @@ const AlumniProfile = () => {
     const selectedProgram = e.target.value;
     const cleanKey = (selectedProgram || '').trim().toUpperCase();
     const foundProgram = activePrograms.find(p => p.name.trim().toUpperCase() === cleanKey);
-    
+
     // Auto-match certification: check explicit dictionary first, then foundProgram's defaultTesdaCert
     let mappedCert = PROGRAM_TO_TESDA_MAP[cleanKey] || (foundProgram ? foundProgram.defaultTesdaCert : '');
     if (!mappedCert || mappedCert === 'NC II' || mappedCert === 'NC III' || mappedCert === 'NC I / NC II') {
@@ -672,7 +730,7 @@ const AlumniProfile = () => {
       });
       toast.success('Password updated securely!');
       setShowForcePasswordModal(false);
-      
+
       const updatedUser = { ...profile, requiresPasswordChange: false };
       setProfile(updatedUser);
       localStorage.setItem('user', JSON.stringify(updatedUser));
@@ -683,19 +741,55 @@ const AlumniProfile = () => {
 
   const handleAddProgram = async (e) => {
     e.preventDefault();
+
+    if (!progFormData.program_name || !progFormData.program_name.trim()) {
+      toast.error('Please select an SOP Vocational Program Track.');
+      return;
+    }
+
+    const yearStr = (progFormData.year_graduated || '').trim();
+    if (!yearStr) {
+      toast.error('Please specify the Academic Batch Timeframe (e.g. 2023-2024).');
+      return;
+    }
+    if (!/^\d{4}(\s*-\s*\d{4})?$/.test(yearStr)) {
+      toast.error('Please use the academic year timeframe format YYYY-YYYY (e.g. 2023-2024) or YYYY.');
+      return;
+    }
+
+    if (!progFormData.tesda_certification || !progFormData.tesda_certification.trim()) {
+      toast.error('Please select TESDA Certification status (choose "None" if uncertified).');
+      return;
+    }
+
+    if (!progFormData.timeSpentSOP || !progFormData.timeSpentSOP.trim()) {
+      toast.error('Please select the duration / time spent in the SOP program.');
+      return;
+    }
+
+    if (!progFormData.assessmentResult || !progFormData.assessmentResult.trim()) {
+      toast.error('Please select the Assessment Result.');
+      return;
+    }
+
+    if (!progFormData.trainingSatisfaction || progFormData.trainingSatisfaction < 1 || progFormData.trainingSatisfaction > 5) {
+      toast.error('Please select your Training Satisfaction Rating (1 to 5).');
+      return;
+    }
+
     try {
       const res = await axios.post(`${API_BASE_URL}/api/alumni/programs`, progFormData, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       setPrograms(prev => [...prev, res.data]);
       setShowProgModal(false);
-      setProgFormData({ 
-        program_name: '', year_graduated: '', tesda_certification: '',
-        timeSpentSOP: 'N/A', isCompleted: true, attainedSkills: '', assessmentResult: 'N/A', trainingSatisfaction: 3
+      setProgFormData({
+        program_name: '', year_graduated: `${currentAcademicYear - 1}-${currentAcademicYear}`, semester: '1st Semester', tesda_certification: '',
+        timeSpentSOP: 'N/A', isCompleted: true, attainedSkills: '', assessmentResult: 'N/A', trainingSatisfaction: 5
       });
       toast.success('Program added successfully!');
     } catch (err) {
-      toast.error('Error adding program');
+      toast.error(err.response?.data?.message || 'Error adding program');
       return; // Don't refresh analytics if the add itself failed
     }
     // Refresh analytics AFTER success — completely decoupled
@@ -756,10 +850,34 @@ const AlumniProfile = () => {
 
   const handleSaveHistory = async (e) => {
     e.preventDefault();
-    if (!historyFormData.companyName.trim() || !historyFormData.jobTitle.trim()) {
-      toast.error('Please fill in both Company Name and Job Title.');
+
+    if (!historyFormData.companyName.trim()) {
+      toast.error('Please enter the Company / Employer Name.');
       return;
     }
+    if (!historyFormData.jobTitle.trim()) {
+      toast.error('Please enter your Position / Job Title.');
+      return;
+    }
+    if (!historyFormData.startDate || !historyFormData.startDate.trim()) {
+      toast.error('Please enter the Start Year / Date (e.g. 2023).');
+      return;
+    }
+    if (!historyFormData.isCurrent) {
+      if (!historyFormData.endDate || !historyFormData.endDate.trim() || historyFormData.endDate.trim().toLowerCase() === 'present') {
+        toast.error('Please enter the End Year / Date for past employment (e.g. 2024).');
+        return;
+      }
+    }
+    if (!historyFormData.jobStability || historyFormData.jobStability < 1 || historyFormData.jobStability > 5) {
+      toast.error('Please select your Job Stability Rating (1 to 5).');
+      return;
+    }
+    if (!historyFormData.fieldRelevance || historyFormData.fieldRelevance < 1 || historyFormData.fieldRelevance > 5) {
+      toast.error('Please select the Field Alignment Rating (1 to 5).');
+      return;
+    }
+
     try {
       const token = localStorage.getItem('token');
       let res;
@@ -827,14 +945,14 @@ const AlumniProfile = () => {
       </nav>
 
       <div className="container mb-5 profile-main-content d-print-none">
-        
+
         {/* Tab Navigation - Responsive Mobile Overflow */}
         <div className="d-flex justify-content-center mb-4 px-2">
-          <div 
-            className="btn-group shadow-sm bg-white rounded-pill p-1 d-inline-flex flex-nowrap" 
+          <div
+            className="btn-group shadow-sm bg-white rounded-pill p-1 d-inline-flex flex-nowrap"
             style={{ maxWidth: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}
           >
-            <button 
+            <button
               className={`btn btn-sm rounded-pill fw-bold px-2.5 px-sm-4 py-2 ${activeTab === 'profile' ? 'btn-danger shadow' : 'btn-light text-muted border-0'}`}
               onClick={() => setActiveTab('profile')}
               style={{ whiteSpace: 'nowrap' }}
@@ -843,7 +961,7 @@ const AlumniProfile = () => {
               <span className="d-none d-sm-inline">My Profile</span>
               <span className="d-inline d-sm-none">Profile</span>
             </button>
-            <button 
+            <button
               className={`btn btn-sm rounded-pill fw-bold px-2.5 px-sm-4 py-2 ${activeTab === 'leaderboard' ? 'btn-danger shadow' : 'btn-light text-muted border-0'}`}
               onClick={() => setActiveTab('leaderboard')}
               style={{ whiteSpace: 'nowrap' }}
@@ -852,7 +970,7 @@ const AlumniProfile = () => {
               <span className="d-none d-sm-inline">SOP Leaderboard</span>
               <span className="d-inline d-sm-none">Leaderboard</span>
             </button>
-            <button 
+            <button
               className="btn btn-sm rounded-pill fw-bold px-2.5 px-sm-4 py-2 btn-light text-danger border-0 border-start"
               onClick={() => {
                 toast.dismiss();
@@ -866,471 +984,530 @@ const AlumniProfile = () => {
             </button>
           </div>
         </div>
-        
+
         {activeTab === 'profile' ? (
-        <div className="row g-4">
-          <div className="col-lg-4">
-            <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4 text-center text-md-start">
-              <div className="d-flex flex-column flex-md-row align-items-center gap-4 mb-3">
-                <div 
-                  className="rounded-circle bg-light border shadow-sm d-flex align-items-center justify-content-center flex-shrink-0 position-relative overflow-hidden" 
-                  style={{ width: '120px', height: '120px', cursor: 'pointer' }}
-                  onClick={() => fileInputRef.current.click()}
-                  title="Click to upload profile picture"
-                >
-                  {profile?.imagePath ? (
-                    <img src={resolveFileUrl(profile.imagePath)} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  ) : (
-                    <i className="bi bi-person-fill" style={{ fontSize: '4.5rem', color: '#cbd5e1' }}></i>
-                  )}
-                  <div className="position-absolute bottom-0 w-100 text-center text-white pb-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)', fontSize: '0.7rem', fontWeight: 'bold' }}>
-                    EDIT
+          <div className="row g-4">
+            <div className="col-lg-4">
+              <div className="card glass-card animate-fade-up shadow-sm p-3.5 p-md-4 bg-white mb-3 text-center text-md-start">
+                <div className="d-flex flex-column flex-md-row align-items-center gap-3 mb-3 pb-1">
+                  <div
+                    className="rounded-circle bg-light border shadow-sm d-flex align-items-center justify-content-center flex-shrink-0 position-relative overflow-hidden"
+                    style={{ width: '84px', height: '84px', cursor: 'pointer' }}
+                    onClick={() => fileInputRef.current.click()}
+                    title="Click to upload profile picture"
+                  >
+                    {profile?.imagePath ? (
+                      <img src={resolveFileUrl(profile.imagePath)} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    ) : (
+                      <i className="bi bi-person-fill" style={{ fontSize: '3.2rem', color: '#cbd5e1' }}></i>
+                    )}
+                    <div className="position-absolute bottom-0 w-100 text-center text-white pb-0.5" style={{ backgroundColor: 'rgba(0,0,0,0.55)', fontSize: '0.62rem', fontWeight: 'bold' }}>
+                      EDIT
+                    </div>
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      style={{ display: 'none' }}
+                      accept="image/jpeg, image/png, image/jpg"
+                      onChange={handleAvatarUpload}
+                    />
+                  </div>
+
+                  <div className="flex-grow-1 text-center text-md-start">
+                    <h5 className="fw-bold text-dark mb-1 lh-sm">{profile?.firstName} {profile?.lastName}</h5>
+                    <p className="text-muted small mb-2" style={{ fontSize: '0.82rem' }}>@{profile?.username}</p>
+                    <span className={`badge ${profile?.employmentStatus === 'Employed' ? 'bg-success' : 'bg-secondary'} rounded-pill px-3 py-1.5`} style={{ fontSize: '0.75rem' }}>
+                      <i className={`bi ${profile?.employmentStatus === 'Employed' ? 'bi-check-circle-fill' : 'bi-person-dash'} me-2`}></i>
+                      {profile?.employmentStatus || 'Unemployed'}
+                    </span>
                   </div>
                 </div>
-                <input 
-                  type="file" 
-                  ref={fileInputRef} 
-                  style={{ display: 'none' }} 
-                  accept="image/jpeg, image/png, image/jpg" 
-                  onChange={handleAvatarUpload} 
-                />
-              </div>
-              <h5 className="fw-bold text-dark mb-1">{profile?.firstName} {profile?.lastName}</h5>
-              <p className="text-muted small mb-3">@{profile?.username}</p>
-              <div className="text-start border-top pt-3 mt-2">
-                {profile?.studentNumber && profile.studentNumber !== 'N/A' && (
-                  <div className="mb-2 small"><strong>Student Number:</strong> <span className="badge bg-secondary ms-2">{profile.studentNumber}</span></div>
-                )}
-                <div className="mb-2 small"><strong>Email:</strong> <span className="text-muted">{profile?.email}</span></div>
-                <div className="mb-2 small"><strong>Contact:</strong> <span className="text-muted">{profile?.contactNumber}</span></div>
-                <div className="mb-3 small"><strong>Birth Date:</strong> <span className="text-muted">{profile?.birthday ? new Date(profile.birthday).toLocaleDateString() : ''}</span></div>
-                <button onClick={() => setShowForcePasswordModal(true)} className="btn btn-outline-danger btn-sm w-100 fw-bold mt-2 rounded-pill">
-                  <i className="bi bi-key-fill me-1"></i> Change Password
-                </button>
-              </div>
-            </div>
 
-            <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
-              <div className="d-flex justify-content-between align-items-center mb-2">
-                <h6 className="fw-bold text-dark m-0"><i className="bi bi-star text-danger me-2"></i>Testimonial</h6>
-                <button onClick={() => setShowTestModal(true)} className={`btn btn-edit-pill ${profile?.testimonial ? 'btn-outline-danger' : 'btn-success'}`} style={{ fontSize: '0.8rem', padding: '0.35rem 0.85rem', borderRadius: '50rem', fontWeight: '600' }}>
-                  <i className={`bi ${profile?.testimonial ? 'bi-pencil-square' : 'bi-plus-circle'} me-1`}></i>{profile?.testimonial ? 'Edit' : 'Add'}
-                </button>
-              </div>
-              <div className="text-start border-top pt-3 mt-2">
-                {profile?.testimonial ? (
-                   <p className="text-dark small fst-italic mb-0 bg-light p-2 rounded" style={{ lineHeight: 1.4 }}>
-                       "{profile.testimonial}"
-                   </p>
-                ) : (
-                  <p className="text-muted small mb-0 fst-italic text-center py-2 bg-light rounded border border-dashed">
-                    No testimonial shared yet. Click add to display yours!
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
-              <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
-                <h6 className="fw-bold text-dark m-0"><i className="bi bi-briefcase text-danger me-2"></i>Employment Status</h6>
-                <button onClick={() => setShowEmpModal(true)} className="btn btn-outline-danger btn-edit-pill" style={{ fontSize: '0.8rem', padding: '0.35rem 0.85rem', borderRadius: '50rem', fontWeight: '600' }}>
-                  <i className="bi bi-pencil-square me-1"></i>Edit
-                </button>
-              </div>
-              <div className="mb-2 small"><strong>Status:</strong> <span className={`badge ${profile?.employmentStatus === 'Employed' ? 'bg-success' : 'bg-secondary'}`}>{profile?.employmentStatus || 'Unemployed'}</span></div>
-              <div className="mb-2 small"><strong>Sector Type:</strong> <span className="text-muted">{profile?.employmentForm || 'N/A'}</span></div>
-              <div className="mb-0 small"><strong>Scope Arena:</strong> <span className="text-muted">{profile?.employmentStage || 'N/A'}</span></div>
-            </div>
-            
-             <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4 border-0" style={{ borderRadius: '16px' }}>
-              <div className="d-flex justify-content-between align-items-center mb-3">
-                <h6 className="fw-bold text-dark m-0 d-flex align-items-center">
-                  <div className="bg-danger text-white rounded-circle d-flex align-items-center justify-content-center me-2 shadow-sm" style={{ width: '28px', height: '28px' }}>
-                    <i className="bi bi-lightbulb-fill" style={{ fontSize: '0.85rem' }}></i>
-                  </div>
-                  Career Recommendations
-                </h6>
-              </div>
-              <p className="text-muted mb-4 small">AI-driven job matches based on Cosine Similarity analysis of your SOP training background.</p>
-              <div className="d-flex flex-column gap-3">
-                {analyticsLoading ? (
-                  <div className="text-center py-4 border border-dashed rounded-3" style={{ backgroundColor: '#f8fafc' }}>
-                    <div className="spinner-border spinner-border-sm text-danger mb-2" role="status"></div>
-                    <div className="small text-muted fw-medium">Generating career suggestions…</div>
-                  </div>
-                ) : analytics && analytics.recommendations && analytics.recommendations.length > 0 ? (
-                  analytics.recommendations.map((rec, idx) => (
-                    <div key={idx} className="border p-3 rounded-3 bg-white shadow-sm position-relative overflow-hidden" style={{ transition: 'transform 0.2s' }} onMouseOver={e => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={e => e.currentTarget.style.transform = 'translateY(0)'}>
-                      <div className="d-flex justify-content-between align-items-center mb-1">
-                        <span className="fw-bold text-dark" style={{fontSize: '0.95rem'}}>{rec.title}</span>
-                        <span className="badge rounded-pill" style={{ backgroundColor: rec.matchScore >= 80 ? '#10b981' : rec.matchScore >= 50 ? '#f59e0b' : '#64748b' }}>{rec.matchScore}% Match</span>
-                      </div>
-                      <div className="text-muted small fst-italic mb-2" style={{fontSize: '0.8rem'}}>{rec.reason || "Matched based on shared vocational skillset."}</div>
-                      <div className="progress" style={{ height: '6px', backgroundColor: '#f1f5f9' }}>
-                        <div className="progress-bar" role="progressbar" style={{ width: `${rec.matchScore}%`, backgroundColor: rec.matchScore >= 80 ? '#10b981' : rec.matchScore >= 50 ? '#f59e0b' : '#64748b', borderRadius: '4px' }}></div>
-                      </div>
-                    </div>
-                  ))
-                ) : mlError ? (
-                  <div className="text-center py-4 text-danger small border border-danger border-dashed rounded-3 bg-danger bg-opacity-10">
-                    <i className="bi bi-exclamation-triangle-fill d-block mb-2 fs-4"></i>
-                    Analytics Engine Offline
-                  </div>
-                ) : (
-                  <div className="text-center py-4 text-muted small border border-dashed rounded-3" style={{ backgroundColor: '#f8fafc' }}>
-                    <i className="bi bi-search d-block mb-2" style={{ fontSize: '1.5rem', opacity: 0.5 }}></i>
-                    Add programs to generate career path recommendations.
-                  </div>
-                )}
-              </div>
-            </div>
-            
-          </div>
-
-          <div className="col-lg-8">
-            <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
-              <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
-                <h5 className="fw-bold text-dark m-0"><i className="bi bi-award text-danger me-2"></i>Registered Programs</h5>
-                <button onClick={() => setShowProgModal(true)} className="btn btn-primary btn-sm fw-semibold rounded-3 px-3">
-                  <i className="bi bi-plus-circle me-1"></i>Add SOP Program
-                </button>
-              </div>
-              {/* Desktop Table View */}
-              <div className="table-responsive rounded border d-none d-md-block" style={{ maxHeight: '300px', overflowY: 'auto' }}>
-                <table className="table table-striped table-hover align-middle mb-0">
-                  <thead className="table-light sticky-top" style={{ zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
-                    <tr>
-                      <th>Program Course Track</th>
-                      <th>TESDA Certification</th>
-                      <th>Year Graduated</th>
-                      <th className="text-center">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {programs.length > 0 ? (
-                      programs.map(program => (
-                        <tr key={program._id}>
-                          <td className="fw-semibold text-dark small">{program.programTaken}</td>
-                          <td>
-                            {program.tesdaCertification && program.tesdaCertification !== 'None' ? (
-                              <span className="badge bg-primary">{program.tesdaCertification}</span>
-                            ) : (
-                              <span className="text-muted small">None</span>
-                            )}
-                          </td>
-                          <td><strong className="text-secondary small">{program.yearGraduated}</strong></td>
-                          <td className="text-center">
-                            <button onClick={() => handleDeleteProgram(program._id)} className="btn btn-link link-danger btn-sm p-0 text-decoration-none fw-semibold">
-                              <i className="bi bi-trash me-1"></i>Remove
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <tr>
-                        <td colSpan="4" className="text-center text-muted small py-4">No programs registered yet.</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile Card View (Zero horizontal scroll) */}
-              <div className="d-block d-md-none d-flex flex-column gap-2.5">
-                {programs.length > 0 ? (
-                  programs.map(program => (
-                    <div key={program._id} className="p-3 rounded-3 border bg-light shadow-2xs d-flex flex-column gap-2">
-                      <div className="d-flex justify-content-between align-items-start gap-2">
-                        <span className="fw-bold text-dark small">{program.programTaken}</span>
-                        <span className="badge bg-secondary bg-opacity-25 text-dark border small">{program.yearGraduated}</span>
-                      </div>
-                      <div className="d-flex justify-content-between align-items-center pt-1 border-top">
-                        <div className="d-flex align-items-center gap-1.5">
-                          <span className="text-muted small">TESDA:</span>
-                          {program.tesdaCertification && program.tesdaCertification !== 'None' ? (
-                            <span className="badge bg-primary">{program.tesdaCertification}</span>
-                          ) : (
-                            <span className="text-muted small">None</span>
-                          )}
-                        </div>
-                        <button onClick={() => handleDeleteProgram(program._id)} className="btn btn-outline-danger btn-sm py-1 px-2.5 rounded-pill" style={{ fontSize: '0.78rem' }}>
-                          <i className="bi bi-trash me-1"></i>Remove
-                        </button>
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <div className="text-center text-muted small py-4 border rounded-3 bg-light">No programs registered yet.</div>
-                )}
-              </div>
-            </div>
-
-            {/* Employed Career History Container - 1:1 Design Mirror of Registered Programs */}
-            {(profile?.employmentStatus === 'Employed' || (profile?.employmentHistory && profile.employmentHistory.length > 0)) && (
-              <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
-                <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
-                  <div className="d-flex align-items-center gap-2">
-                    <h5 className="fw-bold text-dark m-0 d-flex align-items-center">
-                      <i className="bi bi-briefcase text-danger me-2"></i>Employed Career History
-                    </h5>
-                    {profile?.employmentHistory && profile.employmentHistory.length > 0 && (
-                      <span className="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 rounded-pill px-2 py-1 small fw-semibold">
-                        {profile.employmentHistory.length} {profile.employmentHistory.length === 1 ? 'Record' : 'Records'}
+                {/* Accordion Toggle Bar for Personal Info */}
+                <button
+                      type="button"
+                      onClick={() => setShowContactDetails(!showContactDetails)}
+                      className="btn btn-sm btn-light border w-100 py-2.5 px-3 rounded-3 d-flex align-items-center justify-content-between text-secondary shadow-sm"
+                      style={{ fontSize: '0.82rem', marginTop: '1.25rem', marginBottom: '0.5rem', backgroundColor: showContactDetails ? '#f1f5f9' : '#f8fafc', transition: 'all 0.2s ease-in-out' }}
+                      aria-expanded={showContactDetails}
+                      title="Toggle contact number, email, and birth date details"
+                    >
+                      <span className="fw-semibold d-inline-flex align-items-center gap-2">
+                        <i className="bi bi-person-vcard text-danger fs-6 me-2" style={{ marginRight: '10px', display: 'inline-block' }}></i>
+                        <span>{showContactDetails ? 'Hide Contact & Account Info' : 'Show Contact & Account Info'}</span>
                       </span>
+                      <i className={`bi bi-chevron-${showContactDetails ? 'up' : 'down'} text-muted ms-2`}></i>
+                    </button>
+
+                {/* Collapsible Personal Information Section */}
+                {showContactDetails && (
+                  <div className="text-start border-top pt-3.5 mt-3 animate-fade-up">
+                    {profile?.studentNumber && profile.studentNumber !== 'N/A' && (
+                      <div className="mb-2.5 small"><strong>Student Number:</strong> <span className="badge bg-secondary ms-2">{profile.studentNumber}</span></div>
                     )}
+                    <div className="mb-2.5 small"><strong>Email:</strong> <span className="text-muted ms-1">{profile?.email}</span></div>
+                    <div className="mb-2.5 small"><strong>Contact:</strong> <span className="text-muted ms-1">{profile?.contactNumber}</span></div>
+                    <div className="mb-3 small"><strong>Birth Date:</strong> <span className="text-muted ms-1">{profile?.birthday ? new Date(profile.birthday).toLocaleDateString() : ''}</span></div>
+                    <button onClick={() => setShowForcePasswordModal(true)} className="btn btn-outline-danger btn-sm w-100 fw-bold mt-2 py-1.5 rounded-pill" style={{ fontSize: '0.8rem' }}>
+                      <i className="bi bi-key-fill me-2"></i> Change Password
+                    </button>
                   </div>
-                  <button onClick={handleOpenAddHistory} className="btn btn-primary btn-sm fw-semibold rounded-3 px-3">
-                    <i className="bi bi-plus-circle me-1"></i>Add Career Record
+                )}
+              </div>
+
+              <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
+                <div className="d-flex justify-content-between align-items-center mb-2">
+                  <h6 className="fw-bold text-dark m-0"><i className="bi bi-star text-danger me-2"></i>Testimonial</h6>
+                  <button onClick={() => setShowTestModal(true)} className={`btn btn-edit-pill ${profile?.testimonial ? 'btn-outline-danger' : 'btn-success'}`} style={{ fontSize: '0.8rem', padding: '0.35rem 0.85rem', borderRadius: '50rem', fontWeight: '600' }}>
+                    <i className={`bi ${profile?.testimonial ? 'bi-pencil-square' : 'bi-plus-circle'} me-2`}></i>{profile?.testimonial ? 'Edit' : 'Add'}
                   </button>
                 </div>
+                <div className="text-start border-top pt-3 mt-2">
+                  {profile?.testimonial ? (
+                    <p className="text-dark small fst-italic mb-0 bg-light p-2 rounded" style={{ lineHeight: 1.4 }}>
+                      "{profile.testimonial}"
+                    </p>
+                  ) : (
+                    <p className="text-muted small mb-0 fst-italic text-center py-2 bg-light rounded border border-dashed">
+                      No testimonial shared yet. Click add to display yours!
+                    </p>
+                  )}
+                </div>
+              </div>
 
+              <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
+                <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                  <h6 className="fw-bold text-dark m-0"><i className="bi bi-briefcase text-danger me-2"></i>Employment Status</h6>
+                  <button onClick={() => setShowEmpModal(true)} className="btn btn-outline-danger btn-edit-pill" style={{ fontSize: '0.8rem', padding: '0.35rem 0.85rem', borderRadius: '50rem', fontWeight: '600' }}>
+                    <i className="bi bi-pencil-square me-2"></i>Edit
+                  </button>
+                </div>
+                <div className="mb-2 small"><strong>Status:</strong> <span className={`badge ${profile?.employmentStatus === 'Employed' ? 'bg-success' : 'bg-secondary'}`}>{profile?.employmentStatus || 'Unemployed'}</span></div>
+                <div className="mb-2 small"><strong>Sector Type:</strong> <span className="text-muted">{profile?.employmentForm || 'N/A'}</span></div>
+                <div className="mb-0 small"><strong>Scope Arena:</strong> <span className="text-muted">{profile?.employmentStage || 'N/A'}</span></div>
+              </div>
+
+              <div className="card glass-card animate-fade-up shadow-sm p-3.5 p-md-4 bg-white mb-4 border-0" style={{ borderRadius: '16px' }}>
+                <div className="d-flex justify-content-between align-items-center mb-2">
+                  <h6 className="fw-bold text-dark m-0 d-flex align-items-center" style={{ fontSize: '0.92rem' }}>
+                    <div className="bg-danger text-white rounded-circle d-flex align-items-center justify-content-center me-2 shadow-xs" style={{ width: '28px', height: '28px' }}>
+                      <i className="bi bi-lightbulb-fill" style={{ fontSize: '0.82rem' }}></i>
+                    </div>
+                    {profile?.employmentStatus === 'Employed' ? 'Career Advancement & Lateral Paths' : 'Career Recommendations'}
+                  </h6>
+                  {profile?.employmentStatus === 'Employed' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancementRecs(!showAdvancementRecs)}
+                      className="btn btn-sm btn-outline-secondary py-0.5 px-2 rounded-pill"
+                      style={{ fontSize: '0.72rem' }}
+                    >
+                      {showAdvancementRecs ? 'Hide' : 'Explore'} <i className={`bi bi-chevron-${showAdvancementRecs ? 'up' : 'down'} ms-0.5`}></i>
+                    </button>
+                  )}
+                </div>
+                <p className="text-muted mb-3 small" style={{ fontSize: '0.8rem' }}>
+                  {profile?.employmentStatus === 'Employed'
+                    ? 'You are currently employed. Recommendations identify lateral vocational promotions and upskilling pathways.'
+                    : 'AI-driven job matches based on Cosine Similarity analysis of your SOP training background.'}
+                </p>
+
+                {(profile?.employmentStatus !== 'Employed' || showAdvancementRecs) && (
+                  <div className="d-flex flex-column gap-2.5 animate-fade-up">
+                    {analyticsLoading ? (
+                      <div className="text-center py-4 border border-dashed rounded-3" style={{ backgroundColor: '#f8fafc' }}>
+                        <div className="spinner-border spinner-border-sm text-danger mb-2" role="status"></div>
+                        <div className="small text-muted fw-medium">Generating career suggestions…</div>
+                      </div>
+                    ) : analytics && analytics.recommendations && analytics.recommendations.length > 0 ? (
+                      analytics.recommendations.map((rec, idx) => (
+                        <div key={idx} className="border p-2.5 rounded-3 bg-white shadow-xs position-relative overflow-hidden" style={{ transition: 'transform 0.2s' }} onMouseOver={e => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={e => e.currentTarget.style.transform = 'translateY(0)'}>
+                          <div className="d-flex justify-content-between align-items-center mb-1">
+                            <span className="fw-bold text-dark" style={{ fontSize: '0.9rem' }}>{rec.title}</span>
+                            <span className="badge rounded-pill" style={{ backgroundColor: rec.matchScore >= 80 ? '#10b981' : rec.matchScore >= 50 ? '#f59e0b' : '#64748b', fontSize: '0.72rem' }}>{rec.matchScore}% Match</span>
+                          </div>
+                          <div className="text-muted small fst-italic mb-2" style={{ fontSize: '0.76rem' }}>{rec.reason || "Matched based on shared vocational skillset."}</div>
+                          <div className="progress" style={{ height: '5px', backgroundColor: '#f1f5f9' }}>
+                            <div className="progress-bar" role="progressbar" style={{ width: `${rec.matchScore}%`, backgroundColor: rec.matchScore >= 80 ? '#10b981' : rec.matchScore >= 50 ? '#f59e0b' : '#64748b', borderRadius: '4px' }}></div>
+                          </div>
+                        </div>
+                      ))
+                    ) : mlError ? (
+                      <div className="text-center py-3 text-danger small border border-danger border-dashed rounded-3 bg-danger bg-opacity-10">
+                        <i className="bi bi-exclamation-triangle-fill d-block mb-1 fs-5"></i>
+                        Analytics Engine Offline
+                      </div>
+                    ) : (
+                      <div className="text-center py-3 text-muted small border border-dashed rounded-3" style={{ backgroundColor: '#f8fafc' }}>
+                        <i className="bi bi-search d-block mb-1" style={{ fontSize: '1.3rem', opacity: 0.5 }}></i>
+                        Add programs to generate career path recommendations.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="col-lg-8">
+              <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
+                <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                  <h5 className="fw-bold text-dark m-0"><i className="bi bi-award text-danger me-2"></i>Registered Programs</h5>
+                  <button onClick={() => setShowProgModal(true)} className="btn btn-primary btn-sm fw-semibold rounded-3 px-3">
+                    <i className="bi bi-plus-circle me-2"></i>Add SOP Program
+                  </button>
+                </div>
                 {/* Desktop Table View */}
                 <div className="table-responsive rounded border d-none d-md-block" style={{ maxHeight: '300px', overflowY: 'auto' }}>
                   <table className="table table-striped table-hover align-middle mb-0">
                     <thead className="table-light sticky-top" style={{ zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
                       <tr>
-                        <th>Company / Employer</th>
-                        <th>Role / Position</th>
-                        <th>Sector &amp; Type</th>
-                        <th>Tenure / Period</th>
-                        <th>Salary Bracket</th>
+                        <th>Program Course Track</th>
+                        <th>TESDA Certification</th>
+                        <th>Year Graduated</th>
+                        <th>Training Satisfaction</th>
                         <th className="text-center">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {profile?.employmentHistory && profile.employmentHistory.length > 0 ? (
-                        profile.employmentHistory.map((hist, idx) => (
-                          <tr key={hist._id || idx}>
+                      {programs.length > 0 ? (
+                        programs.map(program => (
+                          <tr key={program._id}>
+                            <td className="fw-semibold text-dark small">{program.programTaken}</td>
                             <td>
-                              <span className="fw-semibold text-dark small d-block">{hist.companyName}</span>
-                              {hist.isCurrent && (
-                                <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25" style={{ fontSize: '0.65rem' }}>
-                                  Current Role
-                                </span>
+                              {program.tesdaCertification && program.tesdaCertification !== 'None' ? (
+                                <span className="badge bg-primary">{program.tesdaCertification}</span>
+                              ) : (
+                                <span className="text-muted small">None</span>
                               )}
                             </td>
+                            <td><strong className="text-secondary small">{program.yearGraduated} {program.semester && program.semester !== 'N/A' ? `(${program.semester})` : ''}</strong></td>
                             <td>
-                              <span className="small text-secondary fw-semibold d-block">{hist.jobTitle}</span>
-                              <span className="text-muted" style={{ fontSize: '0.75rem' }}>
-                                Stability: {hist.jobStability || 4}/5
-                              </span>
-                            </td>
-                            <td>
-                              <span className="badge bg-light text-secondary border me-1 small">{hist.employmentForm || 'Private Sector'}</span>
-                              <span className="badge bg-secondary bg-opacity-10 text-secondary border small">{hist.employmentType || 'Regular'}</span>
-                            </td>
-                            <td>
-                              <strong className="text-secondary small">
-                                {hist.startDate ? hist.startDate : '—'} &rarr; {hist.isCurrent ? <span className="text-success">Present</span> : (hist.endDate || '—')}
-                              </strong>
-                            </td>
-                            <td>
-                              <span className="badge bg-light text-dark border small fw-bold">
-                                {formatSalary(hist.salaryRange)}
+                              <span className="badge bg-warning-subtle text-dark border border-warning-subtle py-1 px-2 d-inline-flex align-items-center">
+                                <i className="bi bi-star-fill text-warning me-2"></i>
+                                {program.trainingSatisfaction !== undefined ? program.trainingSatisfaction : 5} / 5
                               </span>
                             </td>
                             <td className="text-center">
-                              <button onClick={() => handleOpenEditHistory(hist)} className="btn btn-link link-primary btn-sm p-0 text-decoration-none fw-semibold me-3">
-                                <i className="bi bi-pencil-square me-1"></i>Edit
-                              </button>
-                              <button onClick={() => handleDeleteHistory(hist._id)} className="btn btn-link link-danger btn-sm p-0 text-decoration-none fw-semibold">
-                                <i className="bi bi-trash me-1"></i>Remove
+                              <button onClick={() => handleDeleteProgram(program._id)} className="btn btn-link link-danger btn-sm p-0 text-decoration-none fw-semibold">
+                                <i className="bi bi-trash me-2"></i>Remove
                               </button>
                             </td>
                           </tr>
                         ))
                       ) : (
                         <tr>
-                          <td colSpan="6" className="text-center text-muted small py-4">No employment history logged yet.</td>
+                          <td colSpan="5" className="text-center text-muted small py-4">No programs registered yet.</td>
                         </tr>
                       )}
                     </tbody>
                   </table>
                 </div>
 
-                {/* Mobile Career Card View (Zero horizontal scroll) */}
-                <div className="d-block d-md-none d-flex flex-column gap-3">
-                  {profile?.employmentHistory && profile.employmentHistory.length > 0 ? (
-                    profile.employmentHistory.map((hist, idx) => (
-                      <div key={hist._id || idx} className="p-3 rounded-3 border bg-light shadow-2xs d-flex flex-column gap-2">
+                {/* Mobile Card View (Zero horizontal scroll) */}
+                <div className="d-block d-md-none d-flex flex-column gap-2.5">
+                  {programs.length > 0 ? (
+                    programs.map(program => (
+                      <div key={program._id} className="p-3 rounded-3 border bg-light shadow-2xs d-flex flex-column gap-2">
                         <div className="d-flex justify-content-between align-items-start gap-2">
-                          <div>
-                            <h6 className="fw-bold text-dark mb-0">{hist.jobTitle}</h6>
-                            <div className="text-muted small">{hist.companyName}</div>
-                          </div>
-                          {hist.isCurrent && (
-                            <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25" style={{ fontSize: '0.68rem' }}>
-                              Current Role
-                            </span>
-                          )}
+                          <span className="fw-bold text-dark small">{program.programTaken}</span>
+                          <span className="badge bg-secondary bg-opacity-25 text-dark border small">{program.yearGraduated} {program.semester && program.semester !== 'N/A' ? `(${program.semester})` : ''}</span>
                         </div>
-
-                        <div className="d-flex flex-wrap gap-1.5 my-1">
-                          <span className="badge bg-white text-secondary border small">{hist.employmentForm || 'Private Sector'}</span>
-                          <span className="badge bg-white text-secondary border small">{hist.employmentType || 'Regular'}</span>
-                          <span className="badge bg-white text-dark border small fw-bold">{formatSalary(hist.salaryRange)}</span>
-                        </div>
-
-                        <div className="d-flex justify-content-between align-items-center pt-2 border-top mt-1">
-                          <span className="small text-muted" style={{ fontSize: '0.78rem' }}>
-                            <i className="bi bi-calendar3 me-1"></i>
-                            {hist.startDate ? hist.startDate : '—'} &rarr; {hist.isCurrent ? <span className="text-success fw-bold">Present</span> : (hist.endDate || '—')}
-                          </span>
-                          <div className="d-flex gap-2">
-                            <button onClick={() => handleOpenEditHistory(hist)} className="btn btn-outline-primary btn-sm py-1 px-2.5 rounded-pill" style={{ fontSize: '0.78rem' }}>
-                              <i className="bi bi-pencil-square me-1"></i>Edit
-                            </button>
-                            <button onClick={() => handleDeleteHistory(hist._id)} className="btn btn-outline-danger btn-sm py-1 px-2.5 rounded-pill" style={{ fontSize: '0.78rem' }}>
-                              <i className="bi bi-trash"></i>
-                            </button>
+                        <div className="d-flex justify-content-between align-items-center pt-1 border-top flex-wrap gap-2">
+                          <div className="d-flex align-items-center gap-2 flex-wrap">
+                            <div className="d-flex align-items-center gap-1">
+                              <span className="text-muted small">TESDA:</span>
+                              {program.tesdaCertification && program.tesdaCertification !== 'None' ? (
+                                <span className="badge bg-primary">{program.tesdaCertification}</span>
+                              ) : (
+                                <span className="text-muted small">None</span>
+                              )}
+                            </div>
+                            <div className="d-flex align-items-center gap-1">
+                              <span className="text-muted small">Satisfaction:</span>
+                              <span className="badge bg-warning-subtle text-dark border border-warning-subtle py-0.5 px-1.5">
+                                <i className="bi bi-star-fill text-warning me-2"></i>
+                                {program.trainingSatisfaction !== undefined ? program.trainingSatisfaction : 5}/5
+                              </span>
+                            </div>
                           </div>
+                          <button onClick={() => handleDeleteProgram(program._id)} className="btn btn-outline-danger btn-sm py-1 px-2.5 rounded-pill" style={{ fontSize: '0.78rem' }}>
+                            <i className="bi bi-trash me-2"></i>Remove
+                          </button>
                         </div>
                       </div>
                     ))
                   ) : (
-                    <div className="text-center text-muted small py-4 border rounded-3 bg-light">No employment history logged yet.</div>
+                    <div className="text-center text-muted small py-4 border rounded-3 bg-light">No programs registered yet.</div>
                   )}
                 </div>
-
-                {profile?.employmentHistory && profile.employmentHistory.length > 0 && (
-                  <div className="mt-3 pt-3 border-top d-flex flex-wrap align-items-center justify-content-between gap-2 small text-muted">
-                    <div className="d-flex align-items-center gap-3">
-                      <span><i className="bi bi-award-fill text-warning me-1"></i>Field Relevance: <strong>{profile.employmentHistory[0]?.fieldRelevance || 4}/5</strong></span>
-                      <span><i className="bi bi-shield-lock-fill text-info me-1"></i>Job Stability: <strong>{profile.employmentHistory[0]?.jobStability || 4}/5</strong></span>
-                    </div>
-                    <span className="badge bg-light text-secondary border">Career Trajectory Active</span>
-                  </div>
-                )}
               </div>
-            )}
 
-            {/* AI Employability Rating Container - Hidden when employed */}
-            {profile?.employmentStatus !== 'Employed' && (
-             <div className="card glass-card animate-fade-up shadow-sm p-0 mb-4 border-0 overflow-hidden" style={{ borderRadius: '16px' }}>
-              <div className="p-4" style={{ background: 'linear-gradient(135deg, #1e293b, #0f172a)' }}>
-                <div className="d-flex justify-content-between align-items-center mb-1">
-                  <h5 className="fw-bold text-white m-0 d-flex align-items-center">
-                    <div className="bg-white bg-opacity-25 text-white rounded-circle d-flex align-items-center justify-content-center me-3 shadow-sm" style={{ width: '36px', height: '36px', backdropFilter: 'blur(5px)' }}>
-                      <i className="bi bi-graph-up-arrow" style={{ fontSize: '1.1rem' }}></i>
+              {/* Employed Career History Container - 1:1 Design Mirror of Registered Programs */}
+              {(profile?.employmentStatus === 'Employed' || (profile?.employmentHistory && profile.employmentHistory.length > 0)) && (
+                <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
+                  <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                    <div className="d-flex align-items-center gap-2">
+                      <h5 className="fw-bold text-dark m-0 d-flex align-items-center">
+                        <i className="bi bi-briefcase text-danger me-2"></i>Employed Career History
+                      </h5>
+                      {profile?.employmentHistory && profile.employmentHistory.length > 0 && (
+                        <span className="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 rounded-pill px-2 py-1 small fw-semibold">
+                          {profile.employmentHistory.length} {profile.employmentHistory.length === 1 ? 'Record' : 'Records'}
+                        </span>
+                      )}
                     </div>
-                    Dynamic Employability Rating
-                  </h5>
-                </div>
-                <p className="text-white text-opacity-75 mb-0 small ms-5 ps-1">Powered by Random Forest Multi-Criteria Predictive Engine</p>
-              </div>
-              
-              <div className="p-4 bg-white text-center">
-                {analyticsLoading ? (
-                  <div className="py-5">
-                    <div className="spinner-border text-primary mb-3" style={{ width: '3rem', height: '3rem' }} role="status"></div>
-                    <div className="text-muted fw-medium fs-5">Analyzing credentials...</div>
+                    <button onClick={handleOpenAddHistory} className="btn btn-primary btn-sm fw-semibold rounded-3 px-3">
+                      <i className="bi bi-plus-circle me-2"></i>Add Career Record
+                    </button>
                   </div>
-                ) : mlError ? (
-                  <div className="py-4 text-danger">
-                    <i className="bi bi-exclamation-triangle-fill mb-2 fs-1 d-block"></i>
-                    <div className="fw-medium fs-5">Analytics Engine Offline</div>
+
+                  {/* Desktop Table View */}
+                  <div className="table-responsive rounded border d-none d-md-block" style={{ maxHeight: '300px', overflowY: 'auto' }}>
+                    <table className="table table-striped table-hover align-middle mb-0">
+                      <thead className="table-light sticky-top" style={{ zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
+                        <tr>
+                          <th>Company / Employer</th>
+                          <th>Role / Position</th>
+                          <th>Sector &amp; Type</th>
+                          <th>Tenure / Period</th>
+                          <th>Salary Bracket</th>
+                          <th className="text-center">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {profile?.employmentHistory && profile.employmentHistory.length > 0 ? (
+                          profile.employmentHistory.map((hist, idx) => (
+                            <tr key={hist._id || idx}>
+                              <td>
+                                <span className="fw-semibold text-dark small d-block">{hist.companyName}</span>
+                                {hist.isCurrent && (
+                                  <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25" style={{ fontSize: '0.65rem' }}>
+                                    Current Role
+                                  </span>
+                                )}
+                              </td>
+                              <td>
+                                <span className="small text-secondary fw-semibold d-block">{hist.jobTitle}</span>
+                                <span className="text-muted" style={{ fontSize: '0.75rem' }}>
+                                  Stability: {hist.jobStability || 4}/5
+                                </span>
+                              </td>
+                              <td>
+                                <span className="badge bg-light text-secondary border me-1 small">{hist.employmentForm || 'Private Sector'}</span>
+                                <span className="badge bg-secondary bg-opacity-10 text-secondary border small">{hist.employmentType || 'Regular'}</span>
+                              </td>
+                              <td>
+                                <strong className="text-secondary small">
+                                  {hist.startDate ? hist.startDate : '—'} &rarr; {hist.isCurrent ? <span className="text-success">Present</span> : (hist.endDate || '—')}
+                                </strong>
+                              </td>
+                              <td>
+                                <span className="badge bg-light text-dark border small fw-bold">
+                                  {formatSalary(hist.salaryRange)}
+                                </span>
+                              </td>
+                              <td className="text-center">
+                                <button onClick={() => handleOpenEditHistory(hist)} className="btn btn-link link-primary btn-sm p-0 text-decoration-none fw-semibold me-3">
+                                  <i className="bi bi-pencil-square me-2"></i>Edit
+                                </button>
+                                <button onClick={() => handleDeleteHistory(hist._id)} className="btn btn-link link-danger btn-sm p-0 text-decoration-none fw-semibold">
+                                  <i className="bi bi-trash me-2"></i>Remove
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        ) : (
+                          <tr>
+                            <td colSpan="6" className="text-center text-muted small py-4">No employment history logged yet.</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
                   </div>
-                ) : analytics && analytics.employabilityRate !== undefined ? (
-                  <div className="row g-4 align-items-center">
-                    <div className="col-md-5 border-end">
-                      <div className="d-flex flex-column align-items-center">
-                        <div className="position-relative d-flex align-items-center justify-content-center mb-3" style={{ width: '150px', height: '150px' }}>
-                          <svg className="w-100 h-100 position-absolute" viewBox="0 0 36 36">
-                            <path
-                              className="text-white"
-                              style={{ fill: 'none', stroke: '#f1f5f9', strokeWidth: '3' }}
-                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                            />
-                            <path
-                              style={{ fill: 'none', stroke: analytics.employabilityRate >= 75 ? '#10b981' : analytics.employabilityRate >= 50 ? '#f59e0b' : '#ef4444', strokeWidth: '3', strokeDasharray: `${analytics.employabilityRate}, 100`, strokeLinecap: 'round', transition: 'stroke-dasharray 1.5s ease-out' }}
-                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                            />
-                          </svg>
-                          <h1 className={`fw-bolder m-0 position-absolute ${analytics.employabilityRate >= 75 ? 'text-success' : analytics.employabilityRate >= 50 ? 'text-warning' : 'text-danger'}`} style={{ fontSize: '2.5rem' }}>
-                            {analytics.employabilityRate}%
-                          </h1>
+
+                  {/* Mobile Career Card View (Zero horizontal scroll) */}
+                  <div className="d-block d-md-none d-flex flex-column gap-3">
+                    {profile?.employmentHistory && profile.employmentHistory.length > 0 ? (
+                      profile.employmentHistory.map((hist, idx) => (
+                        <div key={hist._id || idx} className="p-3 rounded-3 border bg-light shadow-2xs d-flex flex-column gap-2">
+                          <div className="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                              <h6 className="fw-bold text-dark mb-0">{hist.jobTitle}</h6>
+                              <div className="text-muted small">{hist.companyName}</div>
+                            </div>
+                            {hist.isCurrent && (
+                              <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25" style={{ fontSize: '0.68rem' }}>
+                                Current Role
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="d-flex flex-wrap gap-1.5 my-1">
+                            <span className="badge bg-white text-secondary border small">{hist.employmentForm || 'Private Sector'}</span>
+                            <span className="badge bg-white text-secondary border small">{hist.employmentType || 'Regular'}</span>
+                            <span className="badge bg-white text-dark border small fw-bold">{formatSalary(hist.salaryRange)}</span>
+                          </div>
+
+                          <div className="d-flex justify-content-between align-items-center pt-2 border-top mt-1">
+                            <span className="small text-muted" style={{ fontSize: '0.78rem' }}>
+                              <i className="bi bi-calendar3 me-2"></i>
+                              {hist.startDate ? hist.startDate : '—'} &rarr; {hist.isCurrent ? <span className="text-success fw-bold">Present</span> : (hist.endDate || '—')}
+                            </span>
+                            <div className="d-flex gap-2">
+                              <button onClick={() => handleOpenEditHistory(hist)} className="btn btn-outline-primary btn-sm py-1 px-2.5 rounded-pill" style={{ fontSize: '0.78rem' }}>
+                                <i className="bi bi-pencil-square me-2"></i>Edit
+                              </button>
+                              <button onClick={() => handleDeleteHistory(hist._id)} className="btn btn-outline-danger btn-sm py-1 px-2.5 rounded-pill" style={{ fontSize: '0.78rem' }}>
+                                <i className="bi bi-trash"></i>
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                        <h4 className={`fw-bold mb-1 ${analytics.employabilityRate >= 75 ? 'text-success' : analytics.employabilityRate >= 50 ? 'text-warning' : 'text-danger'}`}>
-                          {analytics.employabilityRate >= 75 ? 'Highly Hirable' : analytics.employabilityRate >= 50 ? 'Market Ready' : 'Needs Upskilling'}
-                        </h4>
-                        <span className="badge bg-secondary bg-opacity-10 text-secondary border mt-1 px-3 py-2 rounded-pill">PTEI Algorithm Score</span>
-                        
-                        <div className="mt-3 px-3 text-center text-muted" style={{ fontSize: '0.7rem', lineHeight: '1.4' }}>
-                          {analytics.employabilityRate >= 75 ? (
-                            <span><i className="bi bi-info-circle me-1"></i>Exceeds baseline PQF requirements via multi-disciplinary skilling.</span>
-                          ) : analytics.employabilityRate >= 50 ? (
-                            <span><i className="bi bi-info-circle me-1"></i>Officially aligned with <strong>Philippine Qualifications Framework (PQF) Level 2</strong>. Certified for entry-level employment.</span>
-                          ) : (
-                            <span><i className="bi bi-info-circle me-1"></i>Lacks formal PQF-aligned certification required by standard industry employers.</span>
+                      ))
+                    ) : (
+                      <div className="text-center text-muted small py-4 border rounded-3 bg-light">No employment history logged yet.</div>
+                    )}
+                  </div>
+
+                  {profile?.employmentHistory && profile.employmentHistory.length > 0 && (
+                    <div className="mt-3 pt-3 border-top d-flex flex-wrap align-items-center justify-content-between gap-2 small text-muted">
+                      <div className="d-flex align-items-center gap-3">
+                        <span><i className="bi bi-award-fill text-warning me-2"></i>Field Relevance: <strong>{profile.employmentHistory[0]?.fieldRelevance || 4}/5</strong></span>
+                        <span><i className="bi bi-shield-lock-fill text-info me-2"></i>Job Stability: <strong>{profile.employmentHistory[0]?.jobStability || 4}/5</strong></span>
+                      </div>
+                      <span className="badge bg-light text-secondary border">Career Trajectory Active</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* AI Employability Rating Container - Hidden when employed */}
+              {profile?.employmentStatus !== 'Employed' && (
+                <div className="card glass-card animate-fade-up shadow-sm p-0 mb-4 border-0 overflow-hidden" style={{ borderRadius: '16px' }}>
+                  <div className="p-4" style={{ background: 'linear-gradient(135deg, #1e293b, #0f172a)' }}>
+                    <div className="d-flex justify-content-between align-items-center mb-1">
+                      <h5 className="fw-bold text-white m-0 d-flex align-items-center">
+                        <div className="bg-white bg-opacity-25 text-white rounded-circle d-flex align-items-center justify-content-center me-3 shadow-sm" style={{ width: '36px', height: '36px', backdropFilter: 'blur(5px)' }}>
+                          <i className="bi bi-graph-up-arrow" style={{ fontSize: '1.1rem' }}></i>
+                        </div>
+                        Dynamic Employability Rating
+                      </h5>
+                    </div>
+                    <p className="text-white text-opacity-75 mb-0 small ms-5 ps-1">Powered by Random Forest Multi-Criteria Predictive Engine</p>
+                  </div>
+
+                  <div className="p-4 bg-white text-center">
+                    {analyticsLoading ? (
+                      <div className="py-5">
+                        <div className="spinner-border text-primary mb-3" style={{ width: '3rem', height: '3rem' }} role="status"></div>
+                        <div className="text-muted fw-medium fs-5">Analyzing credentials...</div>
+                      </div>
+                    ) : mlError ? (
+                      <div className="py-4 text-danger">
+                        <i className="bi bi-exclamation-triangle-fill mb-2 fs-1 d-block"></i>
+                        <div className="fw-medium fs-5">Analytics Engine Offline</div>
+                      </div>
+                    ) : analytics && analytics.employabilityRate !== undefined ? (
+                      <div className="row g-4 align-items-center">
+                        <div className="col-md-5 border-end">
+                          <div className="d-flex flex-column align-items-center">
+                            <div className="position-relative d-flex align-items-center justify-content-center mb-3" style={{ width: '150px', height: '150px' }}>
+                              <svg className="w-100 h-100 position-absolute" viewBox="0 0 36 36">
+                                <path
+                                  className="text-white"
+                                  style={{ fill: 'none', stroke: '#f1f5f9', strokeWidth: '3' }}
+                                  d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                                />
+                                <path
+                                  style={{ fill: 'none', stroke: analytics.employabilityRate >= 75 ? '#10b981' : analytics.employabilityRate >= 50 ? '#f59e0b' : '#ef4444', strokeWidth: '3', strokeDasharray: `${analytics.employabilityRate}, 100`, strokeLinecap: 'round', transition: 'stroke-dasharray 1.5s ease-out' }}
+                                  d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                                />
+                              </svg>
+                              <h1 className={`fw-bolder m-0 position-absolute ${analytics.employabilityRate >= 75 ? 'text-success' : analytics.employabilityRate >= 50 ? 'text-warning' : 'text-danger'}`} style={{ fontSize: '2.5rem' }}>
+                                {analytics.employabilityRate}%
+                              </h1>
+                            </div>
+                            <h4 className={`fw-bold mb-1 ${analytics.employabilityRate >= 75 ? 'text-success' : analytics.employabilityRate >= 50 ? 'text-warning' : 'text-danger'}`}>
+                              {analytics.employabilityRate >= 75 ? 'Highly Hirable' : analytics.employabilityRate >= 50 ? 'Market Ready' : 'Needs Upskilling'}
+                            </h4>
+                            <span className="badge bg-secondary bg-opacity-10 text-secondary border mt-1 px-3 py-2 rounded-pill">PTEI Algorithm Score</span>
+
+                            <div className="mt-3 px-3 text-center text-muted" style={{ fontSize: '0.7rem', lineHeight: '1.4' }}>
+                              {analytics.employabilityRate >= 75 ? (
+                                <span><i className="bi bi-info-circle me-2"></i>Exceeds baseline PQF requirements via multi-disciplinary skilling.</span>
+                              ) : analytics.employabilityRate >= 50 ? (
+                                <span><i className="bi bi-info-circle me-2"></i>Officially aligned with <strong>Philippine Qualifications Framework (PQF) Level 2</strong>. Certified for entry-level employment.</span>
+                              ) : (
+                                <span><i className="bi bi-info-circle me-2"></i>Lacks formal PQF-aligned certification required by standard industry employers.</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="col-md-7 text-start ps-md-4">
+                          {analytics.hirabilityRecommendations && analytics.hirabilityRecommendations.length > 0 && (
+                            <div>
+                              <h5 className="fw-bold text-dark mb-3"><i className="bi bi-mortarboard-fill text-primary me-2"></i>Personalized Career Pathway & Advice</h5>
+                              <div className="accordion" id="actionPlanAccordion">
+                                {analytics.hirabilityRecommendations.map((rec, i) => (
+                                  <div key={i} className="accordion-item position-relative bg-light rounded-4 border border-light shadow-sm mb-3 overflow-hidden" style={{ transition: 'all 0.2s ease', border: 'none' }} onMouseOver={e => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={e => e.currentTarget.style.transform = 'translateY(0)'}>
+                                    <div className="position-absolute top-0 start-0 h-100 rounded-start-4" style={{ width: '4px', backgroundColor: '#3b82f6', zIndex: 10 }}></div>
+                                    <h2 className="accordion-header" id={`headingAction${i}`}>
+                                      <button className="accordion-button collapsed bg-transparent shadow-none fw-bold text-dark ps-4 py-3" type="button" data-bs-toggle="collapse" data-bs-target={`#collapseAction${i}`} aria-expanded="false" aria-controls={`collapseAction${i}`} style={{ border: 'none' }}>
+                                        <div className="d-flex justify-content-between align-items-center w-100 pe-2">
+                                          <span className="pe-3"><i className="bi bi-check2-circle text-primary me-2"></i>Action Step {i + 1}</span>
+                                          <span className="badge bg-primary text-white shadow-sm" style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>{rec.boost} Boost</span>
+                                        </div>
+                                      </button>
+                                    </h2>
+                                    <div id={`collapseAction${i}`} className="accordion-collapse collapse" aria-labelledby={`headingAction${i}`} data-bs-parent="#actionPlanAccordion">
+                                      <div className="accordion-body border-top ps-4 py-3 small text-muted bg-white" style={{ lineHeight: '1.6' }}>
+                                        <div className="mb-3">
+                                          <strong className="text-dark d-block mb-1"><i className="bi bi-bullseye text-danger me-2"></i>Recommended Action:</strong>
+                                          <span className="text-dark fw-medium">{rec.action}</span>
+                                        </div>
+                                        <div className="mb-3">
+                                          <strong className="text-dark d-block mb-1"><i className="bi bi-clock-history text-warning me-2"></i>Tracer Evidence & Hiring Impact:</strong>
+                                          <span className="text-secondary">{rec.reason}</span>
+                                        </div>
+                                        {rec.source && (
+                                          <div className="mt-2 pt-2 border-top border-dashed">
+                                            <span className="badge bg-secondary bg-opacity-10 text-secondary border d-inline-flex align-items-center gap-1 px-2 py-1">
+                                              <i className="bi bi-shield-check text-success"></i>
+                                              Verified Source: {rec.source}
+                                            </span>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
                           )}
                         </div>
                       </div>
-                    </div>
-
-                    <div className="col-md-7 text-start ps-md-4">
-                      {analytics.hirabilityRecommendations && analytics.hirabilityRecommendations.length > 0 && (
-                          <div>
-                              <h5 className="fw-bold text-dark mb-3"><i className="bi bi-mortarboard-fill text-primary me-2"></i>Personalized Career Pathway & Advice</h5>
-                              <div className="accordion" id="actionPlanAccordion">
-                                  {analytics.hirabilityRecommendations.map((rec, i) => (
-                                      <div key={i} className="accordion-item position-relative bg-light rounded-4 border border-light shadow-sm mb-3 overflow-hidden" style={{ transition: 'all 0.2s ease', border: 'none' }} onMouseOver={e => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={e => e.currentTarget.style.transform = 'translateY(0)'}>
-                                          <div className="position-absolute top-0 start-0 h-100 rounded-start-4" style={{ width: '4px', backgroundColor: '#3b82f6', zIndex: 10 }}></div>
-                                          <h2 className="accordion-header" id={`headingAction${i}`}>
-                                            <button className="accordion-button collapsed bg-transparent shadow-none fw-bold text-dark ps-4 py-3" type="button" data-bs-toggle="collapse" data-bs-target={`#collapseAction${i}`} aria-expanded="false" aria-controls={`collapseAction${i}`} style={{ border: 'none' }}>
-                                              <div className="d-flex justify-content-between align-items-center w-100 pe-2">
-                                                <span className="pe-3"><i className="bi bi-check2-circle text-primary me-2"></i>Action Step {i + 1}</span>
-                                                <span className="badge bg-primary text-white shadow-sm" style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>{rec.boost} Boost</span>
-                                              </div>
-                                            </button>
-                                          </h2>
-                                          <div id={`collapseAction${i}`} className="accordion-collapse collapse" aria-labelledby={`headingAction${i}`} data-bs-parent="#actionPlanAccordion">
-                                            <div className="accordion-body border-top ps-4 py-3 small text-muted bg-white" style={{ lineHeight: '1.6' }}>
-                                              <div className="mb-3">
-                                                <strong className="text-dark d-block mb-1"><i className="bi bi-bullseye text-danger me-2"></i>Recommended Action:</strong>
-                                                <span className="text-dark fw-medium">{rec.action}</span>
-                                              </div>
-                                              <div className="mb-3">
-                                                <strong className="text-dark d-block mb-1"><i className="bi bi-clock-history text-warning me-2"></i>Tracer Evidence & Hiring Impact:</strong>
-                                                <span className="text-secondary">{rec.reason}</span>
-                                              </div>
-                                              {rec.source && (
-                                                <div className="mt-2 pt-2 border-top border-dashed">
-                                                  <span className="badge bg-secondary bg-opacity-10 text-secondary border d-inline-flex align-items-center gap-1 px-2 py-1">
-                                                    <i className="bi bi-shield-check text-success"></i>
-                                                    Verified Source: {rec.source}
-                                                  </span>
-                                                </div>
-                                              )}
-                                            </div>
-                                          </div>
-                                      </div>
-                                  ))}
-                              </div>
-                          </div>
-                      )}
-                    </div>
+                    ) : (
+                      <div className="py-5 text-muted">
+                        <i className="bi bi-clock-history d-block mb-3 text-secondary" style={{ fontSize: '3rem', opacity: 0.3 }}></i>
+                        <h5 className="fw-medium">Awaiting Data</h5>
+                        <p className="small mb-0">Register a program to generate your personalized MCPII rating.</p>
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <div className="py-5 text-muted">
-                    <i className="bi bi-clock-history d-block mb-3 text-secondary" style={{ fontSize: '3rem', opacity: 0.3 }}></i>
-                    <h5 className="fw-medium">Awaiting Data</h5>
-                    <p className="small mb-0">Register a program to generate your personalized MCPII rating.</p>
-                  </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
-            )}
           </div>
-        </div>
         ) : (
           <div className="card glass-card animate-fade-up shadow-sm border-0 p-4 bg-white" style={{ borderRadius: '15px' }}>
             <h4 className="fw-bold text-dark mb-4"><i className="bi bi-bar-chart-fill text-danger me-2"></i>SOP Program Leaderboard</h4>
             <p className="text-muted small mb-4">
-              Programs are ranked based on the Multi-Criteria Program Impact Index (MCPII). 
+              Programs are ranked based on the Multi-Criteria Program Impact Index (MCPII).
               Click on any program to see specific hiring data, unique advantages, and how you can maximize your employability!
             </p>
             {leaderboardLoading ? (
-               <div className="text-center py-5"><div className="spinner-border text-danger" role="status"><span className="visually-hidden">Loading...</span></div></div>
+              <div className="text-center py-5"><div className="spinner-border text-danger" role="status"><span className="visually-hidden">Loading...</span></div></div>
             ) : (
               <div className="accordion accordion-flush" id="leaderboardAccordion">
                 {leaderboard.map((item, idx) => (
@@ -1368,159 +1545,159 @@ const AlumniProfile = () => {
                         <div className="row g-4">
                           {/* Stats Column */}
                           <div className="col-md-4">
-                             <div className="bg-white p-3.5 rounded-4 shadow-sm border h-100 d-flex flex-column justify-content-between">
-                               <div>
-                                 <h6 className="fw-bold text-secondary mb-3 small text-uppercase d-flex align-items-center gap-2">
-                                   <i className="bi bi-graph-up-arrow text-primary"></i>Program Tracer Stats
-                                 </h6>
-                                 <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
-                                   <span className="text-muted">Total Graduates</span>
-                                   <span className="fw-bold text-dark">{item.total_takers}</span>
-                                 </div>
-                                 <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
-                                   <span className="text-muted">Employed Alumni</span>
-                                   <span className="fw-bold text-success d-inline-flex align-items-center gap-1">
-                                     <i className="bi bi-check-circle-fill"></i>{item.employed_count}
-                                   </span>
-                                 </div>
-                                 <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
-                                   <span className="text-muted">Placement Rate</span>
-                                   <span className="fw-bold text-primary">{(item.employment_rate * 100).toFixed(1)}%</span>
-                                 </div>
-                                 <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
-                                   <span className="text-muted">TESDA Certified</span>
-                                   <span className="fw-bold text-secondary">{Math.round((item.tesda_rate || 0) * 100)}%</span>
-                                 </div>
-                               </div>
+                            <div className="bg-white p-3.5 rounded-4 shadow-sm border h-100 d-flex flex-column justify-content-between">
+                              <div>
+                                <h6 className="fw-bold text-secondary mb-3 small text-uppercase d-flex align-items-center gap-2">
+                                  <i className="bi bi-graph-up-arrow text-primary me-2"></i>Program Tracer Stats
+                                </h6>
+                                <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
+                                  <span className="text-muted">Total Graduates</span>
+                                  <span className="fw-bold text-dark">{item.total_takers}</span>
+                                </div>
+                                <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
+                                  <span className="text-muted">Employed Alumni</span>
+                                  <span className="fw-bold text-success d-inline-flex align-items-center gap-1">
+                                    <i className="bi bi-check-circle-fill"></i>{item.employed_count}
+                                  </span>
+                                </div>
+                                <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
+                                  <span className="text-muted">Placement Rate</span>
+                                  <span className="fw-bold text-primary">{(item.employment_rate * 100).toFixed(1)}%</span>
+                                </div>
+                                <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
+                                  <span className="text-muted">TESDA Certified</span>
+                                  <span className="fw-bold text-secondary">{Math.round((item.tesda_rate || 0) * 100)}%</span>
+                                </div>
+                              </div>
 
-                               {/* Hiring Velocity Badge */}
-                               <div className="p-2.5 rounded-3 bg-light border border-dashed text-start mt-3">
-                                 <div className="d-flex justify-content-between align-items-center mb-1">
-                                   <span className="small fw-bold text-dark"><i className="bi bi-lightning-charge-fill text-warning me-1"></i>Hiring Velocity</span>
-                                   <span className="badge bg-success-subtle text-success small py-0.5">
-                                     {item.fast_hired_pct ? `${item.fast_hired_pct}% in <3 mos` : 'Active'}
-                                   </span>
-                                 </div>
-                                 <div className="text-muted" style={{ fontSize: '0.75rem', lineHeight: '1.4' }}>
-                                   {item.fast_hired_count ? `${item.fast_hired_count} alumni hired in <3 mos` : 'Accelerated transition into technical roles'}
-                                 </div>
-                               </div>
-                             </div>
+                              {/* Hiring Velocity Badge */}
+                              <div className="p-2.5 rounded-3 bg-light border border-dashed text-start mt-3">
+                                <div className="d-flex justify-content-between align-items-center mb-1">
+                                  <span className="small fw-bold text-dark"><i className="bi bi-lightning-charge-fill text-warning me-2"></i>Hiring Velocity</span>
+                                  <span className="badge bg-success-subtle text-success small py-0.5">
+                                    {item.fast_hired_pct ? `${item.fast_hired_pct}% in <3 mos` : 'Active'}
+                                  </span>
+                                </div>
+                                <div className="text-muted" style={{ fontSize: '0.75rem', lineHeight: '1.4' }}>
+                                  {item.fast_hired_count ? `${item.fast_hired_count} alumni hired in <3 mos` : 'Accelerated transition into technical roles'}
+                                </div>
+                              </div>
+                            </div>
                           </div>
 
                           {/* Details Column - Humane AI Insights & Graduate Stories */}
                           <div className="col-md-8">
-                             <div className="bg-white p-3.5 p-md-4 rounded-4 shadow-sm border h-100 text-start">
-                               <div className="d-flex justify-content-between align-items-center mb-3">
-                                 <h6 className="fw-bold text-dark m-0 small text-uppercase d-flex align-items-center gap-2">
-                                   <i className="bi bi-person-check-fill text-primary"></i>Alumni Employment Insights & Advice
-                                 </h6>
-                                 <span className="badge bg-primary-subtle text-primary small py-1 px-2.5 rounded-pill">
-                                   Empirical Tracer Analysis
-                                 </span>
-                               </div>
+                            <div className="bg-white p-3.5 p-md-4 rounded-4 shadow-sm border h-100 text-start">
+                              <div className="d-flex justify-content-between align-items-center mb-3">
+                                <h6 className="fw-bold text-dark m-0 small text-uppercase d-flex align-items-center gap-2">
+                                  <i className="bi bi-person-check-fill text-primary me-2"></i>Alumni Employment Insights & Advice
+                                </h6>
+                                <span className="badge bg-primary-subtle text-primary small py-1 px-2.5 rounded-pill">
+                                  Empirical Tracer Analysis
+                                </span>
+                              </div>
 
-                               {/* Thesis Comparative Assessment Banner */}
-                               {item.comparative_summary && (
-                                 <div className="alert alert-primary border-0 py-2.5 px-3 small mb-3 rounded-3 d-flex align-items-center gap-2" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
-                                   <i className="bi bi-shield-check fs-5 text-primary flex-shrink-0"></i>
-                                   <div><strong>Thesis Comparative Assessment:</strong> {item.comparative_summary}</div>
-                                 </div>
-                               )}
+                              {/* Thesis Comparative Assessment Banner */}
+                              {item.comparative_summary && (
+                                <div className="alert alert-primary border-0 py-2.5 px-3 small mb-3 rounded-3 d-flex align-items-center gap-2" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
+                                  <i className="bi bi-shield-check fs-5 text-primary flex-shrink-0"></i>
+                                  <div><strong>Thesis Comparative Assessment:</strong> {item.comparative_summary}</div>
+                                </div>
+                              )}
 
-                               {/* 4-Pillar MCPII Component Decomposition */}
-                               <div className="p-2.5 rounded-3 bg-light border border-light mb-3">
-                                 <div className="d-flex justify-content-between align-items-center mb-1.5 small fw-bold text-dark" style={{ fontSize: '0.75rem' }}>
-                                   <span><i className="bi bi-pie-chart-fill text-primary me-1"></i>Multi-Criteria Component Weighting</span>
-                                   <span className="text-muted">Total: {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score} pts</span>
-                                 </div>
-                                 <div className="row g-1 text-center" style={{ fontSize: '0.7rem' }}>
-                                   <div className="col-3">
-                                     <div className="p-1 rounded bg-white border">
-                                       <div className="fw-bold text-primary">{item.pillar_contributions?.employment_yield ?? ((item.employment_rate || 0)*35).toFixed(1)}</div>
-                                       <div className="text-muted" style={{ fontSize: '0.62rem' }}>Yield (w₁)</div>
-                                     </div>
-                                   </div>
-                                   <div className="col-3">
-                                     <div className="p-1 rounded bg-white border">
-                                       <div className="fw-bold text-success">{item.pillar_contributions?.field_alignment ?? ((item.field_alignment || 0)*30).toFixed(1)}</div>
-                                       <div className="text-muted" style={{ fontSize: '0.62rem' }}>Align (w₂)</div>
-                                     </div>
-                                   </div>
-                                   <div className="col-3">
-                                     <div className="p-1 rounded bg-white border">
-                                       <div className="fw-bold text-warning">{item.pillar_contributions?.tesda_value ?? ((item.tesda_rate || 0)*15).toFixed(1)}</div>
-                                       <div className="text-muted" style={{ fontSize: '0.62rem' }}>TESDA (w₃)</div>
-                                     </div>
-                                   </div>
-                                   <div className="col-3">
-                                     <div className="p-1 rounded bg-white border">
-                                       <div className="fw-bold text-info">{item.pillar_contributions?.timeframe_velocity ?? ((item.avg_timeframe || 0)*20).toFixed(1)}</div>
-                                       <div className="text-muted" style={{ fontSize: '0.62rem' }}>Speed (w₄)</div>
-                                     </div>
-                                   </div>
-                                 </div>
-                               </div>
+                              {/* 4-Pillar MCPII Component Decomposition */}
+                              <div className="p-2.5 rounded-3 bg-light border border-light mb-3">
+                                <div className="d-flex justify-content-between align-items-center mb-1.5 small fw-bold text-dark" style={{ fontSize: '0.75rem' }}>
+                                  <span><i className="bi bi-pie-chart-fill text-primary me-2"></i>Multi-Criteria Component Weighting</span>
+                                  <span className="text-muted">Total: {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score} pts</span>
+                                </div>
+                                <div className="row g-1 text-center" style={{ fontSize: '0.7rem' }}>
+                                  <div className="col-3">
+                                    <div className="p-1 rounded bg-white border">
+                                      <div className="fw-bold text-primary">{item.pillar_contributions?.employment_yield ?? ((item.employment_rate || 0) * 35).toFixed(1)}</div>
+                                      <div className="text-muted" style={{ fontSize: '0.62rem' }}>Yield (w₁)</div>
+                                    </div>
+                                  </div>
+                                  <div className="col-3">
+                                    <div className="p-1 rounded bg-white border">
+                                      <div className="fw-bold text-success">{item.pillar_contributions?.field_alignment ?? ((item.field_alignment || 0) * 30).toFixed(1)}</div>
+                                      <div className="text-muted" style={{ fontSize: '0.62rem' }}>Align (w₂)</div>
+                                    </div>
+                                  </div>
+                                  <div className="col-3">
+                                    <div className="p-1 rounded bg-white border">
+                                      <div className="fw-bold text-warning">{item.pillar_contributions?.tesda_value ?? ((item.tesda_rate || 0) * 15).toFixed(1)}</div>
+                                      <div className="text-muted" style={{ fontSize: '0.62rem' }}>TESDA (w₃)</div>
+                                    </div>
+                                  </div>
+                                  <div className="col-3">
+                                    <div className="p-1 rounded bg-white border">
+                                      <div className="fw-bold text-info">{item.pillar_contributions?.timeframe_velocity ?? ((item.avg_timeframe || 0) * 20).toFixed(1)}</div>
+                                      <div className="text-muted" style={{ fontSize: '0.62rem' }}>Speed (w₄)</div>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
 
-                               {/* 1. Timeframe & Placement Velocity */}
-                               <div className="p-3 rounded-3 mb-3 border border-light" style={{ backgroundColor: '#f8fafc' }}>
-                                 <div className="d-flex align-items-center gap-2 mb-1.5">
-                                   <span className="badge bg-primary text-white small px-2 py-0.5 d-inline-flex align-items-center gap-1">
-                                     <i className="bi bi-stopwatch"></i>Hiring Timeframe
-                                   </span>
-                                   <span className="small text-muted fw-semibold">Graduate Placement Speed</span>
-                                 </div>
-                                 <p className="small text-dark mb-0 fw-medium" style={{ lineHeight: '1.6' }}>
-                                   {item.timeframe_stat || (item.fast_hired_count 
-                                     ? `${item.fast_hired_count} of ${item.employed_count} employed alumni (${item.fast_hired_pct || Math.round((item.fast_hired_count / (item.employed_count || 1)) * 100)}%) secured employment within 1 to 3 months of completion.`
-                                     : `${item.employed_count} graduates successfully transitioned into employment following this program.`)}
-                                 </p>
-                               </div>
+                              {/* 1. Timeframe & Placement Velocity */}
+                              <div className="p-3 rounded-3 mb-3 border border-light" style={{ backgroundColor: '#f8fafc' }}>
+                                <div className="d-flex align-items-center gap-2 mb-1.5">
+                                  <span className="badge bg-primary text-white small px-2 py-0.5 d-inline-flex align-items-center gap-1">
+                                    <i className="bi bi-stopwatch me-2"></i>Hiring Timeframe
+                                  </span>
+                                  <span className="small text-muted fw-semibold">Graduate Placement Speed</span>
+                                </div>
+                                <p className="small text-dark mb-0 fw-medium" style={{ lineHeight: '1.6' }}>
+                                  {item.timeframe_stat || (item.fast_hired_count
+                                    ? `${item.fast_hired_count} of ${item.employed_count} employed alumni (${item.fast_hired_pct || Math.round((item.fast_hired_count / (item.employed_count || 1)) * 100)}%) secured employment within 1 to 3 months of completion.`
+                                    : `${item.employed_count} graduates successfully transitioned into employment following this program.`)}
+                                </p>
+                              </div>
 
-                               {/* 2. Unique Practical Edge */}
-                               <div className="mb-3">
-                                 <div className="d-flex align-items-center gap-2 mb-1">
-                                   <i className="bi bi-gem text-success fs-6"></i>
-                                   <span className="small fw-bold text-dark">Unique Practical Edge</span>
-                                   <span className="badge bg-success-subtle text-success small py-0.5">Hands-On Mastery</span>
-                                 </div>
-                                 <p className="small text-secondary ps-4 mb-0" style={{ lineHeight: '1.6' }}>
-                                   {item.unique_aspects || (item.explanations && item.explanations[0] ? item.explanations[0] : 'Alumni master trade-specific equipment, practical safety protocols, and direct shop-floor execution.')}
-                                 </p>
-                               </div>
+                              {/* 2. Unique Practical Edge */}
+                              <div className="mb-3">
+                                <div className="d-flex align-items-center gap-2 mb-1">
+                                  <i className="bi bi-gem text-success fs-6"></i>
+                                  <span className="small fw-bold text-dark">Unique Practical Edge</span>
+                                  <span className="badge bg-success-subtle text-success small py-0.5">Hands-On Mastery</span>
+                                </div>
+                                <p className="small text-secondary ps-4 mb-0" style={{ lineHeight: '1.6' }}>
+                                  {item.unique_aspects || (item.explanations && item.explanations[0] ? item.explanations[0] : 'Alumni master trade-specific equipment, practical safety protocols, and direct shop-floor execution.')}
+                                </p>
+                              </div>
 
-                               {/* 3. How It Secured Employment */}
-                               <div className="mb-3">
-                                 <div className="d-flex align-items-center gap-2 mb-1">
-                                   <i className="bi bi-briefcase-fill text-primary fs-6"></i>
-                                   <span className="small fw-bold text-dark">How It Secured Employment</span>
-                                   <span className="badge bg-primary-subtle text-primary small py-0.5">Employer Feedback</span>
-                                 </div>
-                                 <p className="small text-secondary ps-4 mb-0" style={{ lineHeight: '1.6' }}>
-                                   {item.hiring_advantage || (item.explanations && item.explanations[1] ? item.explanations[1] : 'Employers hired alumni because they demonstrated immediate, tool-ready competence on day one without requiring extensive onboarding.')}
-                                 </p>
-                               </div>
+                              {/* 3. How It Secured Employment */}
+                              <div className="mb-3">
+                                <div className="d-flex align-items-center gap-2 mb-1">
+                                  <i className="bi bi-briefcase-fill text-primary fs-6"></i>
+                                  <span className="small fw-bold text-dark">How It Secured Employment</span>
+                                  <span className="badge bg-primary-subtle text-primary small py-0.5">Employer Feedback</span>
+                                </div>
+                                <p className="small text-secondary ps-4 mb-0" style={{ lineHeight: '1.6' }}>
+                                  {item.hiring_advantage || (item.explanations && item.explanations[1] ? item.explanations[1] : 'Employers hired alumni because they demonstrated immediate, tool-ready competence on day one without requiring extensive onboarding.')}
+                                </p>
+                              </div>
 
-                               {/* 4. Actionable Advice & Replicating Success */}
-                               <div className="pt-3 border-top">
-                                 <div className="d-flex align-items-center gap-2 mb-2">
-                                   <i className="bi bi-lightbulb-fill text-warning fs-6"></i>
-                                   <span className="small fw-bold text-dark">How to Replicate This (Alumni Career Advice)</span>
-                                 </div>
-                                 {item.human_advice && (
-                                   <div className="badge bg-light text-dark border small p-2.5 rounded-3 w-100 text-start d-flex align-items-start gap-2 mb-2" style={{ whiteSpace: 'normal', lineHeight: '1.5' }}>
-                                     <i className="bi bi-check-circle-fill text-success flex-shrink-0 mt-0.5"></i>
-                                     <span>{item.human_advice}</span>
-                                   </div>
-                                 )}
-                                 {item.action_plan && item.action_plan.filter(act => act !== item.human_advice).map((action, actionIdx) => (
-                                   <div key={actionIdx} className="badge bg-light text-secondary border small p-2.5 rounded-3 w-100 text-start d-flex align-items-start gap-2 mb-1.5" style={{ whiteSpace: 'normal', lineHeight: '1.5' }}>
-                                     <i className="bi bi-arrow-right-circle text-primary flex-shrink-0 mt-0.5"></i>
-                                     <span>{action}</span>
-                                   </div>
-                                 ))}
-                               </div>
-                             </div>
+                              {/* 4. Actionable Advice & Replicating Success */}
+                              <div className="pt-3 border-top">
+                                <div className="d-flex align-items-center gap-2 mb-2">
+                                  <i className="bi bi-lightbulb-fill text-warning fs-6"></i>
+                                  <span className="small fw-bold text-dark">How to Replicate This (Alumni Career Advice)</span>
+                                </div>
+                                {item.human_advice && (
+                                  <div className="badge bg-light text-dark border small p-2.5 rounded-3 w-100 text-start d-flex align-items-start gap-2 mb-2" style={{ whiteSpace: 'normal', lineHeight: '1.5' }}>
+                                    <i className="bi bi-check-circle-fill text-success flex-shrink-0 mt-0.5"></i>
+                                    <span>{item.human_advice}</span>
+                                  </div>
+                                )}
+                                {item.action_plan && item.action_plan.filter(act => act !== item.human_advice).map((action, actionIdx) => (
+                                  <div key={actionIdx} className="badge bg-light text-secondary border small p-2.5 rounded-3 w-100 text-start d-flex align-items-start gap-2 mb-1.5" style={{ whiteSpace: 'normal', lineHeight: '1.5' }}>
+                                    <i className="bi bi-arrow-right-circle text-primary flex-shrink-0 mt-0.5"></i>
+                                    <span>{action}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -1536,118 +1713,253 @@ const AlumniProfile = () => {
       {/* --- MODALS --- */}
       {showEmpModal && (
         <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
-          <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-content border-0 shadow-lg">
+          <div className="modal-dialog modal-dialog-centered modal-lg" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-content border-0 shadow-lg" style={{ borderRadius: '16px' }}>
               <div className="modal-header border-bottom-0 pb-0">
-                <h5 className="fw-bold text-dark m-0">Update Employment Details</h5>
+                <h5 className="fw-bold text-dark m-0 d-flex align-items-center">
+                  <i className="bi bi-briefcase-fill text-danger me-2"></i>
+                  Update Employment Status &amp; Profile
+                </h5>
                 <button type="button" className="btn-close" onClick={() => setShowEmpModal(false)}></button>
               </div>
               <form onSubmit={handleUpdateEmployment}>
-                <div className="modal-body py-4">
+                <div className="modal-body py-3">
                   <div className="mb-3">
-                    <label className="form-label small fw-medium">Current Work Condition</label>
-                    <select className="form-select text-dark" value={empFormData.employment_status} onChange={(e) => setEmpFormData({...empFormData, employment_status: e.target.value})} required>
-                      <option value="Employed">Employed</option>
-                      <option value="Unemployed">Unemployed</option>
-                    </select>
+                    <label className="form-label small fw-bold text-dark mb-1">
+                      Current Employment Condition <span className="text-danger">*</span>
+                    </label>
+                    <div className="btn-group w-100" role="group">
+                      <button
+                        type="button"
+                        className={`btn py-2 fw-bold d-flex align-items-center justify-content-center gap-2 ${empFormData.employment_status === 'Employed' ? 'btn-success text-white shadow-sm' : 'btn-outline-secondary'}`}
+                        onClick={() => setEmpFormData({ ...empFormData, employment_status: 'Employed' })}
+                      >
+                        <i className="bi bi-check-circle-fill"></i> Employed
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn py-2 fw-bold d-flex align-items-center justify-content-center gap-2 ${empFormData.employment_status === 'Unemployed' ? 'btn-danger text-white shadow-sm' : 'btn-outline-secondary'}`}
+                        onClick={() => setEmpFormData({ ...empFormData, employment_status: 'Unemployed' })}
+                      >
+                        <i className="bi bi-person-dash"></i> Unemployed
+                      </button>
+                    </div>
                   </div>
+
                   {empFormData.employment_status === 'Employed' && (
-                    <>
-                      <div className="mb-3">
-                        <label className="form-label small fw-medium">Form of Employment</label>
-                        <select className="form-select text-dark" value={empFormData.employment_form} onChange={(e) => setEmpFormData({...empFormData, employment_form: e.target.value})}>
-                          <option value="Government">Government</option>
-                          <option value="Private">Private</option>
-                          <option value="Freelancer">Freelancer</option>
-                        </select>
+                    <div className="animate-fade-up">
+                      <div className="row g-2 mb-3">
+                        <div className="col-md-6">
+                          <label className="form-label small fw-bold text-dark">
+                            Company / Employer Name <span className="text-danger">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            className="form-control"
+                            placeholder="e.g. Apex Industrial Solutions Inc."
+                            value={empFormData.companyName}
+                            onChange={(e) => setEmpFormData({ ...empFormData, companyName: e.target.value })}
+                            required
+                          />
+                        </div>
+                        <div className="col-md-6">
+                          <label className="form-label small fw-bold text-dark">
+                            Position / Job Title <span className="text-danger">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            className="form-control"
+                            placeholder="e.g. Lead Technical Specialist"
+                            value={empFormData.jobTitle}
+                            onChange={(e) => setEmpFormData({ ...empFormData, jobTitle: e.target.value })}
+                            required
+                          />
+                        </div>
                       </div>
-                      <div className="mb-3">
-                        <label className="form-label small fw-medium">Operational Arena Scope</label>
-                        <select className="form-select text-dark" value={empFormData.employment_stage} onChange={(e) => setEmpFormData({...empFormData, employment_stage: e.target.value})}>
-                          <option value="Local">Local</option>
-                          <option value="Abroad">Abroad</option>
-                        </select>
+
+                      <div className="row g-2 mb-3">
+                        <div className="col-6">
+                          <label className="form-label small fw-bold text-dark">
+                            Sector Type <span className="text-danger">*</span>
+                          </label>
+                          <select
+                            className="form-select text-dark"
+                            value={empFormData.employment_form}
+                            onChange={(e) => setEmpFormData({ ...empFormData, employment_form: e.target.value })}
+                            required
+                          >
+                            <option value="Private Sector">Private Sector</option>
+                            <option value="Public Sector">Public Sector</option>
+                            <option value="Self-Employed/Freelance">Self-Employed / Freelance</option>
+                          </select>
+                        </div>
+                        <div className="col-6">
+                          <label className="form-label small fw-bold text-dark">
+                            Operational Scope <span className="text-danger">*</span>
+                          </label>
+                          <select
+                            className="form-select text-dark"
+                            value={empFormData.employment_stage}
+                            onChange={(e) => setEmpFormData({ ...empFormData, employment_stage: e.target.value })}
+                            required
+                          >
+                            <option value="Local">Local</option>
+                            <option value="Abroad">Abroad (Overseas)</option>
+                          </select>
+                        </div>
                       </div>
-                      
-                      <hr className="text-muted opacity-25 mt-4" />
-                      <h6 className="fw-bold small text-primary mb-3">Graduates Tracer Questionnaire (Track B)</h6>
-                      
+
+                      <div className="row g-2 mb-3">
+                        <div className="col-6">
+                          <label className="form-label small fw-bold text-dark">
+                            Employment Type <span className="text-danger">*</span>
+                          </label>
+                          <select
+                            className="form-select text-dark"
+                            value={empFormData.employmentType}
+                            onChange={(e) => setEmpFormData({ ...empFormData, employmentType: e.target.value })}
+                            required
+                          >
+                            <option value="Regular">Regular / Permanent</option>
+                            <option value="Contractual">Contractual</option>
+                            <option value="Casual">Casual / Project-Based</option>
+                            <option value="Self-Employed">Self-Employed</option>
+                          </select>
+                        </div>
+                        <div className="col-6">
+                          <label className="form-label small fw-bold text-dark">
+                            Salary Range <span className="text-danger">*</span>
+                          </label>
+                          <select
+                            className="form-select text-dark"
+                            value={empFormData.salaryRange}
+                            onChange={(e) => setEmpFormData({ ...empFormData, salaryRange: e.target.value })}
+                            required
+                          >
+                            <option value="under_10k">Under ₱10,000</option>
+                            <option value="10k_20k">₱10,000 - ₱20,000</option>
+                            <option value="20k_35k">₱20,000 - ₱35,000</option>
+                            <option value="above_35k">Above ₱35,000</option>
+                          </select>
+                        </div>
+                      </div>
+
                       <div className="mb-3">
-                        <label className="form-label small fw-medium">Timeframe to Job</label>
-                        <select className="form-select text-dark" value={empFormData.timeframeToJob} onChange={(e) => setEmpFormData({...empFormData, timeframeToJob: e.target.value})}>
+                        <label className="form-label small fw-bold text-dark">
+                          Timeframe to Land Job After SOP Training <span className="text-danger">*</span>
+                        </label>
+                        <select
+                          className="form-select text-dark"
+                          value={empFormData.timeframeToJob}
+                          onChange={(e) => setEmpFormData({ ...empFormData, timeframeToJob: e.target.value })}
+                          required
+                        >
                           <option value="<1_month">Less than 1 month</option>
                           <option value="1-3_months">1 to 3 months</option>
                           <option value="3-6_months">3 to 6 months</option>
                           <option value="6-12_months">6 to 12 months</option>
                           <option value="12+_months">More than 12 months</option>
-                          <option value="N/A">N/A</option>
                         </select>
                       </div>
+
+                      {/* Aligned 5-Point Job Stability Rating */}
                       <div className="mb-3">
-                        <label className="form-label small fw-medium">Salary Range</label>
-                        <select className="form-select text-dark" value={empFormData.salaryRange} onChange={(e) => setEmpFormData({...empFormData, salaryRange: e.target.value})}>
-                          <option value="under_10k">Under ₱10,000</option>
-                          <option value="10k_20k">₱10,000 - ₱20,000</option>
-                          <option value="20k_35k">₱20,000 - ₱35,000</option>
-                          <option value="above_35k">Above ₱35,000</option>
-                          <option value="N/A">N/A</option>
-                        </select>
-                      </div>
-                      <div className="mb-3">
-                        <label className="form-label small fw-medium">Employment Type</label>
-                        <select className="form-select text-dark" value={empFormData.employmentType} onChange={(e) => setEmpFormData({...empFormData, employmentType: e.target.value})}>
-                          <option value="Regular">Regular</option>
-                          <option value="Contractual">Contractual</option>
-                          <option value="Casual">Casual</option>
-                          <option value="Self-Employed">Self-Employed</option>
-                          <option value="N/A">N/A</option>
-                        </select>
-                      </div>
-                      <div className="mb-3">
-                        <label className="form-label small fw-medium d-flex justify-content-between align-items-center mb-1">
-                          <span className="fw-semibold text-dark">Job Stability Rating</span>
-                          <span className="badge bg-primary px-2 py-1 fw-bold">{empFormData.jobStability} / 5</span>
-                        </label>
-                        <input 
-                          type="range" 
-                          className="form-range" 
-                          min="1" 
-                          max="5" 
-                          step="1"
-                          value={empFormData.jobStability} 
-                          onChange={(e) => setEmpFormData({...empFormData, jobStability: parseInt(e.target.value)})} 
-                        />
-                        <div className="d-flex justify-content-between px-1 text-muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
-                          <span className={empFormData.jobStability === 1 ? 'text-primary fw-bold' : ''}>1 (Low)</span>
-                          <span className={empFormData.jobStability === 2 ? 'text-primary fw-bold' : ''}>2</span>
-                          <span className={empFormData.jobStability === 3 ? 'text-primary fw-bold' : ''}>3 (Moderate)</span>
-                          <span className={empFormData.jobStability === 4 ? 'text-primary fw-bold' : ''}>4</span>
-                          <span className={empFormData.jobStability === 5 ? 'text-primary fw-bold' : ''}>5 (High)</span>
+                        <div className="d-flex justify-content-between align-items-center mb-2">
+                          <label className="form-label small fw-bold text-dark m-0">
+                            Job Stability Rating <span className="text-danger">*</span>
+                          </label>
+                          <span className="badge bg-primary px-2.5 py-1 fw-bold rounded-pill" style={{ fontSize: '0.75rem' }}>
+                            {empFormData.jobStability} / 5 &mdash; {
+                              empFormData.jobStability === 1 ? 'Low' :
+                                empFormData.jobStability === 2 ? 'Fair' :
+                                  empFormData.jobStability === 3 ? 'Moderate' :
+                                    empFormData.jobStability === 4 ? 'Good' : 'High'
+                            }
+                          </span>
+                        </div>
+                        <div className="row g-1 text-center">
+                          {[
+                            { val: 1, label: 'Low' },
+                            { val: 2, label: 'Fair' },
+                            { val: 3, label: 'Moderate' },
+                            { val: 4, label: 'Good' },
+                            { val: 5, label: 'High' },
+                          ].map((item) => {
+                            const isSelected = empFormData.jobStability === item.val;
+                            return (
+                              <div key={item.val} className="col">
+                                <button
+                                  type="button"
+                                  onClick={() => setEmpFormData({ ...empFormData, jobStability: item.val })}
+                                  className={`btn w-100 py-2 px-1 rounded-3 d-flex flex-column align-items-center justify-content-center transition-all ${isSelected
+                                    ? 'btn-primary text-white shadow-sm'
+                                    : 'btn-outline-secondary bg-light text-dark'
+                                    }`}
+                                  style={{
+                                    border: isSelected ? '2px solid #1d4ed8' : '1px solid #cbd5e1',
+                                    minHeight: '56px'
+                                  }}
+                                >
+                                  <span className="fw-bold fs-6 lh-1 mb-1">{item.val}</span>
+                                  <span style={{ fontSize: '0.65rem', lineHeight: '1.1', fontWeight: isSelected ? 700 : 500 }}>
+                                    {item.label}
+                                  </span>
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
-                      <div className="mb-3">
-                        <label className="form-label small fw-medium d-flex justify-content-between align-items-center mb-1">
-                          <span className="fw-semibold text-dark">Field Relevance Rating</span>
-                          <span className="badge bg-primary px-2 py-1 fw-bold">{empFormData.fieldRelevance} / 5</span>
-                        </label>
-                        <input 
-                          type="range" 
-                          className="form-range" 
-                          min="1" 
-                          max="5" 
-                          step="1"
-                          value={empFormData.fieldRelevance} 
-                          onChange={(e) => setEmpFormData({...empFormData, fieldRelevance: parseInt(e.target.value)})} 
-                        />
-                        <div className="d-flex justify-content-between px-1 text-muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
-                          <span className={empFormData.fieldRelevance === 1 ? 'text-primary fw-bold' : ''}>1 (Unrelated)</span>
-                          <span className={empFormData.fieldRelevance === 2 ? 'text-primary fw-bold' : ''}>2</span>
-                          <span className={empFormData.fieldRelevance === 3 ? 'text-primary fw-bold' : ''}>3 (Somewhat)</span>
-                          <span className={empFormData.fieldRelevance === 4 ? 'text-primary fw-bold' : ''}>4</span>
-                          <span className={empFormData.fieldRelevance === 5 ? 'text-primary fw-bold' : ''}>5 (Directly Aligned)</span>
+
+                      {/* Aligned 5-Point Field Alignment Rating */}
+                      <div className="mb-2">
+                        <div className="d-flex justify-content-between align-items-center mb-2">
+                          <label className="form-label small fw-bold text-dark m-0">
+                            Field Alignment to SOP Training <span className="text-danger">*</span>
+                          </label>
+                          <span className="badge bg-success px-2.5 py-1 fw-bold rounded-pill" style={{ fontSize: '0.75rem' }}>
+                            {empFormData.fieldRelevance} / 5 &mdash; {
+                              empFormData.fieldRelevance === 1 ? 'Unrelated' :
+                                empFormData.fieldRelevance === 2 ? 'Slight' :
+                                  empFormData.fieldRelevance === 3 ? 'Moderate' :
+                                    empFormData.fieldRelevance === 4 ? 'Aligned' : 'Direct'
+                            }
+                          </span>
+                        </div>
+                        <div className="row g-1 text-center">
+                          {[
+                            { val: 1, label: 'Unrelated' },
+                            { val: 2, label: 'Slight' },
+                            { val: 3, label: 'Moderate' },
+                            { val: 4, label: 'Aligned' },
+                            { val: 5, label: 'Direct' },
+                          ].map((item) => {
+                            const isSelected = empFormData.fieldRelevance === item.val;
+                            return (
+                              <div key={item.val} className="col">
+                                <button
+                                  type="button"
+                                  onClick={() => setEmpFormData({ ...empFormData, fieldRelevance: item.val })}
+                                  className={`btn w-100 py-2 px-1 rounded-3 d-flex flex-column align-items-center justify-content-center transition-all ${isSelected
+                                    ? 'btn-success text-white shadow-sm'
+                                    : 'btn-outline-secondary bg-light text-dark'
+                                    }`}
+                                  style={{
+                                    border: isSelected ? '2px solid #15803d' : '1px solid #cbd5e1',
+                                    minHeight: '56px'
+                                  }}
+                                >
+                                  <span className="fw-bold fs-6 lh-1 mb-1">{item.val}</span>
+                                  <span style={{ fontSize: '0.65rem', lineHeight: '1.1', fontWeight: isSelected ? 700 : 500 }}>
+                                    {item.label}
+                                  </span>
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
-                    </>
+                    </div>
                   )}
                 </div>
                 <div className="modal-footer border-top-0 pt-0">
@@ -1696,7 +2008,9 @@ const AlumniProfile = () => {
               <form onSubmit={handleAddProgram}>
                 <div className="modal-body py-4">
                   <div className="mb-3">
-                    <label className="form-label small fw-medium">Program Track</label>
+                    <label className="form-label small fw-bold text-dark">
+                      Program Track <span className="text-danger">*</span>
+                    </label>
                     <select className="form-select" value={progFormData.program_name} onChange={handleProgramChange} required>
                       <option value="">Select a program...</option>
                       {activePrograms.map(prog => (
@@ -1704,20 +2018,54 @@ const AlumniProfile = () => {
                       ))}
                     </select>
                   </div>
-                  <div className="mb-3">
-                    <label className="form-label small fw-medium">Year Graduated</label>
-                    <input type="number" className="form-control" value={progFormData.year_graduated} onChange={(e) => setProgFormData({...progFormData, year_graduated: e.target.value})} min="2000" max="2099" required />
+                  <div className="row g-2 mb-3">
+                    <div className="col-7">
+                      <div className="d-flex justify-content-between align-items-center mb-1">
+                        <label className="form-label small fw-bold text-dark m-0">
+                          Academic Timeframe <span className="text-danger">*</span>
+                        </label>
+                      </div>
+                      <select
+                        className="form-select"
+                        value={progFormData.year_graduated}
+                        onChange={(e) => setProgFormData({ ...progFormData, year_graduated: e.target.value })}
+                        required
+                      >
+                        <option value="">-- Select AY --</option>
+                        {academicTimeframes.map((tf) => (
+                          <option key={tf} value={tf}>{tf} (AY {tf})</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="col-5">
+                      <div className="d-flex justify-content-between align-items-center mb-1">
+                        <label className="form-label small fw-bold text-dark m-0">
+                          Semester <span className="text-danger">*</span>
+                        </label>
+                      </div>
+                      <select
+                        className="form-select"
+                        value={progFormData.semester}
+                        onChange={(e) => setProgFormData({ ...progFormData, semester: e.target.value })}
+                        required
+                      >
+                        <option value="1st Semester">1st Semester</option>
+                        <option value="2nd Semester">2nd Semester</option>
+                      </select>
+                    </div>
                   </div>
                   <div className="mb-3">
                     <div className="d-flex justify-content-between align-items-center mb-1">
-                      <label className="form-label small fw-medium m-0">TESDA Certification</label>
+                      <label className="form-label small fw-bold text-dark m-0">
+                        TESDA Certification <span className="text-danger">*</span>
+                      </label>
                       {progFormData.tesda_certification && progFormData.tesda_certification !== 'None' && (
                         <span className="badge bg-success-subtle text-success border border-success-subtle fw-medium" style={{ fontSize: '0.75rem' }}>
-                          <i className="bi bi-check-circle-fill me-1"></i>Auto-assigned from Track
+                          <i className="bi bi-check-circle-fill me-2"></i>Auto-assigned from Track
                         </span>
                       )}
                     </div>
-                    <select className="form-select" value={progFormData.tesda_certification} onChange={(e) => setProgFormData({...progFormData, tesda_certification: e.target.value})} required>
+                    <select className="form-select" value={progFormData.tesda_certification} onChange={(e) => setProgFormData({ ...progFormData, tesda_certification: e.target.value })} required>
                       <option value="">Select certification...</option>
                       <option value="None">None</option>
                       <option value="Automotive Servicing NC II">Automotive Servicing NC II</option>
@@ -1767,17 +2115,20 @@ const AlumniProfile = () => {
                         'Visual Graphics Design NC III',
                         'Web Development NC III'
                       ].includes(progFormData.tesda_certification) && (
-                        <option value={progFormData.tesda_certification}>{progFormData.tesda_certification}</option>
-                      )}
+                          <option value={progFormData.tesda_certification}>{progFormData.tesda_certification}</option>
+                        )}
                     </select>
                   </div>
-                  
+
                   <hr className="text-muted opacity-25 mt-4" />
                   <h6 className="fw-bold small text-primary mb-3">Present Takers Questionnaire (Track A)</h6>
-                  
+
                   <div className="mb-3">
-                    <label className="form-label small fw-medium">Time Spent on SOP</label>
-                    <select className="form-select text-dark" value={progFormData.timeSpentSOP} onChange={(e) => setProgFormData({...progFormData, timeSpentSOP: e.target.value})}>
+                    <label className="form-label small fw-bold text-dark">
+                      Time Spent on SOP <span className="text-danger">*</span>
+                    </label>
+                    <select className="form-select text-dark" value={progFormData.timeSpentSOP} onChange={(e) => setProgFormData({ ...progFormData, timeSpentSOP: e.target.value })} required>
+                      <option value="">Select duration...</option>
                       <option value="<1 month">Less than 1 month</option>
                       <option value="1-3 months">1 to 3 months</option>
                       <option value="3-6 months">3 to 6 months</option>
@@ -1787,7 +2138,7 @@ const AlumniProfile = () => {
                   </div>
                   <div className="mb-3">
                     <label className="form-label small fw-bold text-dark d-block mb-1">
-                      Program Completed?
+                      Program Completed? <span className="text-danger">*</span>
                     </label>
                     <div className="btn-group w-100" role="group">
                       <button
@@ -1799,7 +2150,7 @@ const AlumniProfile = () => {
                         }}
                         onClick={() => setProgFormData({ ...progFormData, isCompleted: true })}
                       >
-                        <i className="bi bi-check-circle-fill"></i> YES &mdash; Completed
+                        <i className="bi bi-check-circle-fill me-2"></i> YES &mdash; Completed
                       </button>
                       <button
                         type="button"
@@ -1810,17 +2161,22 @@ const AlumniProfile = () => {
                         }}
                         onClick={() => setProgFormData({ ...progFormData, isCompleted: false })}
                       >
-                        <i className="bi bi-clock-history"></i> NO &mdash; In Progress
+                        <i className="bi bi-clock-history me-2"></i> NO &mdash; In Progress
                       </button>
                     </div>
                   </div>
                   <div className="mb-3">
-                    <label className="form-label small fw-medium">Attained Skills (comma separated)</label>
-                    <input type="text" className="form-control" placeholder="e.g. Cooking, Management" value={progFormData.attainedSkills} onChange={(e) => setProgFormData({...progFormData, attainedSkills: e.target.value})} />
+                    <label className="form-label small fw-bold text-dark d-flex align-items-center justify-content-between">
+                      <span>Attained Skills</span>
+                      <span className="badge bg-secondary-subtle text-secondary fw-normal border" style={{ fontSize: '0.7rem' }}>Optional</span>
+                    </label>
+                    <input type="text" className="form-control" placeholder="e.g. Cooking, Inventory Management (leave blank if none)" value={progFormData.attainedSkills} onChange={(e) => setProgFormData({ ...progFormData, attainedSkills: e.target.value })} />
                   </div>
                   <div className="mb-3">
-                    <label className="form-label small fw-medium">Assessment Result</label>
-                    <select className="form-select text-dark" value={progFormData.assessmentResult} onChange={(e) => setProgFormData({...progFormData, assessmentResult: e.target.value})}>
+                    <label className="form-label small fw-bold text-dark">
+                      Assessment Result <span className="text-danger">*</span>
+                    </label>
+                    <select className="form-select text-dark" value={progFormData.assessmentResult} onChange={(e) => setProgFormData({ ...progFormData, assessmentResult: e.target.value })} required>
                       <option value="Competent">Competent</option>
                       <option value="Pending">Pending</option>
                       <option value="Not Yet Assessed">Not Yet Assessed</option>
@@ -1828,25 +2184,51 @@ const AlumniProfile = () => {
                     </select>
                   </div>
                   <div className="mb-3">
-                    <label className="form-label small fw-medium d-flex justify-content-between align-items-center mb-1">
-                      <span className="fw-semibold text-dark">Training Satisfaction Rating</span>
-                      <span className="badge bg-primary px-2 py-1 fw-bold">{progFormData.trainingSatisfaction} / 5</span>
-                    </label>
-                    <input 
-                      type="range" 
-                      className="form-range" 
-                      min="1" 
-                      max="5" 
-                      step="1"
-                      value={progFormData.trainingSatisfaction} 
-                      onChange={(e) => setProgFormData({...progFormData, trainingSatisfaction: parseInt(e.target.value)})} 
-                    />
-                    <div className="d-flex justify-content-between px-1 text-muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
-                      <span className={progFormData.trainingSatisfaction === 1 ? 'text-primary fw-bold' : ''}>1 (Poor)</span>
-                      <span className={progFormData.trainingSatisfaction === 2 ? 'text-primary fw-bold' : ''}>2 (Fair)</span>
-                      <span className={progFormData.trainingSatisfaction === 3 ? 'text-primary fw-bold' : ''}>3 (Good)</span>
-                      <span className={progFormData.trainingSatisfaction === 4 ? 'text-primary fw-bold' : ''}>4 (Very Good)</span>
-                      <span className={progFormData.trainingSatisfaction === 5 ? 'text-primary fw-bold' : ''}>5 (Excellent)</span>
+                    <div className="d-flex justify-content-between align-items-center mb-2">
+                      <label className="form-label small fw-bold text-dark m-0">
+                        Training Satisfaction Rating <span className="text-danger">*</span>
+                      </label>
+                      <span className="badge bg-danger px-2.5 py-1 fw-bold rounded-pill" style={{ fontSize: '0.75rem' }}>
+                        {progFormData.trainingSatisfaction} / 5 &mdash; {
+                          progFormData.trainingSatisfaction === 1 ? 'Poor' :
+                            progFormData.trainingSatisfaction === 2 ? 'Fair' :
+                              progFormData.trainingSatisfaction === 3 ? 'Good' :
+                                progFormData.trainingSatisfaction === 4 ? 'Very Good' : 'Excellent'
+                        }
+                      </span>
+                    </div>
+                    {/* Perfectly Aligned 5-Point Segmented Rating Cards */}
+                    <div className="row g-1 text-center">
+                      {[
+                        { val: 1, label: 'Poor' },
+                        { val: 2, label: 'Fair' },
+                        { val: 3, label: 'Good' },
+                        { val: 4, label: 'Very Good' },
+                        { val: 5, label: 'Excellent' },
+                      ].map((item) => {
+                        const isSelected = progFormData.trainingSatisfaction === item.val;
+                        return (
+                          <div key={item.val} className="col">
+                            <button
+                              type="button"
+                              onClick={() => setProgFormData({ ...progFormData, trainingSatisfaction: item.val })}
+                              className={`btn w-100 py-2 px-1 rounded-3 d-flex flex-column align-items-center justify-content-center transition-all ${isSelected
+                                ? 'btn-danger text-white shadow-sm'
+                                : 'btn-outline-secondary bg-light text-dark'
+                                }`}
+                              style={{
+                                border: isSelected ? '2px solid #991b1b' : '1px solid #cbd5e1',
+                                minHeight: '60px'
+                              }}
+                            >
+                              <span className="fw-bold fs-6 lh-1 mb-1">{item.val} ★</span>
+                              <span style={{ fontSize: '0.65rem', lineHeight: '1.1', fontWeight: isSelected ? 700 : 500 }}>
+                                {item.label}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -1875,36 +2257,43 @@ const AlumniProfile = () => {
               <form onSubmit={handleSaveHistory}>
                 <div className="modal-body py-3">
                   <div className="mb-3">
-                    <label className="form-label small fw-medium">Company / Employer Name</label>
-                    <input 
-                      type="text" 
-                      className="form-control" 
-                      placeholder="e.g. Apex Industrial Solutions Inc." 
-                      value={historyFormData.companyName} 
-                      onChange={(e) => setHistoryFormData({ ...historyFormData, companyName: e.target.value })} 
-                      required 
+                    <label className="form-label small fw-bold text-dark">
+                      Company / Employer Name <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="e.g. Apex Industrial Solutions Inc."
+                      value={historyFormData.companyName}
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, companyName: e.target.value })}
+                      required
                     />
                   </div>
 
                   <div className="mb-3">
-                    <label className="form-label small fw-medium">Position / Job Title</label>
-                    <input 
-                      type="text" 
-                      className="form-control" 
-                      placeholder="e.g. Lead Technical Specialist" 
-                      value={historyFormData.jobTitle} 
-                      onChange={(e) => setHistoryFormData({ ...historyFormData, jobTitle: e.target.value })} 
-                      required 
+                    <label className="form-label small fw-bold text-dark">
+                      Position / Job Title <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="e.g. Lead Technical Specialist"
+                      value={historyFormData.jobTitle}
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, jobTitle: e.target.value })}
+                      required
                     />
                   </div>
 
                   <div className="row g-2 mb-3">
                     <div className="col-6">
-                      <label className="form-label small fw-medium">Sector Type</label>
-                      <select 
-                        className="form-select text-dark" 
-                        value={historyFormData.employmentForm} 
+                      <label className="form-label small fw-bold text-dark">
+                        Sector Type <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        className="form-select text-dark"
+                        value={historyFormData.employmentForm}
                         onChange={(e) => setHistoryFormData({ ...historyFormData, employmentForm: e.target.value })}
+                        required
                       >
                         <option value="Private Sector">Private Sector</option>
                         <option value="Public Sector">Public Sector</option>
@@ -1912,11 +2301,14 @@ const AlumniProfile = () => {
                       </select>
                     </div>
                     <div className="col-6">
-                      <label className="form-label small fw-medium">Operational Scope</label>
-                      <select 
-                        className="form-select text-dark" 
-                        value={historyFormData.employmentStage} 
+                      <label className="form-label small fw-bold text-dark">
+                        Operational Scope <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        className="form-select text-dark"
+                        value={historyFormData.employmentStage}
                         onChange={(e) => setHistoryFormData({ ...historyFormData, employmentStage: e.target.value })}
+                        required
                       >
                         <option value="Local">Local</option>
                         <option value="Abroad">Abroad (Overseas)</option>
@@ -1926,11 +2318,14 @@ const AlumniProfile = () => {
 
                   <div className="row g-2 mb-3">
                     <div className="col-6">
-                      <label className="form-label small fw-medium">Employment Type</label>
-                      <select 
-                        className="form-select text-dark" 
-                        value={historyFormData.employmentType} 
+                      <label className="form-label small fw-bold text-dark">
+                        Employment Type <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        className="form-select text-dark"
+                        value={historyFormData.employmentType}
                         onChange={(e) => setHistoryFormData({ ...historyFormData, employmentType: e.target.value })}
+                        required
                       >
                         <option value="Regular">Regular / Permanent</option>
                         <option value="Contractual">Contractual</option>
@@ -1939,11 +2334,14 @@ const AlumniProfile = () => {
                       </select>
                     </div>
                     <div className="col-6">
-                      <label className="form-label small fw-medium">Salary Range</label>
-                      <select 
-                        className="form-select text-dark" 
-                        value={historyFormData.salaryRange} 
+                      <label className="form-label small fw-bold text-dark">
+                        Salary Range <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        className="form-select text-dark"
+                        value={historyFormData.salaryRange}
                         onChange={(e) => setHistoryFormData({ ...historyFormData, salaryRange: e.target.value })}
+                        required
                       >
                         <option value="under_10k">Under ₱10,000</option>
                         <option value="10k_20k">₱10,000 - ₱20,000</option>
@@ -1955,84 +2353,142 @@ const AlumniProfile = () => {
 
                   <div className="row g-2 mb-3">
                     <div className="col-6">
-                      <label className="form-label small fw-medium">Start Year / Date</label>
-                      <input 
-                        type="text" 
-                        className="form-control" 
-                        placeholder="e.g. 2023" 
-                        value={historyFormData.startDate} 
-                        onChange={(e) => setHistoryFormData({ ...historyFormData, startDate: e.target.value })} 
+                      <label className="form-label small fw-bold text-dark">
+                        Start Year / Date <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. 2023"
+                        value={historyFormData.startDate}
+                        onChange={(e) => setHistoryFormData({ ...historyFormData, startDate: e.target.value })}
+                        required
                       />
                     </div>
                     <div className="col-6">
-                      <label className="form-label small fw-medium">End Year / Date</label>
-                      <input 
-                        type="text" 
-                        className="form-control" 
-                        placeholder="e.g. 2024 or Present" 
-                        disabled={historyFormData.isCurrent} 
-                        value={historyFormData.isCurrent ? 'Present' : historyFormData.endDate} 
-                        onChange={(e) => setHistoryFormData({ ...historyFormData, endDate: e.target.value })} 
+                      <label className="form-label small fw-bold text-dark">
+                        End Year / Date {!historyFormData.isCurrent ? <span className="text-danger">*</span> : <span className="badge bg-success-subtle text-success fw-normal border ms-1" style={{ fontSize: '0.68rem' }}>Current Role</span>}
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder={historyFormData.isCurrent ? 'Present' : 'e.g. 2024'}
+                        disabled={historyFormData.isCurrent}
+                        value={historyFormData.isCurrent ? 'Present' : historyFormData.endDate}
+                        onChange={(e) => setHistoryFormData({ ...historyFormData, endDate: e.target.value })}
+                        required={!historyFormData.isCurrent}
                       />
                     </div>
                   </div>
 
                   <div className="form-check mb-3">
-                    <input 
-                      type="checkbox" 
-                      className="form-check-input" 
-                      id="isCurrentCheck" 
-                      checked={historyFormData.isCurrent} 
-                      onChange={(e) => setHistoryFormData({ ...historyFormData, isCurrent: e.target.checked, endDate: e.target.checked ? 'Present' : '' })} 
+                    <input
+                      type="checkbox"
+                      className="form-check-input"
+                      id="isCurrentCheck"
+                      checked={historyFormData.isCurrent}
+                      onChange={(e) => setHistoryFormData({ ...historyFormData, isCurrent: e.target.checked, endDate: e.target.checked ? 'Present' : '' })}
                     />
-                    <label className="form-check-label small fw-medium text-dark" htmlFor="isCurrentCheck">
+                    <label className="form-check-label small fw-semibold text-dark" htmlFor="isCurrentCheck">
                       I am currently working in this role
                     </label>
                   </div>
 
+                  {/* Aligned 5-Point Job Stability Rating */}
                   <div className="mb-3">
-                    <label className="form-label small fw-medium d-flex justify-content-between align-items-center mb-1">
-                      <span className="fw-semibold text-dark">Job Stability Rating</span>
-                      <span className="badge bg-primary px-2 py-1 fw-bold">{historyFormData.jobStability} / 5</span>
-                    </label>
-                    <input 
-                      type="range" 
-                      className="form-range" 
-                      min="1" 
-                      max="5" 
-                      step="1"
-                      value={historyFormData.jobStability} 
-                      onChange={(e) => setHistoryFormData({ ...historyFormData, jobStability: parseInt(e.target.value) })} 
-                    />
-                    <div className="d-flex justify-content-between px-1 text-muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
-                      <span className={historyFormData.jobStability === 1 ? 'text-primary fw-bold' : ''}>1 (Low)</span>
-                      <span className={historyFormData.jobStability === 2 ? 'text-primary fw-bold' : ''}>2</span>
-                      <span className={historyFormData.jobStability === 3 ? 'text-primary fw-bold' : ''}>3 (Moderate)</span>
-                      <span className={historyFormData.jobStability === 4 ? 'text-primary fw-bold' : ''}>4</span>
-                      <span className={historyFormData.jobStability === 5 ? 'text-primary fw-bold' : ''}>5 (High)</span>
+                    <div className="d-flex justify-content-between align-items-center mb-2">
+                      <label className="form-label small fw-bold text-dark m-0">
+                        Job Stability Rating <span className="text-danger">*</span>
+                      </label>
+                      <span className="badge bg-primary px-2.5 py-1 fw-bold rounded-pill" style={{ fontSize: '0.75rem' }}>
+                        {historyFormData.jobStability} / 5 &mdash; {
+                          historyFormData.jobStability === 1 ? 'Low' :
+                            historyFormData.jobStability === 2 ? 'Fair' :
+                              historyFormData.jobStability === 3 ? 'Moderate' :
+                                historyFormData.jobStability === 4 ? 'Good' : 'High'
+                        }
+                      </span>
+                    </div>
+                    <div className="row g-1 text-center">
+                      {[
+                        { val: 1, label: 'Low' },
+                        { val: 2, label: 'Fair' },
+                        { val: 3, label: 'Moderate' },
+                        { val: 4, label: 'Good' },
+                        { val: 5, label: 'High' },
+                      ].map((item) => {
+                        const isSelected = historyFormData.jobStability === item.val;
+                        return (
+                          <div key={item.val} className="col">
+                            <button
+                              type="button"
+                              onClick={() => setHistoryFormData({ ...historyFormData, jobStability: item.val })}
+                              className={`btn w-100 py-2 px-1 rounded-3 d-flex flex-column align-items-center justify-content-center transition-all ${isSelected
+                                ? 'btn-primary text-white shadow-sm'
+                                : 'btn-outline-secondary bg-light text-dark'
+                                }`}
+                              style={{
+                                border: isSelected ? '2px solid #1d4ed8' : '1px solid #cbd5e1',
+                                minHeight: '56px'
+                              }}
+                            >
+                              <span className="fw-bold fs-6 lh-1 mb-1">{item.val}</span>
+                              <span style={{ fontSize: '0.65rem', lineHeight: '1.1', fontWeight: isSelected ? 700 : 500 }}>
+                                {item.label}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
+                  {/* Aligned 5-Point Field Alignment Rating */}
                   <div className="mb-2">
-                    <label className="form-label small fw-medium d-flex justify-content-between align-items-center mb-1">
-                      <span className="fw-semibold text-dark">Field Alignment to SOP Training</span>
-                      <span className="badge bg-primary px-2 py-1 fw-bold">{historyFormData.fieldRelevance} / 5</span>
-                    </label>
-                    <input 
-                      type="range" 
-                      className="form-range" 
-                      min="1" 
-                      max="5" 
-                      step="1"
-                      value={historyFormData.fieldRelevance} 
-                      onChange={(e) => setHistoryFormData({ ...historyFormData, fieldRelevance: parseInt(e.target.value) })} 
-                    />
-                    <div className="d-flex justify-content-between px-1 text-muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
-                      <span className={historyFormData.fieldRelevance === 1 ? 'text-primary fw-bold' : ''}>1 (Unrelated)</span>
-                      <span className={historyFormData.fieldRelevance === 2 ? 'text-primary fw-bold' : ''}>2</span>
-                      <span className={historyFormData.fieldRelevance === 3 ? 'text-primary fw-bold' : ''}>3 (Somewhat)</span>
-                      <span className={historyFormData.fieldRelevance === 4 ? 'text-primary fw-bold' : ''}>4</span>
-                      <span className={historyFormData.fieldRelevance === 5 ? 'text-primary fw-bold' : ''}>5 (Directly Aligned)</span>
+                    <div className="d-flex justify-content-between align-items-center mb-2">
+                      <label className="form-label small fw-bold text-dark m-0">
+                        Field Alignment to SOP Training <span className="text-danger">*</span>
+                      </label>
+                      <span className="badge bg-success px-2.5 py-1 fw-bold rounded-pill" style={{ fontSize: '0.75rem' }}>
+                        {historyFormData.fieldRelevance} / 5 &mdash; {
+                          historyFormData.fieldRelevance === 1 ? 'Unrelated' :
+                            historyFormData.fieldRelevance === 2 ? 'Slight' :
+                              historyFormData.fieldRelevance === 3 ? 'Moderate' :
+                                historyFormData.fieldRelevance === 4 ? 'Aligned' : 'Direct'
+                        }
+                      </span>
+                    </div>
+                    <div className="row g-1 text-center">
+                      {[
+                        { val: 1, label: 'Unrelated' },
+                        { val: 2, label: 'Slight' },
+                        { val: 3, label: 'Moderate' },
+                        { val: 4, label: 'Aligned' },
+                        { val: 5, label: 'Direct' },
+                      ].map((item) => {
+                        const isSelected = historyFormData.fieldRelevance === item.val;
+                        return (
+                          <div key={item.val} className="col">
+                            <button
+                              type="button"
+                              onClick={() => setHistoryFormData({ ...historyFormData, fieldRelevance: item.val })}
+                              className={`btn w-100 py-2 px-1 rounded-3 d-flex flex-column align-items-center justify-content-center transition-all ${isSelected
+                                ? 'btn-success text-white shadow-sm'
+                                : 'btn-outline-secondary bg-light text-dark'
+                                }`}
+                              style={{
+                                border: isSelected ? '2px solid #15803d' : '1px solid #cbd5e1',
+                                minHeight: '56px'
+                              }}
+                            >
+                              <span className="fw-bold fs-6 lh-1 mb-1">{item.val}</span>
+                              <span style={{ fontSize: '0.65rem', lineHeight: '1.1', fontWeight: isSelected ? 700 : 500 }}>
+                                {item.label}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -2051,11 +2507,11 @@ const AlumniProfile = () => {
 
       {/* --- WORD-STYLE ATS RESUME BUILDER & LIVE EDITOR --- */}
       {showResumeModal && (
-        <div 
-          className="resume-modal-portal position-fixed top-0 start-0 w-100 h-100" 
-          style={{ 
-            zIndex: 9999, 
-            overflowY: 'auto', 
+        <div
+          className="resume-modal-portal position-fixed top-0 start-0 w-100 h-100"
+          style={{
+            zIndex: 9999,
+            overflowY: 'auto',
             backgroundColor: resumeBackdrop === 'dark' ? '#1e293b' : resumeBackdrop === 'cool' ? '#cbd5e1' : '#475569',
             transition: 'background-color 0.25s ease'
           }}
@@ -2064,8 +2520,8 @@ const AlumniProfile = () => {
           {!isPrinting && (
             <div className="resume-editor-toolbar sticky-top shadow-sm d-print-none" style={{ zIndex: 100 }}>
               {/* Main Title Bar */}
-              <div 
-                className="py-2.5 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2" 
+              <div
+                className="py-2.5 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2"
                 style={{ backgroundColor: '#0f172a', borderBottom: '1px solid #1e293b' }}
               >
                 <div className="d-flex align-items-center gap-3">
@@ -2077,42 +2533,42 @@ const AlumniProfile = () => {
                     </div>
                   </div>
                   <span className="badge bg-secondary bg-opacity-25 text-light border border-secondary border-opacity-50 fw-normal d-none d-lg-inline-flex align-items-center gap-1">
-                    <i className="bi bi-check2-circle text-success"></i> Word Ribbon Active
+                    <i className="bi bi-check2-circle text-success me-2"></i> Word Ribbon Active
                   </span>
                 </div>
 
                 <div className="d-flex align-items-center gap-2 flex-wrap">
                   {/* Canvas Tone Selector */}
                   <div className="btn-group btn-group-sm me-1" role="group" title="Canvas tone">
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       className={`btn btn-sm ${resumeBackdrop === 'slate' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
                       onClick={() => setResumeBackdrop('slate')}
                       title="Studio Gray (#475569)"
                     >
-                      <i className="bi bi-circle-fill me-1" style={{ color: '#475569' }}></i> Gray
+                      <i className="bi bi-circle-fill me-2" style={{ color: '#475569' }}></i> Gray
                     </button>
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       className={`btn btn-sm ${resumeBackdrop === 'dark' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
                       onClick={() => setResumeBackdrop('dark')}
                       title="Dark Slate (#1e293b)"
                     >
-                      <i className="bi bi-circle-fill me-1" style={{ color: '#1e293b' }}></i> Dark
+                      <i className="bi bi-circle-fill me-2" style={{ color: '#1e293b' }}></i> Dark
                     </button>
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       className={`btn btn-sm ${resumeBackdrop === 'cool' ? 'btn-light text-dark fw-bold' : 'btn-outline-secondary text-white'}`}
                       onClick={() => setResumeBackdrop('cool')}
                       title="Light Canvas (#cbd5e1)"
                     >
-                      <i className="bi bi-circle-fill me-1" style={{ color: '#cbd5e1' }}></i> Light
+                      <i className="bi bi-circle-fill me-2" style={{ color: '#cbd5e1' }}></i> Light
                     </button>
                   </div>
 
-                  <button 
+                  <button
                     type="button"
-                    onClick={() => setShowAtsGuide(!showAtsGuide)} 
+                    onClick={() => setShowAtsGuide(!showAtsGuide)}
                     className="btn btn-sm btn-outline-secondary text-light border-secondary d-flex align-items-center gap-1"
                     title="Toggle ATS Optimization Guidelines"
                   >
@@ -2120,9 +2576,9 @@ const AlumniProfile = () => {
                     <span className="d-none d-md-inline">{showAtsGuide ? 'Hide Guide' : 'ATS Guide'}</span>
                   </button>
 
-                  <button 
+                  <button
                     type="button"
-                    onClick={handleResetResume} 
+                    onClick={handleResetResume}
                     className="btn btn-sm btn-outline-warning d-flex align-items-center gap-1"
                     title="Reload resume content from profile"
                   >
@@ -2130,15 +2586,15 @@ const AlumniProfile = () => {
                     <span className="d-none d-md-inline">Reload Template</span>
                   </button>
 
-                  <button 
+                  <button
                     type="button"
-                    onClick={() => setShowResumeModal(false)} 
+                    onClick={() => setShowResumeModal(false)}
                     className="btn btn-sm btn-outline-secondary text-white border-secondary"
                   >
-                    <i className="bi bi-x-lg me-1"></i> Close
+                    <i className="bi bi-x-lg me-2"></i> Close
                   </button>
 
-                  <button 
+                  <button
                     type="button"
                     onClick={handleSaveResumeDraft}
                     disabled={isSavingResume}
@@ -2153,36 +2609,36 @@ const AlumniProfile = () => {
                     <span>{isSavingResume ? 'Saving...' : 'Save Draft'}</span>
                   </button>
 
-                  <button 
+                  <button
                     type="button"
-                    onClick={handlePrintResume} 
+                    onClick={handlePrintResume}
                     className="btn btn-sm btn-danger fw-bold shadow d-flex align-items-center gap-1 px-3"
                     title="Print or Save as Pristine A4 PDF"
                   >
-                    <i className="bi bi-printer-fill"></i> Download PDF
+                    <i className="bi bi-printer-fill me-2"></i> Download PDF
                   </button>
                 </div>
               </div>
 
               {/* Microsoft Word-Style Ribbon Toolbar */}
-              <div 
-                className="word-ribbon-bar py-2 px-3 d-flex flex-wrap align-items-center gap-1 border-bottom border-secondary border-opacity-25" 
+              <div
+                className="word-ribbon-bar py-2 px-3 d-flex flex-wrap align-items-center gap-1 border-bottom border-secondary border-opacity-25"
                 style={{ backgroundColor: '#1e293b' }}
               >
                 {/* Undo / Redo */}
                 <div className="d-flex align-items-center">
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('undo'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('undo'); }}
                     title="Undo (Ctrl+Z)"
                   >
                     <i className="bi bi-arrow-counterclockwise fs-6"></i>
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('redo'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('redo'); }}
                     title="Redo (Ctrl+Y)"
                   >
                     <i className="bi bi-arrow-clockwise fs-6"></i>
@@ -2192,9 +2648,9 @@ const AlumniProfile = () => {
                 <div className="word-tool-divider"></div>
 
                 {/* Font Family Selector */}
-                <select 
-                  className="word-select" 
-                  value={selectedFont} 
+                <select
+                  className="word-select"
+                  value={selectedFont}
                   onChange={(e) => handleFontChange(e.target.value)}
                   title="Font Family"
                   style={{ minWidth: '130px' }}
@@ -2209,9 +2665,9 @@ const AlumniProfile = () => {
                 </select>
 
                 {/* Font Size Selector */}
-                <select 
-                  className="word-select" 
-                  value={selectedFontSize} 
+                <select
+                  className="word-select"
+                  value={selectedFontSize}
                   onChange={(e) => handleFontSizeChange(e.target.value)}
                   title="Font Size"
                   style={{ width: '70px' }}
@@ -2228,9 +2684,9 @@ const AlumniProfile = () => {
                 </select>
 
                 {/* Heading Style Selector */}
-                <select 
-                  className="word-select" 
-                  value={selectedHeading} 
+                <select
+                  className="word-select"
+                  value={selectedHeading}
                   onChange={(e) => handleHeadingChange(e.target.value)}
                   title="Paragraph Style / Heading"
                   style={{ width: '100px' }}
@@ -2245,34 +2701,34 @@ const AlumniProfile = () => {
 
                 {/* Bold, Italic, Underline, Strikethrough */}
                 <div className="d-flex align-items-center">
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('bold'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('bold'); }}
                     title="Bold (Ctrl+B)"
                   >
                     <i className="bi bi-type-bold fs-6"></i>
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('italic'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('italic'); }}
                     title="Italic (Ctrl+I)"
                   >
                     <i className="bi bi-type-italic fs-6"></i>
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('underline'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('underline'); }}
                     title="Underline (Ctrl+U)"
                   >
                     <i className="bi bi-type-underline fs-6"></i>
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('strikeThrough'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('strikeThrough'); }}
                     title="Strikethrough"
                   >
                     <i className="bi bi-type-strikethrough fs-6"></i>
@@ -2283,9 +2739,9 @@ const AlumniProfile = () => {
 
                 {/* Text Color Picker */}
                 <div className="position-relative d-inline-block">
-                  <button 
-                    type="button" 
-                    className="word-tool-btn d-flex align-items-center gap-1" 
+                  <button
+                    type="button"
+                    className="word-tool-btn d-flex align-items-center gap-1"
                     onClick={() => setShowColorPalette(!showColorPalette)}
                     title="Text Color"
                   >
@@ -2296,15 +2752,15 @@ const AlumniProfile = () => {
                     <i className="bi bi-caret-down-fill" style={{ fontSize: '0.6rem' }}></i>
                   </button>
                   {showColorPalette && (
-                    <div 
-                      className="position-absolute bg-dark p-2 rounded shadow-lg border border-secondary" 
+                    <div
+                      className="position-absolute bg-dark p-2 rounded shadow-lg border border-secondary"
                       style={{ top: '100%', left: 0, zIndex: 110, width: '160px' }}
                     >
                       <div className="small text-muted mb-1" style={{ fontSize: '0.7rem' }}>Text Color</div>
                       <div className="d-flex flex-wrap gap-1 mb-2">
                         {['#000000', '#1e293b', '#475569', '#1e3a8a', '#991b1b', '#166534', '#d97706', '#6b21a8'].map(c => (
-                          <div 
-                            key={c} 
+                          <div
+                            key={c}
                             onMouseDown={(e) => { e.preventDefault(); handleTextColorChange(c); }}
                             style={{ width: '20px', height: '20px', backgroundColor: c, cursor: 'pointer', borderRadius: '3px', border: textColor === c ? '2px solid #fff' : '1px solid rgba(255,255,255,0.2)' }}
                             title={c}
@@ -2313,11 +2769,11 @@ const AlumniProfile = () => {
                       </div>
                       <div className="d-flex align-items-center gap-1 pt-1 border-top border-secondary">
                         <span className="small text-muted" style={{ fontSize: '0.7rem' }}>Custom:</span>
-                        <input 
-                          type="color" 
-                          value={textColor} 
-                          onChange={(e) => handleTextColorChange(e.target.value)} 
-                          style={{ width: '32px', height: '22px', border: 'none', background: 'transparent', cursor: 'pointer' }} 
+                        <input
+                          type="color"
+                          value={textColor}
+                          onChange={(e) => handleTextColorChange(e.target.value)}
+                          style={{ width: '32px', height: '22px', border: 'none', background: 'transparent', cursor: 'pointer' }}
                         />
                       </div>
                     </div>
@@ -2326,9 +2782,9 @@ const AlumniProfile = () => {
 
                 {/* Highlight Color Picker */}
                 <div className="position-relative d-inline-block">
-                  <button 
-                    type="button" 
-                    className="word-tool-btn d-flex align-items-center gap-1" 
+                  <button
+                    type="button"
+                    className="word-tool-btn d-flex align-items-center gap-1"
                     onClick={() => setShowHighlightPalette(!showHighlightPalette)}
                     title="Text Highlight Color"
                   >
@@ -2336,23 +2792,23 @@ const AlumniProfile = () => {
                     <i className="bi bi-caret-down-fill" style={{ fontSize: '0.6rem' }}></i>
                   </button>
                   {showHighlightPalette && (
-                    <div 
-                      className="position-absolute bg-dark p-2 rounded shadow-lg border border-secondary" 
+                    <div
+                      className="position-absolute bg-dark p-2 rounded shadow-lg border border-secondary"
                       style={{ top: '100%', left: 0, zIndex: 110, width: '150px' }}
                     >
                       <div className="small text-muted mb-1" style={{ fontSize: '0.7rem' }}>Highlight</div>
                       <div className="d-flex flex-wrap gap-1 mb-1">
-                        <button 
-                          type="button" 
-                          className="btn btn-sm btn-outline-secondary w-100 py-0 mb-1 text-light" 
-                          style={{ fontSize: '0.75rem' }} 
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-secondary w-100 py-0 mb-1 text-light"
+                          style={{ fontSize: '0.75rem' }}
                           onMouseDown={(e) => { e.preventDefault(); handleHighlightColorChange('transparent'); }}
                         >
                           No Color
                         </button>
                         {['#fef08a', '#bbf7d0', '#bae6fd', '#fed7aa', '#fbcfe8'].map(c => (
-                          <div 
-                            key={c} 
+                          <div
+                            key={c}
                             onMouseDown={(e) => { e.preventDefault(); handleHighlightColorChange(c); }}
                             style={{ width: '22px', height: '22px', backgroundColor: c, cursor: 'pointer', borderRadius: '3px', border: '1px solid rgba(0,0,0,0.2)' }}
                             title={c}
@@ -2367,34 +2823,34 @@ const AlumniProfile = () => {
 
                 {/* Alignment */}
                 <div className="d-flex align-items-center">
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyLeft'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyLeft'); }}
                     title="Align Left"
                   >
                     <i className="bi bi-text-left fs-6"></i>
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyCenter'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyCenter'); }}
                     title="Align Center"
                   >
                     <i className="bi bi-text-center fs-6"></i>
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyRight'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyRight'); }}
                     title="Align Right"
                   >
                     <i className="bi bi-text-right fs-6"></i>
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyFull'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('justifyFull'); }}
                     title="Justify"
                   >
                     <i className="bi bi-justify fs-6"></i>
@@ -2405,34 +2861,34 @@ const AlumniProfile = () => {
 
                 {/* Lists & Indentation */}
                 <div className="d-flex align-items-center">
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('insertUnorderedList'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('insertUnorderedList'); }}
                     title="Bullet List"
                   >
                     <i className="bi bi-list-ul fs-6"></i>
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('insertOrderedList'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('insertOrderedList'); }}
                     title="Numbered List"
                   >
                     <i className="bi bi-list-ol fs-6"></i>
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('outdent'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('outdent'); }}
                     title="Decrease Indent"
                   >
                     <i className="bi bi-text-indent-left fs-6"></i>
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('indent'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('indent'); }}
                     title="Increase Indent"
                   >
                     <i className="bi bi-text-indent-right fs-6"></i>
@@ -2443,42 +2899,42 @@ const AlumniProfile = () => {
 
                 {/* Insert Quick Blocks */}
                 <div className="d-flex align-items-center gap-1">
-                  <button 
-                    type="button" 
-                    className="word-tool-btn" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('insertHorizontalRule'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('insertHorizontalRule'); }}
                     title="Insert Horizontal Divider Line"
                   >
                     <i className="bi bi-hr fs-6"></i>
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn text-warning" 
-                    onMouseDown={(e) => { e.preventDefault(); insertExperienceBlock(); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn text-warning"
+                    onMouseDown={(e) => { e.preventDefault(); insertExperienceBlock(); }}
                     title="Insert Work Experience Block"
                   >
-                    <i className="bi bi-briefcase-fill me-1"></i>+ Job
+                    <i className="bi bi-briefcase-fill me-2"></i>+ Job
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn text-info" 
-                    onMouseDown={(e) => { e.preventDefault(); insertEducationBlock(); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn text-info"
+                    onMouseDown={(e) => { e.preventDefault(); insertEducationBlock(); }}
                     title="Insert Education Block"
                   >
-                    <i className="bi bi-mortarboard-fill me-1"></i>+ Edu
+                    <i className="bi bi-mortarboard-fill me-2"></i>+ Edu
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn text-success" 
-                    onMouseDown={(e) => { e.preventDefault(); insertSkillBullet(); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn text-success"
+                    onMouseDown={(e) => { e.preventDefault(); insertSkillBullet(); }}
                     title="Insert Skill Item"
                   >
-                    <i className="bi bi-check-circle-fill me-1"></i>+ Skill
+                    <i className="bi bi-check-circle-fill me-2"></i>+ Skill
                   </button>
-                  <button 
-                    type="button" 
-                    className="word-tool-btn text-danger" 
-                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('removeFormat'); }} 
+                  <button
+                    type="button"
+                    className="word-tool-btn text-danger"
+                    onMouseDown={(e) => { e.preventDefault(); executeEditorCommand('removeFormat'); }}
                     title="Clear Formatting"
                   >
                     <i className="bi bi-eraser fs-6"></i>
@@ -2492,12 +2948,12 @@ const AlumniProfile = () => {
             <div className="container py-3 d-print-none resume-guide-bar" style={{ maxWidth: '840px' }}>
               {/* Collapsible ATS Guide */}
               {showAtsGuide && (
-                <div 
-                  className="card shadow mb-4 rounded-4 animate-fade-in" 
-                  style={{ 
-                    backgroundColor: '#ffffff', 
+                <div
+                  className="card shadow mb-4 rounded-4 animate-fade-in"
+                  style={{
+                    backgroundColor: '#ffffff',
                     border: '1.5px solid #cbd5e1',
-                    boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)' 
+                    boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)'
                   }}
                 >
                   <div className="card-body p-4">
@@ -2505,9 +2961,9 @@ const AlumniProfile = () => {
                       <h5 className="fw-bold text-dark m-0 d-flex align-items-center">
                         <i className="bi bi-robot text-primary me-2"></i>ATS Optimization Guide
                       </h5>
-                      <button 
-                        onClick={() => setShowAtsGuide(false)} 
-                        className="btn-close" 
+                      <button
+                        onClick={() => setShowAtsGuide(false)}
+                        className="btn-close"
                         aria-label="Dismiss guide"
                       ></button>
                     </div>
@@ -2556,22 +3012,22 @@ const AlumniProfile = () => {
               {/* Paper Sheet Frame Header Indicator */}
               <div className="d-flex justify-content-between align-items-center text-white small mb-2 px-1" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.6)' }}>
                 <span className="fw-medium">
-                  <i className="bi bi-file-earmark-text-fill text-warning me-1"></i> Standard A4 Document (210 × 297 mm)
+                  <i className="bi bi-file-earmark-text-fill text-warning me-2"></i> Standard A4 Document (210 × 297 mm)
                 </span>
                 <span className="badge bg-dark bg-opacity-75 border border-secondary text-light">
-                  <i className="bi bi-cursor-text me-1 text-info"></i> Click text on sheet to edit with Word ribbon
+                  <i className="bi bi-cursor-text me-2 text-info"></i> Click text on sheet to edit with Word ribbon
                 </span>
               </div>
             </div>
           )}
-          
+
           {/* Printable Area - High Contrast Physical Paper Sheet */}
-          <div 
+          <div
             id="resume-printable-sheet"
-            className="resume-printable-area mx-auto bg-white mb-5 position-relative" 
-            style={{ 
-              maxWidth: '820px', 
-              padding: '48px 56px', 
+            className="resume-printable-area mx-auto bg-white mb-5 position-relative"
+            style={{
+              maxWidth: '820px',
+              padding: '48px 56px',
               minHeight: '1100px',
               backgroundColor: '#ffffff',
               border: '2px solid #94a3b8',
@@ -2581,11 +3037,11 @@ const AlumniProfile = () => {
               color: '#0f172a'
             }}
           >
-            <div 
+            <div
               ref={resumeRef}
-              contentEditable 
-              suppressContentEditableWarning 
-              className="outline-none" 
+              contentEditable
+              suppressContentEditableWarning
+              className="outline-none"
               style={{ outline: 'none', cursor: 'text' }}
             />
           </div>
@@ -2600,7 +3056,7 @@ const AlumniProfile = () => {
               <div className="card-header bg-danger text-white border-0 py-3 d-flex justify-content-between align-items-center">
                 <h5 className="mb-0 fw-bold"><i className="bi bi-shield-lock-fill me-2"></i>Security Requirement</h5>
                 {!profile?.requiresPasswordChange && (
-                   <button type="button" className="btn-close btn-close-white" onClick={() => setShowForcePasswordModal(false)}></button>
+                  <button type="button" className="btn-close btn-close-white" onClick={() => setShowForcePasswordModal(false)}></button>
                 )}
               </div>
               <div className="card-body p-4">
@@ -2613,11 +3069,11 @@ const AlumniProfile = () => {
                 <form onSubmit={handleForcePasswordSubmit}>
                   <div className="mb-3">
                     <label className="form-label fw-bold text-secondary">New Password</label>
-                    <input type="password" required minLength="8" className="form-control form-control-lg" value={passwordForm.newPassword} onChange={e => setPasswordForm({...passwordForm, newPassword: e.target.value})} placeholder="Minimum 8 characters" />
+                    <input type="password" required minLength="8" className="form-control form-control-lg" value={passwordForm.newPassword} onChange={e => setPasswordForm({ ...passwordForm, newPassword: e.target.value })} placeholder="Minimum 8 characters" />
                   </div>
                   <div className="mb-4">
                     <label className="form-label fw-bold text-secondary">Confirm New Password</label>
-                    <input type="password" required minLength="8" className="form-control form-control-lg" value={passwordForm.confirmPassword} onChange={e => setPasswordForm({...passwordForm, confirmPassword: e.target.value})} placeholder="Re-type password" />
+                    <input type="password" required minLength="8" className="form-control form-control-lg" value={passwordForm.confirmPassword} onChange={e => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} placeholder="Re-type password" />
                   </div>
                   <button type="submit" className="btn btn-danger btn-lg w-100 fw-bold rounded-3">Update Password & Continue <i className="bi bi-arrow-right-circle ms-2"></i></button>
                 </form>

@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useMemo } from 'react';
 import axios from 'axios';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement, LineElement, PointElement } from 'chart.js';
 import { Bar, Pie, Line } from 'react-chartjs-2';
@@ -32,6 +32,7 @@ const Dashboard = () => {
   const [filterForm, setFilterForm] = useState('');
   const [filterStage, setFilterStage] = useState('');
   const [filterProgram, setFilterProgram] = useState('');
+  const [filterYear, setFilterYear] = useState('');
 
   // Analytics Filter States
   const [analyticsProgram, setAnalyticsProgram] = useState('');
@@ -61,7 +62,7 @@ const Dashboard = () => {
   // Reset pagination on filter change
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterSearch, filterStatus, filterForm, filterStage, filterProgram]);
+  }, [filterSearch, filterStatus, filterForm, filterStage, filterProgram, filterYear]);
 
   // Registry Edit State
   const [showEditModal, setShowEditModal] = useState(false);
@@ -133,6 +134,71 @@ const Dashboard = () => {
       toast.error('Failed to load administrative audit logs');
     } finally {
       setAuditLoading(false);
+    }
+  };
+
+  // Administrator Change Password States
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
+  const [changePasswordForm, setChangePasswordForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: ''
+  });
+  const [showCurrentPass, setShowCurrentPass] = useState(false);
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [showConfirmPass, setShowConfirmPass] = useState(false);
+  const [changePasswordLoading, setChangePasswordLoading] = useState(false);
+  const [changePasswordError, setChangePasswordError] = useState('');
+
+  const handleChangePasswordSubmit = async (e) => {
+    e.preventDefault();
+    setChangePasswordError('');
+
+    if (!changePasswordForm.currentPassword) {
+      setChangePasswordError('Please enter your current administrator password.');
+      return;
+    }
+
+    if (changePasswordForm.newPassword.length < 8) {
+      setChangePasswordError('New password must be at least 8 characters long.');
+      return;
+    }
+
+    if (
+      !/[A-Z]/.test(changePasswordForm.newPassword) ||
+      !/[a-z]/.test(changePasswordForm.newPassword) ||
+      !/[0-9]/.test(changePasswordForm.newPassword)
+    ) {
+      setChangePasswordError('New password must contain uppercase, lowercase, and numeric characters.');
+      return;
+    }
+
+    if (changePasswordForm.newPassword !== changePasswordForm.confirmPassword) {
+      setChangePasswordError('New password and confirm password do not match.');
+      return;
+    }
+
+    try {
+      setChangePasswordLoading(true);
+      const token = localStorage.getItem('token');
+      const res = await axios.post(
+        `${API_BASE_URL}/api/auth/change-password`,
+        {
+          currentPassword: changePasswordForm.currentPassword,
+          newPassword: changePasswordForm.newPassword
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      toast.success(res.data.message || 'Admin password updated successfully!');
+      setShowChangePasswordModal(false);
+      setChangePasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Failed to update administrator password.';
+      setChangePasswordError(msg);
+      toast.error(msg);
+    } finally {
+      setChangePasswordLoading(false);
     }
   };
 
@@ -701,19 +767,49 @@ const Dashboard = () => {
     }
   };
 
+  const availableYears = useMemo(() => {
+    const yearsSet = new Set(metrics?.distinctYears || []);
+    (registry || []).forEach(alumni => {
+      if (alumni.yearGraduated) yearsSet.add(alumni.yearGraduated);
+      (alumni.programs || []).forEach(p => {
+        if (p.yearGraduated) yearsSet.add(p.yearGraduated);
+      });
+    });
+    return Array.from(yearsSet).filter(Boolean).sort().reverse();
+  }, [metrics?.distinctYears, registry]);
+
   const filteredRegistry = registry.filter(alumni => {
     if (filterSearch) {
-      const s = filterSearch.toLowerCase();
+      const s = filterSearch.toLowerCase().trim();
       const matchName = (alumni.firstName + ' ' + alumni.lastName).toLowerCase().includes(s);
       const matchUsername = (alumni.username || '').toLowerCase().includes(s);
       const matchEmail = (alumni.email || '').toLowerCase().includes(s);
       const matchStudentNum = (alumni.studentNumber || '').toLowerCase().includes(s);
-      if (!matchName && !matchUsername && !matchEmail && !matchStudentNum) return false;
+      const matchProgram = (alumni.programs || []).some(p => 
+        (p.programTaken || '').toLowerCase().includes(s) ||
+        (p.yearGraduated || '').toLowerCase().includes(s) ||
+        (p.semester || '').toLowerCase().includes(s) ||
+        (p.tesdaCertification || '').toLowerCase().includes(s)
+      );
+      const matchAlumniYear = (alumni.yearGraduated || '').toLowerCase().includes(s) ||
+                              (alumni.semester || '').toLowerCase().includes(s) ||
+                              (alumni.batchYear || '').toLowerCase().includes(s);
+      const matchCompany = (alumni.companyName || '').toLowerCase().includes(s) ||
+                           (alumni.jobTitle || '').toLowerCase().includes(s);
+      const regDate = alumni.registrationDate ? new Date(alumni.registrationDate).toLocaleDateString() : '';
+      const matchRegDate = regDate.toLowerCase().includes(s);
+      
+      if (!matchName && !matchUsername && !matchEmail && !matchStudentNum && !matchProgram && !matchAlumniYear && !matchCompany && !matchRegDate) return false;
     }
     if (filterStatus && alumni.employmentStatus !== filterStatus) return false;
     if (filterForm && alumni.employmentForm !== filterForm) return false;
     if (filterStage && alumni.employmentStage !== filterStage) return false;
-    if (filterProgram && !alumni.programs.some(p => p.programTaken === filterProgram)) return false;
+    if (filterProgram && !alumni.programs.some(p => (p.programTaken || '').toLowerCase() === filterProgram.toLowerCase())) return false;
+    if (filterYear) {
+      const hasMatchingYear = (alumni.programs || []).some(p => p.yearGraduated === filterYear) ||
+                              alumni.yearGraduated === filterYear;
+      if (!hasMatchingYear) return false;
+    }
     return true;
   });
 
@@ -782,6 +878,19 @@ const Dashboard = () => {
               <i className="bi bi-clock-history"></i>
               <span className="d-none d-sm-inline">Audit Trail</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowChangePasswordModal(true);
+                setChangePasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+                setChangePasswordError('');
+              }}
+              className="btn btn-outline-light btn-sm fw-bold px-2.5 px-sm-3 d-flex align-items-center gap-1"
+              title="Change administrator password"
+            >
+              <i className="bi bi-key-fill text-warning"></i>
+              <span className="d-none d-md-inline">Change Password</span>
+            </button>
             <span className="navbar-text text-white d-none d-lg-inline ms-1">Welcome, <strong>{adminUser}</strong></span>
             <button onClick={handleLogout} className="btn btn-outline-light btn-sm fw-bold px-2.5 px-sm-3 py-1">Logout</button>
           </div>
@@ -792,62 +901,68 @@ const Dashboard = () => {
         <ul className="nav nav-tabs dashboard-tabs border-bottom mb-4" role="tablist">
           <li className="nav-item" role="presentation">
             <button
-              className={`nav-link text-secondary ${activeTab === 'overview' ? 'active' : ''}`}
+              className={`nav-link text-secondary d-inline-flex align-items-center ${activeTab === 'overview' ? 'active' : ''}`}
               onClick={() => setActiveTab('overview')}
               type="button"
               role="tab"
             >
-              <i className="bi bi-graph-up-arrow me-2"></i>Analytics & Overview
+              <i className="bi bi-graph-up-arrow me-2"></i>
+              <span>Analytics &amp; Overview</span>
             </button>
           </li>
           <li className="nav-item" role="presentation">
             <button
-              className={`nav-link text-secondary fw-bold ${activeTab === 'impact' ? 'active text-primary' : ''}`}
+              className={`nav-link text-secondary fw-bold d-inline-flex align-items-center ${activeTab === 'impact' ? 'active text-primary' : ''}`}
               onClick={() => setActiveTab('impact')}
               type="button"
               role="tab"
             >
-              <i className="bi bi-stars me-2"></i>Institutional Impact Diagnostics
+              <i className="bi bi-stars me-2"></i>
+              <span>Institutional Impact Diagnostics</span>
             </button>
           </li>
           <li className="nav-item" role="presentation">
             <button
-              className={`nav-link text-secondary ${activeTab === 'records' ? 'active' : ''}`}
+              className={`nav-link text-secondary d-inline-flex align-items-center ${activeTab === 'records' ? 'active' : ''}`}
               onClick={() => setActiveTab('records')}
               type="button"
               role="tab"
             >
-              <i className="bi bi-table me-2"></i>Alumni Registry ({filteredRegistry.length})
+              <i className="bi bi-table me-2"></i>
+              <span>Alumni Registry ({filteredRegistry.length})</span>
             </button>
           </li>
           <li className="nav-item" role="presentation">
             <button
-              className={`nav-link text-secondary ${activeTab === 'announcements' ? 'active' : ''}`}
+              className={`nav-link text-secondary d-inline-flex align-items-center ${activeTab === 'announcements' ? 'active' : ''}`}
               onClick={() => setActiveTab('announcements')}
               type="button"
               role="tab"
             >
-              <i className="bi bi-megaphone me-2"></i>Announcements
+              <i className="bi bi-megaphone me-2"></i>
+              <span>Announcements</span>
             </button>
           </li>
           <li className="nav-item" role="presentation">
             <button
-              className={`nav-link text-secondary ${activeTab === 'programs' ? 'active' : ''}`}
+              className={`nav-link text-secondary d-inline-flex align-items-center ${activeTab === 'programs' ? 'active' : ''}`}
               onClick={() => setActiveTab('programs')}
               type="button"
               role="tab"
             >
-              <i className="bi bi-journal-bookmark-fill me-2"></i>Programs Offered
+              <i className="bi bi-journal-bookmark-fill me-2"></i>
+              <span>Programs Offered</span>
             </button>
           </li>
           <li className="nav-item" role="presentation">
             <button
-              className={`nav-link text-secondary ${activeTab === 'approvals' ? 'active text-danger fw-bold' : ''}`}
+              className={`nav-link text-secondary d-inline-flex align-items-center ${activeTab === 'approvals' ? 'active text-danger fw-bold' : ''}`}
               onClick={() => { setActiveTab('approvals'); fetchPendingRegistrations(); }}
               type="button"
               role="tab"
             >
-              <i className="bi bi-shield-check me-2"></i>Verification Queue
+              <i className="bi bi-shield-check me-2"></i>
+              <span>Verification Queue</span>
               {pendingRegistrations.length > 0 && (
                 <span className="badge rounded-pill bg-danger ms-2">
                   {pendingRegistrations.length}
@@ -913,7 +1028,7 @@ const Dashboard = () => {
                   </div>
                   <div className="col-xl-2 col-md-2 col-sm-12 d-flex justify-content-end">
                     <button type="button" onClick={() => { setAnalyticsProgram(''); setAnalyticsYear(''); setAnalyticsSemester(''); }} className="btn btn-sm btn-outline-danger w-100 fw-medium">
-                      <i className="bi bi-trash3 me-1"></i>Reset Filters
+                      <i className="bi bi-trash3 me-2"></i>Reset Filters
                     </button>
                   </div>
                 </div>
@@ -1123,7 +1238,7 @@ const Dashboard = () => {
                   </div>
                   <div className="d-flex align-items-center gap-2">
                     <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-3 py-2 rounded-pill fw-bold">
-                      <i className="bi bi-check-circle-fill me-1"></i>{employedHistoryList.length} Employed Graduates Tracked
+                      <i className="bi bi-check-circle-fill me-2"></i>{employedHistoryList.length} Employed Graduates Tracked
                     </span>
                   </div>
                 </div>
@@ -1175,7 +1290,7 @@ const Dashboard = () => {
                 {/* Recent Employed Placements Table */}
                 <div className="d-flex justify-content-between align-items-center mb-2">
                   <span className="small fw-bold text-secondary text-uppercase tracking-wider">
-                    <i className="bi bi-clock-history me-1"></i>Recent Employed Alumni Career Placements ({employedHistoryList.length})
+                    <i className="bi bi-clock-history me-2"></i>Recent Employed Alumni Career Placements ({employedHistoryList.length})
                   </span>
                 </div>
                 {/* Desktop: Horizontal Scroll Table */}
@@ -1256,7 +1371,7 @@ const Dashboard = () => {
                                   className="btn btn-outline-primary btn-sm px-2 py-1 rounded-pill fw-semibold"
                                   style={{ fontSize: '0.75rem' }}
                                 >
-                                  <i className="bi bi-eye me-1"></i>View ({alumni.employmentHistory?.length || 1})
+                                  <i className="bi bi-eye me-2"></i>View ({alumni.employmentHistory?.length || 1})
                                 </button>
                               </td>
                             </tr>
@@ -1338,7 +1453,7 @@ const Dashboard = () => {
                                 className="btn btn-outline-primary btn-sm px-3 py-1 rounded-pill fw-semibold"
                                 style={{ fontSize: '0.75rem' }}
                               >
-                                <i className="bi bi-eye me-1"></i>View ({alumni.employmentHistory?.length || 1})
+                                <i className="bi bi-eye me-2"></i>View ({alumni.employmentHistory?.length || 1})
                               </button>
                             </div>
                           </div>
@@ -1599,7 +1714,7 @@ const Dashboard = () => {
                             {/* Comparative Summary Pill */}
                             {prog.comparative_summary && (
                               <div className="p-2.5 rounded-3 bg-light border border-light small text-dark my-3 fw-medium" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
-                                <i className="bi bi-bullseye text-danger me-1.5"></i>
+                                <i className="bi bi-bullseye text-danger me-2"></i>
                                 {prog.comparative_summary}
                               </div>
                             )}
@@ -1677,22 +1792,22 @@ const Dashboard = () => {
             <div className="tab-pane fade show active" role="tabpanel">
               <div className="card glass-card animate-fade-up table-card shadow-sm border-0 mb-4 bg-white p-3">
                 <form className="row g-2 align-items-end">
-                  <div className="col-xl-2 col-md-6">
-                    <label className="form-label small fw-semibold text-muted mb-1">Search Identity</label>
+                  <div className="col-xl-2 col-md-4 col-sm-6">
+                    <label className="form-label small fw-semibold text-muted mb-1">Search Identity / Date</label>
                     <div className="input-group input-group-sm">
                       <span className="input-group-text bg-light text-muted"><i className="bi bi-search"></i></span>
-                      <input type="text" className="form-control filter-select" placeholder="Name, Email, Username..." value={filterSearch} onChange={e => setFilterSearch(e.target.value)} />
+                      <input type="text" className="form-control filter-select" placeholder="Name, Email, AY / Date, Sem..." value={filterSearch} onChange={e => setFilterSearch(e.target.value)} />
                     </div>
                   </div>
-                  <div className="col-xl-2 col-md-3 col-sm-6">
+                  <div className="col-xl-1 col-md-2 col-sm-6">
                     <label className="form-label small fw-semibold text-muted mb-1">Status</label>
                     <select className="form-select form-select-sm filter-select" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
-                      <option value="">-- All Status --</option>
+                      <option value="">-- All --</option>
                       <option value="Employed">Employed</option>
                       <option value="Unemployed">Unemployed</option>
                     </select>
                   </div>
-                  <div className="col-xl-1 col-md-3 col-sm-6">
+                  <div className="col-xl-1 col-md-2 col-sm-6">
                     <label className="form-label small fw-semibold text-muted mb-1">Form</label>
                     <select className="form-select form-select-sm filter-select" value={filterForm} onChange={e => setFilterForm(e.target.value)}>
                       <option value="">-- All --</option>
@@ -1701,7 +1816,7 @@ const Dashboard = () => {
                       <option value="Freelancer">Freelance</option>
                     </select>
                   </div>
-                  <div className="col-xl-2 col-md-3 col-sm-6">
+                  <div className="col-xl-1 col-md-2 col-sm-6">
                     <label className="form-label small fw-semibold text-muted mb-1">Stage</label>
                     <select className="form-select form-select-sm filter-select" value={filterStage} onChange={e => setFilterStage(e.target.value)}>
                       <option value="">-- All --</option>
@@ -1709,7 +1824,7 @@ const Dashboard = () => {
                       <option value="Abroad">Abroad</option>
                     </select>
                   </div>
-                  <div className="col-xl-2 col-md-6 col-sm-12">
+                  <div className="col-xl-2 col-md-4 col-sm-6">
                     <label className="form-label small fw-semibold text-muted mb-1">Program</label>
                     <select className="form-select form-select-sm filter-select" value={filterProgram} onChange={e => setFilterProgram(e.target.value)}>
                       <option value="">-- All Programs --</option>
@@ -1741,18 +1856,27 @@ const Dashboard = () => {
                       <option value="WEB PAGE DEVELOPMENT">Web page Development</option>
                     </select>
                   </div>
-                  <div className="col-xl-3 col-12 d-flex gap-1 justify-content-end">
+                  <div className="col-xl-2 col-md-3 col-sm-6">
+                    <label className="form-label small fw-semibold text-muted mb-1">Date / AY</label>
+                    <select className="form-select form-select-sm filter-select" value={filterYear} onChange={e => setFilterYear(e.target.value)}>
+                      <option value="">-- All AY / Years --</option>
+                      {availableYears.map((yr, idx) => (
+                        <option key={idx} value={yr}>{yr}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col-xl-3 col-md-5 col-12 d-flex gap-1 justify-content-end">
                     <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".xlsx, .xls, .csv" onChange={handleFileUpload} />
                     <button type="button" onClick={() => fileInputRef.current.click()} disabled={importLoading} className="btn btn-sm btn-outline-success flex-fill fw-semibold" title="Import from Excel">
-                      {importLoading ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> : <><i className="bi bi-file-earmark-excel-fill me-1"></i>Import</>}
+                      {importLoading ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> : <><i className="bi bi-file-earmark-excel-fill me-2"></i>Import</>}
                     </button>
                     {lastBatchId && (
                       <button type="button" onClick={handleUndoImport} disabled={importLoading} className="btn btn-sm btn-danger flex-fill fw-semibold" title="Undo Last Import">
-                        <i className="bi bi-arrow-counterclockwise me-1"></i>Undo
+                        <i className="bi bi-arrow-counterclockwise me-2"></i>Undo
                       </button>
                     )}
                     <button type="button" onClick={exportToCSV} className="btn btn-sm btn-outline-primary flex-fill fw-semibold" title="Export Filtered Data to CSV">
-                      <i className="bi bi-file-earmark-arrow-down-fill me-1"></i>Export
+                      <i className="bi bi-file-earmark-arrow-down-fill me-2"></i>Export
                     </button>
                     <button type="button" onClick={resetFilters} className="btn btn-sm btn-outline-secondary flex-fill" title="Reset Filters"><i className="bi bi-arrow-repeat"></i></button>
                   </div>
@@ -2067,7 +2191,7 @@ const Dashboard = () => {
                                       className="btn btn-sm btn-outline-info w-100 py-1 rounded-pill"
                                       style={{ fontSize: '0.75rem' }}
                                     >
-                                      <i className="bi bi-chat-quote-fill me-1"></i>View Testimonial Message
+                                      <i className="bi bi-chat-quote-fill me-2"></i>View Testimonial Message
                                     </button>
                                   </div>
                                 )}
@@ -2084,7 +2208,7 @@ const Dashboard = () => {
                                       style={{ fontSize: '0.75rem' }}
                                       title="View Employed History"
                                     >
-                                      <i className="bi bi-briefcase me-1"></i>History
+                                      <i className="bi bi-briefcase me-2"></i>History
                                     </button>
                                   )}
                                   <button
@@ -2096,7 +2220,7 @@ const Dashboard = () => {
                                     style={{ fontSize: '0.75rem' }}
                                     title="Edit record"
                                   >
-                                    <i className="bi bi-pencil me-1"></i>Edit
+                                    <i className="bi bi-pencil me-2"></i>Edit
                                   </button>
                                   <button
                                     onClick={() => handleDeleteAlumni(alumni._id)}
@@ -2104,7 +2228,7 @@ const Dashboard = () => {
                                     style={{ fontSize: '0.75rem' }}
                                     title="Delete record"
                                   >
-                                    <i className="bi bi-trash me-1"></i>Delete
+                                    <i className="bi bi-trash me-2"></i>Delete
                                   </button>
                                 </div>
                               )}
@@ -2320,7 +2444,7 @@ const Dashboard = () => {
                             </td>
                             <td>
                               <span className="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-2.5 py-1.5 rounded-pill">
-                                <i className={`bi ${prog.icon || 'bi-tag-fill'} me-1.5`}></i>
+                                <i className={`bi ${prog.icon || 'bi-tag-fill'} me-2`}></i>
                                 {prog.categoryLabel || prog.category || 'Vocational'}
                               </span>
                             </td>
@@ -2365,7 +2489,7 @@ const Dashboard = () => {
                                 }}
                                 className="btn btn-sm btn-outline-primary px-3 rounded-pill fw-semibold"
                               >
-                                <i className="bi bi-pencil-square me-1"></i>Edit &amp; Poster
+                                <i className="bi bi-pencil-square me-2"></i>Edit &amp; Poster
                               </button>
                             </td>
                           </tr>
@@ -2472,7 +2596,7 @@ const Dashboard = () => {
                               className="btn btn-outline-primary btn-sm w-100 rounded-pill py-2 fw-semibold"
                               style={{ fontSize: '0.8rem' }}
                             >
-                              <i className="bi bi-pencil-square me-1"></i>Edit &amp; Manage Poster
+                              <i className="bi bi-pencil-square me-2"></i>Edit &amp; Manage Poster
                             </button>
                           </div>
                         );
@@ -2594,11 +2718,11 @@ const Dashboard = () => {
                               <td>
                                 {alumnus.isVerified ? (
                                   <span className="badge bg-success-subtle text-success border border-success-subtle">
-                                    <i className="bi bi-check-circle-fill me-1"></i>OTP Verified
+                                    <i className="bi bi-check-circle-fill me-2"></i>OTP Verified
                                   </span>
                                 ) : (
                                   <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
-                                    <i className="bi bi-clock me-1"></i>Awaiting OTP
+                                    <i className="bi bi-clock me-2"></i>Awaiting OTP
                                   </span>
                                 )}
                               </td>
@@ -2609,7 +2733,7 @@ const Dashboard = () => {
                                     className="btn btn-sm btn-outline-primary fw-medium"
                                     onClick={() => setInspectProofModal(alumnus)}
                                   >
-                                    <i className="bi bi-file-earmark-image me-1"></i> Inspect Document
+                                    <i className="bi bi-file-earmark-image me-2"></i> Inspect Document
                                   </button>
                                 ) : (
                                   <span className="text-muted small">No Document</span>
@@ -2624,7 +2748,7 @@ const Dashboard = () => {
                                     onClick={() => handleApproveRegistration(alumnus._id)}
                                     title="Approve and activate account"
                                   >
-                                    <i className="bi bi-check-lg me-1"></i>Approve
+                                    <i className="bi bi-check-lg me-2"></i>Approve
                                   </button>
                                   <button
                                     type="button"
@@ -2636,7 +2760,7 @@ const Dashboard = () => {
                                     }}
                                     title="Reject registration"
                                   >
-                                    <i className="bi bi-x-lg me-1"></i>Reject
+                                    <i className="bi bi-x-lg me-2"></i>Reject
                                   </button>
                                 </div>
                               </td>
@@ -2717,20 +2841,20 @@ const Dashboard = () => {
                             </div>
 
                             <div className="d-flex flex-column gap-1 small text-muted mb-2">
-                              <div className="text-truncate"><i className="bi bi-envelope me-1.5"></i>{alumnus.email}</div>
+                              <div className="text-truncate"><i className="bi bi-envelope me-2"></i>{alumnus.email}</div>
                               {alumnus.contactNumber && (
-                                <div><i className="bi bi-telephone me-1.5"></i>{alumnus.contactNumber}</div>
+                                <div><i className="bi bi-telephone me-2"></i>{alumnus.contactNumber}</div>
                               )}
                             </div>
 
                             <div className="d-flex align-items-center justify-content-between mb-3">
                               {alumnus.isVerified ? (
                                 <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1" style={{ fontSize: '0.7rem' }}>
-                                  <i className="bi bi-check-circle-fill me-1"></i>OTP Verified
+                                  <i className="bi bi-check-circle-fill me-2"></i>OTP Verified
                                 </span>
                               ) : (
                                 <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1" style={{ fontSize: '0.7rem' }}>
-                                  <i className="bi bi-clock me-1"></i>Awaiting OTP
+                                  <i className="bi bi-clock me-2"></i>Awaiting OTP
                                 </span>
                               )}
 
@@ -2741,7 +2865,7 @@ const Dashboard = () => {
                                   style={{ fontSize: '0.75rem' }}
                                   onClick={() => setInspectProofModal(alumnus)}
                                 >
-                                  <i className="bi bi-file-earmark-image me-1"></i>Inspect Proof
+                                  <i className="bi bi-file-earmark-image me-2"></i>Inspect Proof
                                 </button>
                               ) : (
                                 <span className="text-muted small">No Document</span>
@@ -2755,7 +2879,7 @@ const Dashboard = () => {
                                 disabled={actionProcessing}
                                 onClick={() => handleApproveRegistration(alumnus._id)}
                               >
-                                <i className="bi bi-check-lg me-1"></i>Approve
+                                <i className="bi bi-check-lg me-2"></i>Approve
                               </button>
                               <button
                                 type="button"
@@ -2766,7 +2890,7 @@ const Dashboard = () => {
                                   setRejectionReasonInput('');
                                 }}
                               >
-                                <i className="bi bi-x-lg me-1"></i>Reject
+                                <i className="bi bi-x-lg me-2"></i>Reject
                               </button>
                             </div>
                           </div>
@@ -2797,6 +2921,193 @@ const Dashboard = () => {
                 <button type="button" className="btn btn-light text-secondary btn-sm fw-medium px-3" onClick={() => setSelectedTestimonial(null)}>Close</button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Administrator Change Password Modal */}
+      {showChangePasswordModal && (
+        <div
+          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
+          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
+        >
+          <div
+            className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
+            style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
+          >
+            {/* Modal Header */}
+            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
+              <div className="d-flex align-items-center gap-2.5">
+                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
+                  <i className="bi bi-shield-lock-fill text-warning fs-5"></i>
+                </div>
+                <div>
+                  <h5 className="modal-title fw-bold m-0 text-white">Change Admin Password</h5>
+                  <p className="text-white-50 small m-0" style={{ fontSize: '0.78rem' }}>Updating credentials for: <strong>{adminUser}</strong></p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-close btn-close-white"
+                onClick={() => setShowChangePasswordModal(false)}
+                aria-label="Close"
+              ></button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
+              {changePasswordError && (
+                <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
+                  <i className="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+                  <span>{changePasswordError}</span>
+                </div>
+              )}
+
+              {/* Current Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Current Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-key-fill"></i></span>
+                  <input
+                    type={showCurrentPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Enter current password"
+                    required
+                    value={changePasswordForm.currentPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowCurrentPass(!showCurrentPass)}
+                    tabIndex={-1}
+                    title={showCurrentPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showCurrentPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-lock-fill"></i></span>
+                  <input
+                    type={showNewPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Min 8 chars, 1 uppercase & 1 number"
+                    required
+                    value={changePasswordForm.newPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowNewPass(!showNewPass)}
+                    tabIndex={-1}
+                    title={showNewPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showNewPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+
+                {/* Password Criteria Checklist */}
+                <div className="bg-light p-2 rounded-3 border mt-2 small">
+                  <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.74rem' }}>
+                    <span className={changePasswordForm.newPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${changePasswordForm.newPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
+                    </span>
+                    <span className={/[A-Z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[A-Z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
+                    </span>
+                    <span className={/[a-z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[a-z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
+                    </span>
+                    <span className={/[0-9]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[0-9]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Confirm New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Confirm New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-shield-lock-fill"></i></span>
+                  <input
+                    type={showConfirmPass ? 'text' : 'password'}
+                    className={`form-control ${
+                      changePasswordForm.confirmPassword
+                        ? changePasswordForm.newPassword === changePasswordForm.confirmPassword
+                          ? 'is-valid'
+                          : 'is-invalid'
+                        : ''
+                    }`}
+                    placeholder="Re-enter new password"
+                    required
+                    value={changePasswordForm.confirmPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowConfirmPass(!showConfirmPass)}
+                    tabIndex={-1}
+                    title={showConfirmPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showConfirmPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* Real-time Match Indicator */}
+              {changePasswordForm.confirmPassword && (
+                <div className="mb-3">
+                  {changePasswordForm.newPassword === changePasswordForm.confirmPassword ? (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#065f46', fontSize: '0.8rem' }}>
+                      <i className="bi bi-check-circle-fill text-success"></i>
+                      <span className="fw-semibold">Passwords match! Ready to update.</span>
+                    </div>
+                  ) : (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#991b1b', fontSize: '0.8rem' }}>
+                      <i className="bi bi-x-circle-fill text-danger"></i>
+                      <span>Passwords do not match yet.</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
+                <button
+                  type="button"
+                  className="btn btn-secondary px-3"
+                  onClick={() => setShowChangePasswordModal(false)}
+                  disabled={changePasswordLoading}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-danger px-4 fw-bold d-inline-flex align-items-center gap-1.5"
+                  disabled={changePasswordLoading}
+                >
+                  {changePasswordLoading ? (
+                    <>
+                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                      <span>Updating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="bi bi-check-circle-fill"></i>
+                      <span>Update Password</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -3398,6 +3709,193 @@ const Dashboard = () => {
         </div>
       )}
 
+      {/* Administrator Change Password Modal */}
+      {showChangePasswordModal && (
+        <div
+          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
+          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
+        >
+          <div
+            className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
+            style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
+          >
+            {/* Modal Header */}
+            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
+              <div className="d-flex align-items-center gap-2.5">
+                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
+                  <i className="bi bi-shield-lock-fill text-warning fs-5"></i>
+                </div>
+                <div>
+                  <h5 className="modal-title fw-bold m-0 text-white">Change Admin Password</h5>
+                  <p className="text-white-50 small m-0" style={{ fontSize: '0.78rem' }}>Updating credentials for: <strong>{adminUser}</strong></p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-close btn-close-white"
+                onClick={() => setShowChangePasswordModal(false)}
+                aria-label="Close"
+              ></button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
+              {changePasswordError && (
+                <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
+                  <i className="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+                  <span>{changePasswordError}</span>
+                </div>
+              )}
+
+              {/* Current Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Current Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-key-fill"></i></span>
+                  <input
+                    type={showCurrentPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Enter current password"
+                    required
+                    value={changePasswordForm.currentPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowCurrentPass(!showCurrentPass)}
+                    tabIndex={-1}
+                    title={showCurrentPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showCurrentPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-lock-fill"></i></span>
+                  <input
+                    type={showNewPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Min 8 chars, 1 uppercase & 1 number"
+                    required
+                    value={changePasswordForm.newPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowNewPass(!showNewPass)}
+                    tabIndex={-1}
+                    title={showNewPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showNewPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+
+                {/* Password Criteria Checklist */}
+                <div className="bg-light p-2 rounded-3 border mt-2 small">
+                  <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.74rem' }}>
+                    <span className={changePasswordForm.newPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${changePasswordForm.newPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
+                    </span>
+                    <span className={/[A-Z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[A-Z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
+                    </span>
+                    <span className={/[a-z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[a-z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
+                    </span>
+                    <span className={/[0-9]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[0-9]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Confirm New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Confirm New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-shield-lock-fill"></i></span>
+                  <input
+                    type={showConfirmPass ? 'text' : 'password'}
+                    className={`form-control ${
+                      changePasswordForm.confirmPassword
+                        ? changePasswordForm.newPassword === changePasswordForm.confirmPassword
+                          ? 'is-valid'
+                          : 'is-invalid'
+                        : ''
+                    }`}
+                    placeholder="Re-enter new password"
+                    required
+                    value={changePasswordForm.confirmPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowConfirmPass(!showConfirmPass)}
+                    tabIndex={-1}
+                    title={showConfirmPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showConfirmPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* Real-time Match Indicator */}
+              {changePasswordForm.confirmPassword && (
+                <div className="mb-3">
+                  {changePasswordForm.newPassword === changePasswordForm.confirmPassword ? (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#065f46', fontSize: '0.8rem' }}>
+                      <i className="bi bi-check-circle-fill text-success"></i>
+                      <span className="fw-semibold">Passwords match! Ready to update.</span>
+                    </div>
+                  ) : (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#991b1b', fontSize: '0.8rem' }}>
+                      <i className="bi bi-x-circle-fill text-danger"></i>
+                      <span>Passwords do not match yet.</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
+                <button
+                  type="button"
+                  className="btn btn-secondary px-3"
+                  onClick={() => setShowChangePasswordModal(false)}
+                  disabled={changePasswordLoading}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-danger px-4 fw-bold d-inline-flex align-items-center gap-1.5"
+                  disabled={changePasswordLoading}
+                >
+                  {changePasswordLoading ? (
+                    <>
+                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                      <span>Updating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="bi bi-check-circle-fill"></i>
+                      <span>Update Password</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Inspect Proof Document Modal */}
       {inspectProofModal && (
         <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }} data-bs-backdrop="static" data-bs-keyboard="false">
@@ -3425,7 +3923,7 @@ const Dashboard = () => {
                       rel="noopener noreferrer"
                       className="btn btn-light fw-bold"
                     >
-                      <i className="bi bi-box-arrow-up-right me-1"></i> Open PDF in New Window
+                      <i className="bi bi-box-arrow-up-right me-2"></i> Open PDF in New Window
                     </a>
                   </div>
                 ) : (
@@ -3444,7 +3942,7 @@ const Dashboard = () => {
                   rel="noopener noreferrer"
                   className="btn btn-sm btn-outline-secondary"
                 >
-                  <i className="bi bi-download me-1"></i> Open Full Resolution
+                  <i className="bi bi-download me-2"></i> Open Full Resolution
                 </a>
                 <div className="d-flex gap-2">
                   <button
@@ -3460,11 +3958,198 @@ const Dashboard = () => {
                     disabled={actionProcessing}
                     onClick={() => handleApproveRegistration(inspectProofModal._id)}
                   >
-                    <i className="bi bi-check-lg me-1"></i> Approve Applicant
+                    <i className="bi bi-check-lg me-2"></i> Approve Applicant
                   </button>
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Administrator Change Password Modal */}
+      {showChangePasswordModal && (
+        <div
+          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
+          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
+        >
+          <div
+            className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
+            style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
+          >
+            {/* Modal Header */}
+            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
+              <div className="d-flex align-items-center gap-2.5">
+                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
+                  <i className="bi bi-shield-lock-fill text-warning fs-5"></i>
+                </div>
+                <div>
+                  <h5 className="modal-title fw-bold m-0 text-white">Change Admin Password</h5>
+                  <p className="text-white-50 small m-0" style={{ fontSize: '0.78rem' }}>Updating credentials for: <strong>{adminUser}</strong></p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-close btn-close-white"
+                onClick={() => setShowChangePasswordModal(false)}
+                aria-label="Close"
+              ></button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
+              {changePasswordError && (
+                <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
+                  <i className="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+                  <span>{changePasswordError}</span>
+                </div>
+              )}
+
+              {/* Current Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Current Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-key-fill"></i></span>
+                  <input
+                    type={showCurrentPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Enter current password"
+                    required
+                    value={changePasswordForm.currentPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowCurrentPass(!showCurrentPass)}
+                    tabIndex={-1}
+                    title={showCurrentPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showCurrentPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-lock-fill"></i></span>
+                  <input
+                    type={showNewPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Min 8 chars, 1 uppercase & 1 number"
+                    required
+                    value={changePasswordForm.newPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowNewPass(!showNewPass)}
+                    tabIndex={-1}
+                    title={showNewPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showNewPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+
+                {/* Password Criteria Checklist */}
+                <div className="bg-light p-2 rounded-3 border mt-2 small">
+                  <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.74rem' }}>
+                    <span className={changePasswordForm.newPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${changePasswordForm.newPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
+                    </span>
+                    <span className={/[A-Z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[A-Z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
+                    </span>
+                    <span className={/[a-z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[a-z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
+                    </span>
+                    <span className={/[0-9]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[0-9]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Confirm New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Confirm New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-shield-lock-fill"></i></span>
+                  <input
+                    type={showConfirmPass ? 'text' : 'password'}
+                    className={`form-control ${
+                      changePasswordForm.confirmPassword
+                        ? changePasswordForm.newPassword === changePasswordForm.confirmPassword
+                          ? 'is-valid'
+                          : 'is-invalid'
+                        : ''
+                    }`}
+                    placeholder="Re-enter new password"
+                    required
+                    value={changePasswordForm.confirmPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowConfirmPass(!showConfirmPass)}
+                    tabIndex={-1}
+                    title={showConfirmPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showConfirmPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* Real-time Match Indicator */}
+              {changePasswordForm.confirmPassword && (
+                <div className="mb-3">
+                  {changePasswordForm.newPassword === changePasswordForm.confirmPassword ? (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#065f46', fontSize: '0.8rem' }}>
+                      <i className="bi bi-check-circle-fill text-success"></i>
+                      <span className="fw-semibold">Passwords match! Ready to update.</span>
+                    </div>
+                  ) : (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#991b1b', fontSize: '0.8rem' }}>
+                      <i className="bi bi-x-circle-fill text-danger"></i>
+                      <span>Passwords do not match yet.</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
+                <button
+                  type="button"
+                  className="btn btn-secondary px-3"
+                  onClick={() => setShowChangePasswordModal(false)}
+                  disabled={changePasswordLoading}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-danger px-4 fw-bold d-inline-flex align-items-center gap-1.5"
+                  disabled={changePasswordLoading}
+                >
+                  {changePasswordLoading ? (
+                    <>
+                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                      <span>Updating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="bi bi-check-circle-fill"></i>
+                      <span>Update Password</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -3511,6 +4196,193 @@ const Dashboard = () => {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Administrator Change Password Modal */}
+      {showChangePasswordModal && (
+        <div
+          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
+          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
+        >
+          <div
+            className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
+            style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
+          >
+            {/* Modal Header */}
+            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
+              <div className="d-flex align-items-center gap-2.5">
+                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
+                  <i className="bi bi-shield-lock-fill text-warning fs-5"></i>
+                </div>
+                <div>
+                  <h5 className="modal-title fw-bold m-0 text-white">Change Admin Password</h5>
+                  <p className="text-white-50 small m-0" style={{ fontSize: '0.78rem' }}>Updating credentials for: <strong>{adminUser}</strong></p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-close btn-close-white"
+                onClick={() => setShowChangePasswordModal(false)}
+                aria-label="Close"
+              ></button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
+              {changePasswordError && (
+                <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
+                  <i className="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+                  <span>{changePasswordError}</span>
+                </div>
+              )}
+
+              {/* Current Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Current Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-key-fill"></i></span>
+                  <input
+                    type={showCurrentPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Enter current password"
+                    required
+                    value={changePasswordForm.currentPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowCurrentPass(!showCurrentPass)}
+                    tabIndex={-1}
+                    title={showCurrentPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showCurrentPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-lock-fill"></i></span>
+                  <input
+                    type={showNewPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Min 8 chars, 1 uppercase & 1 number"
+                    required
+                    value={changePasswordForm.newPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowNewPass(!showNewPass)}
+                    tabIndex={-1}
+                    title={showNewPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showNewPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+
+                {/* Password Criteria Checklist */}
+                <div className="bg-light p-2 rounded-3 border mt-2 small">
+                  <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.74rem' }}>
+                    <span className={changePasswordForm.newPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${changePasswordForm.newPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
+                    </span>
+                    <span className={/[A-Z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[A-Z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
+                    </span>
+                    <span className={/[a-z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[a-z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
+                    </span>
+                    <span className={/[0-9]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[0-9]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Confirm New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Confirm New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-shield-lock-fill"></i></span>
+                  <input
+                    type={showConfirmPass ? 'text' : 'password'}
+                    className={`form-control ${
+                      changePasswordForm.confirmPassword
+                        ? changePasswordForm.newPassword === changePasswordForm.confirmPassword
+                          ? 'is-valid'
+                          : 'is-invalid'
+                        : ''
+                    }`}
+                    placeholder="Re-enter new password"
+                    required
+                    value={changePasswordForm.confirmPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowConfirmPass(!showConfirmPass)}
+                    tabIndex={-1}
+                    title={showConfirmPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showConfirmPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* Real-time Match Indicator */}
+              {changePasswordForm.confirmPassword && (
+                <div className="mb-3">
+                  {changePasswordForm.newPassword === changePasswordForm.confirmPassword ? (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#065f46', fontSize: '0.8rem' }}>
+                      <i className="bi bi-check-circle-fill text-success"></i>
+                      <span className="fw-semibold">Passwords match! Ready to update.</span>
+                    </div>
+                  ) : (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#991b1b', fontSize: '0.8rem' }}>
+                      <i className="bi bi-x-circle-fill text-danger"></i>
+                      <span>Passwords do not match yet.</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
+                <button
+                  type="button"
+                  className="btn btn-secondary px-3"
+                  onClick={() => setShowChangePasswordModal(false)}
+                  disabled={changePasswordLoading}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-danger px-4 fw-bold d-inline-flex align-items-center gap-1.5"
+                  disabled={changePasswordLoading}
+                >
+                  {changePasswordLoading ? (
+                    <>
+                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                      <span>Updating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="bi bi-check-circle-fill"></i>
+                      <span>Update Password</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -3807,7 +4679,7 @@ const Dashboard = () => {
                   disabled={auditPage <= 1 || auditLoading}
                   onClick={() => fetchAuditLogs(auditPage - 1)}
                 >
-                  <i className="bi bi-chevron-left me-1"></i>Previous
+                  <i className="bi bi-chevron-left me-2"></i>Previous
                 </button>
                 <button
                   type="button"
@@ -3815,7 +4687,7 @@ const Dashboard = () => {
                   disabled={auditPage >= auditTotalPages || auditLoading}
                   onClick={() => fetchAuditLogs(auditPage + 1)}
                 >
-                  Next<i className="bi bi-chevron-right ms-1"></i>
+                  Next<i className="bi bi-chevron-right ms-2"></i>
                 </button>
                 <button
                   type="button"
@@ -3826,6 +4698,380 @@ const Dashboard = () => {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Administrator Change Password Modal */}
+      {showChangePasswordModal && (
+        <div
+          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
+          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
+        >
+          <div
+            className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
+            style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
+          >
+            {/* Modal Header */}
+            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
+              <div className="d-flex align-items-center gap-2.5">
+                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
+                  <i className="bi bi-shield-lock-fill text-warning fs-5"></i>
+                </div>
+                <div>
+                  <h5 className="modal-title fw-bold m-0 text-white">Change Admin Password</h5>
+                  <p className="text-white-50 small m-0" style={{ fontSize: '0.78rem' }}>Updating credentials for: <strong>{adminUser}</strong></p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-close btn-close-white"
+                onClick={() => setShowChangePasswordModal(false)}
+                aria-label="Close"
+              ></button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
+              {changePasswordError && (
+                <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
+                  <i className="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+                  <span>{changePasswordError}</span>
+                </div>
+              )}
+
+              {/* Current Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Current Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-key-fill"></i></span>
+                  <input
+                    type={showCurrentPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Enter current password"
+                    required
+                    value={changePasswordForm.currentPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowCurrentPass(!showCurrentPass)}
+                    tabIndex={-1}
+                    title={showCurrentPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showCurrentPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-lock-fill"></i></span>
+                  <input
+                    type={showNewPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Min 8 chars, 1 uppercase and 1 number"
+                    required
+                    value={changePasswordForm.newPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowNewPass(!showNewPass)}
+                    tabIndex={-1}
+                    title={showNewPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showNewPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+
+                {/* Password Criteria Checklist */}
+                <div className="bg-light p-2 rounded-3 border mt-2 small">
+                  <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.74rem' }}>
+                    <span className={changePasswordForm.newPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${changePasswordForm.newPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
+                    </span>
+                    <span className={/[A-Z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[A-Z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
+                    </span>
+                    <span className={/[a-z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[a-z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
+                    </span>
+                    <span className={/[0-9]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[0-9]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Confirm New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Confirm New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-shield-lock-fill"></i></span>
+                  <input
+                    type={showConfirmPass ? 'text' : 'password'}
+                    className={`form-control ${
+                      changePasswordForm.confirmPassword
+                        ? changePasswordForm.newPassword === changePasswordForm.confirmPassword
+                          ? 'is-valid'
+                          : 'is-invalid'
+                        : ''
+                    }`}
+                    placeholder="Re-enter new password"
+                    required
+                    value={changePasswordForm.confirmPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowConfirmPass(!showConfirmPass)}
+                    tabIndex={-1}
+                    title={showConfirmPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showConfirmPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* Real-time Match Indicator */}
+              {changePasswordForm.confirmPassword && (
+                <div className="mb-3">
+                  {changePasswordForm.newPassword === changePasswordForm.confirmPassword ? (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#065f46', fontSize: '0.8rem' }}>
+                      <i className="bi bi-check-circle-fill text-success"></i>
+                      <span className="fw-semibold">Passwords match! Ready to update.</span>
+                    </div>
+                  ) : (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#991b1b', fontSize: '0.8rem' }}>
+                      <i className="bi bi-x-circle-fill text-danger"></i>
+                      <span>Passwords do not match yet.</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
+                <button
+                  type="button"
+                  className="btn btn-secondary px-3"
+                  onClick={() => setShowChangePasswordModal(false)}
+                  disabled={changePasswordLoading}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-danger px-4 fw-bold d-inline-flex align-items-center gap-1.5"
+                  disabled={changePasswordLoading}
+                >
+                  {changePasswordLoading ? (
+                    <>
+                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                      <span>Updating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="bi bi-check-circle-fill"></i>
+                      <span>Update Password</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Administrator Change Password Modal */}
+      {showChangePasswordModal && (
+        <div
+          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
+          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
+        >
+          <div
+            className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
+            style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
+          >
+            {/* Modal Header */}
+            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
+              <div className="d-flex align-items-center gap-2.5">
+                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
+                  <i className="bi bi-shield-lock-fill text-warning fs-5"></i>
+                </div>
+                <div>
+                  <h5 className="modal-title fw-bold m-0 text-white">Change Admin Password</h5>
+                  <p className="text-white-50 small m-0" style={{ fontSize: '0.78rem' }}>Updating credentials for: <strong>{adminUser}</strong></p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-close btn-close-white"
+                onClick={() => setShowChangePasswordModal(false)}
+                aria-label="Close"
+              ></button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
+              {changePasswordError && (
+                <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
+                  <i className="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+                  <span>{changePasswordError}</span>
+                </div>
+              )}
+
+              {/* Current Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Current Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-key-fill"></i></span>
+                  <input
+                    type={showCurrentPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Enter current password"
+                    required
+                    value={changePasswordForm.currentPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowCurrentPass(!showCurrentPass)}
+                    tabIndex={-1}
+                    title={showCurrentPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showCurrentPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-lock-fill"></i></span>
+                  <input
+                    type={showNewPass ? 'text' : 'password'}
+                    className="form-control"
+                    placeholder="Min 8 chars, 1 uppercase & 1 number"
+                    required
+                    value={changePasswordForm.newPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowNewPass(!showNewPass)}
+                    tabIndex={-1}
+                    title={showNewPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showNewPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+
+                {/* Password Criteria Checklist */}
+                <div className="bg-light p-2 rounded-3 border mt-2 small">
+                  <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.74rem' }}>
+                    <span className={changePasswordForm.newPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${changePasswordForm.newPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
+                    </span>
+                    <span className={/[A-Z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[A-Z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
+                    </span>
+                    <span className={/[a-z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[a-z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
+                    </span>
+                    <span className={/[0-9]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
+                      <i className={`bi bi-${/[0-9]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Confirm New Password */}
+              <div className="mb-3">
+                <label className="form-label fw-bold text-dark small mb-1">Confirm New Password</label>
+                <div className="input-group">
+                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-shield-lock-fill"></i></span>
+                  <input
+                    type={showConfirmPass ? 'text' : 'password'}
+                    className={`form-control ${
+                      changePasswordForm.confirmPassword
+                        ? changePasswordForm.newPassword === changePasswordForm.confirmPassword
+                          ? 'is-valid'
+                          : 'is-invalid'
+                        : ''
+                    }`}
+                    placeholder="Re-enter new password"
+                    required
+                    value={changePasswordForm.confirmPassword}
+                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setShowConfirmPass(!showConfirmPass)}
+                    tabIndex={-1}
+                    title={showConfirmPass ? 'Hide password' : 'Show password'}
+                  >
+                    <i className={`bi ${showConfirmPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* Real-time Match Indicator */}
+              {changePasswordForm.confirmPassword && (
+                <div className="mb-3">
+                  {changePasswordForm.newPassword === changePasswordForm.confirmPassword ? (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#065f46', fontSize: '0.8rem' }}>
+                      <i className="bi bi-check-circle-fill text-success"></i>
+                      <span className="fw-semibold">Passwords match! Ready to update.</span>
+                    </div>
+                  ) : (
+                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#991b1b', fontSize: '0.8rem' }}>
+                      <i className="bi bi-x-circle-fill text-danger"></i>
+                      <span>Passwords do not match yet.</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
+                <button
+                  type="button"
+                  className="btn btn-secondary px-3"
+                  onClick={() => setShowChangePasswordModal(false)}
+                  disabled={changePasswordLoading}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-danger px-4 fw-bold d-inline-flex align-items-center gap-1.5"
+                  disabled={changePasswordLoading}
+                >
+                  {changePasswordLoading ? (
+                    <>
+                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                      <span>Updating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="bi bi-check-circle-fill"></i>
+                      <span>Update Password</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

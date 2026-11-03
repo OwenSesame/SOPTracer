@@ -58,41 +58,89 @@ router.get('/profile', auth, async (req, res) => {
 // @desc    Update alumni employment status or testimonial
 router.put('/profile', auth, async (req, res) => {
   try {
-    const { employment_status, employment_form, employment_stage, testimonial, timeframeToJob, salaryRange, jobStability, employmentType, fieldRelevance } = req.body;
+    const { 
+      employment_status, 
+      employment_form, 
+      employment_stage, 
+      testimonial, 
+      timeframeToJob, 
+      salaryRange, 
+      jobStability, 
+      employmentType, 
+      fieldRelevance,
+      companyName,
+      jobTitle
+    } = req.body;
 
-    const profileFields = {};
+    let alumni = await Alumni.findById(req.user.id);
+    if (!alumni) {
+      return res.status(404).json({ message: 'Alumni not found' });
+    }
+
     if (employment_status) {
-      profileFields.employmentStatus = employment_status;
+      alumni.employmentStatus = employment_status;
       if (employment_status === 'Unemployed') {
-        profileFields.employmentForm = '';
-        profileFields.employmentStage = '';
-        profileFields.timeframeToJob = 'N/A';
-        profileFields.salaryRange = 'N/A';
-        profileFields.jobStability = 3;
-        profileFields.employmentType = 'N/A';
-        profileFields.fieldRelevance = 3;
+        alumni.employmentForm = '';
+        alumni.employmentStage = '';
+        alumni.timeframeToJob = 'N/A';
+        alumni.salaryRange = 'N/A';
+        alumni.jobStability = 3;
+        alumni.employmentType = 'N/A';
+        alumni.fieldRelevance = 3;
+        alumni.companyName = '';
+        alumni.jobTitle = '';
+        if (alumni.employmentHistory && alumni.employmentHistory.length > 0) {
+          alumni.employmentHistory.forEach(r => { r.isCurrent = false; });
+        }
       } else {
-        if (employment_form) profileFields.employmentForm = employment_form;
-        if (employment_stage) profileFields.employmentStage = employment_stage;
-        
-        // Track B Fields
-        if (timeframeToJob) profileFields.timeframeToJob = timeframeToJob;
-        if (salaryRange) profileFields.salaryRange = salaryRange;
-        if (jobStability !== undefined) profileFields.jobStability = jobStability;
-        if (employmentType) profileFields.employmentType = employmentType;
-        if (fieldRelevance !== undefined) profileFields.fieldRelevance = fieldRelevance;
+        if (companyName) alumni.companyName = companyName.trim();
+        if (jobTitle) alumni.jobTitle = jobTitle.trim();
+        if (employment_form) alumni.employmentForm = employment_form;
+        if (employment_stage) alumni.employmentStage = employment_stage;
+        if (timeframeToJob) alumni.timeframeToJob = timeframeToJob;
+        if (salaryRange) alumni.salaryRange = salaryRange;
+        if (jobStability !== undefined) alumni.jobStability = Number(jobStability);
+        if (employmentType) alumni.employmentType = employmentType;
+        if (fieldRelevance !== undefined) alumni.fieldRelevance = Number(fieldRelevance);
+
+        // Sync with active employmentHistory record if company & title are specified
+        if (companyName && jobTitle) {
+          if (!alumni.employmentHistory) alumni.employmentHistory = [];
+          const currentRecord = alumni.employmentHistory.find(r => r.isCurrent);
+          if (currentRecord) {
+            currentRecord.companyName = companyName.trim();
+            currentRecord.jobTitle = jobTitle.trim();
+            if (employment_form) currentRecord.employmentForm = employment_form;
+            if (employment_stage) currentRecord.employmentStage = employment_stage;
+            if (employmentType) currentRecord.employmentType = employmentType;
+            if (salaryRange) currentRecord.salaryRange = salaryRange;
+            if (jobStability !== undefined) currentRecord.jobStability = Number(jobStability);
+            if (fieldRelevance !== undefined) currentRecord.fieldRelevance = Number(fieldRelevance);
+          } else {
+            alumni.employmentHistory.forEach(r => { r.isCurrent = false; });
+            alumni.employmentHistory.unshift({
+              companyName: companyName.trim(),
+              jobTitle: jobTitle.trim(),
+              employmentForm: employment_form || 'Private Sector',
+              employmentStage: employment_stage || 'Local',
+              employmentType: employmentType || 'Regular',
+              salaryRange: salaryRange || '20k_35k',
+              startDate: new Date().getFullYear().toString(),
+              endDate: 'Present',
+              isCurrent: true,
+              jobStability: jobStability !== undefined ? Number(jobStability) : 4,
+              fieldRelevance: fieldRelevance !== undefined ? Number(fieldRelevance) : 4
+            });
+          }
+        }
       }
     }
     
-    if (testimonial !== undefined) profileFields.testimonial = testimonial; // allow clearing
+    if (testimonial !== undefined) alumni.testimonial = testimonial; // allow clearing
 
-    let alumni = await Alumni.findByIdAndUpdate(
-      req.user.id,
-      { $set: profileFields },
-      { new: true }
-    ).select('-password');
-
-    res.json(alumni);
+    await alumni.save();
+    const updated = await Alumni.findById(req.user.id).select('-password');
+    res.json(updated);
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');
@@ -124,19 +172,30 @@ router.post('/profile/avatar', auth, upload.single('avatar'), async (req, res) =
 // @desc    Add a new program record for the alumni
 router.post('/programs', auth, async (req, res) => {
   try {
-    const { program_name, year_graduated, tesda_certification, timeSpentSOP, isCompleted, attainedSkills, assessmentResult, trainingSatisfaction } = req.body;
+    const { 
+      program_name, 
+      year_graduated, 
+      semester,
+      tesda_certification, 
+      timeSpentSOP, 
+      isCompleted, 
+      attainedSkills, 
+      assessmentResult, 
+      trainingSatisfaction 
+    } = req.body;
 
     const newProgram = new AlumniProgram({
       alumniId: req.user.id,
       programTaken: program_name,
       yearGraduated: year_graduated,
+      semester: semester || '1st Semester',
       tesdaCertification: tesda_certification,
       // Track A fields
       timeSpentSOP: timeSpentSOP || 'N/A',
       isCompleted: isCompleted !== undefined ? isCompleted : true,
-      attainedSkills: attainedSkills ? attainedSkills.split(',').map(s => s.trim()).filter(s => s) : [],
+      attainedSkills: attainedSkills ? (Array.isArray(attainedSkills) ? attainedSkills : attainedSkills.split(',').map(s => s.trim()).filter(s => s)) : [],
       assessmentResult: assessmentResult || 'N/A',
-      trainingSatisfaction: trainingSatisfaction !== undefined ? trainingSatisfaction : 3
+      trainingSatisfaction: trainingSatisfaction !== undefined ? trainingSatisfaction : 5
     });
 
     const program = await newProgram.save();

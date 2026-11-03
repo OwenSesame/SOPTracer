@@ -14,6 +14,7 @@ const Login = () => {
     const navigate = useNavigate();
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
@@ -27,6 +28,7 @@ const Login = () => {
     const [forgotNewPassword, setForgotNewPassword] = useState('');
     const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
     const [showForgotNewPassword, setShowForgotNewPassword] = useState(false);
+    const [showForgotConfirmPassword, setShowForgotConfirmPassword] = useState(false);
     const [forgotLoading, setForgotLoading] = useState(false);
     const [forgotError, setForgotError] = useState('');
     const [forgotDevOtp, setForgotDevOtp] = useState('');
@@ -421,7 +423,11 @@ const Login = () => {
             localStorage.setItem('role', res.data.role);
             localStorage.setItem('user', JSON.stringify(res.data.user));
 
-            toast.success(`Welcome back, ${res.data.user?.firstName || 'Alumni'}!`, {
+            const displayName = res.data.role === 'admin'
+                ? (res.data.user?.username ? `Administrator ${res.data.user.username}` : 'Administrator')
+                : (res.data.user?.firstName || res.data.user?.username || 'Alumni');
+
+            toast.success(`Welcome back, ${displayName}!`, {
                 duration: 3000,
                 id: 'welcome-toast'
             });
@@ -461,18 +467,18 @@ const Login = () => {
                     <div className="d-flex flex-column gap-2 text-start p-1">
                         <div>
                             <span className="fw-bold text-danger d-flex align-items-center gap-1">
-                                <i className="bi bi-x-circle-fill"></i> Registration Not Approved
+                                <i className="bi bi-x-circle-fill me-2"></i> Registration Not Approved
                             </span>
                             <div className="small mt-1 text-muted" style={{ lineHeight: '1.5' }}>
                                 {data.message}
                             </div>
                         </div>
                         <div className="pt-2 border-top border-secondary border-opacity-25 mt-1">
-                            <Link 
+                            <Link
                                 to={`/register?resubmit=true&email=${encodeURIComponent(username.trim())}`}
                                 className="btn btn-sm btn-danger w-100 fw-bold d-flex align-items-center justify-content-center gap-1 text-white shadow-sm"
                             >
-                                <i className="bi bi-arrow-repeat"></i> Resubmit Application with New Proof
+                                <i className="bi bi-arrow-repeat me-2"></i> Resubmit Application with New Proof
                             </Link>
                         </div>
                     </div>
@@ -505,7 +511,7 @@ const Login = () => {
     return (
         <div
             className="d-flex min-vh-100 flex-column flex-lg-row position-relative"
-            style={{ overflowX: 'hidden', maxWidth: '100vw' }}
+            style={{ overflow: isMobile ? 'visible' : 'hidden', height: isMobile ? 'auto' : '100vh', maxWidth: '100vw' }}
         >
             {/* White Gooey Tab (Only visible when minimized on desktop) */}
             <div
@@ -590,7 +596,7 @@ const Login = () => {
 
             {/* LEFT: Infographic Panel */}
             <div
-                className="d-flex flex-column p-4 p-md-5 position-relative overflow-auto custom-scroll"
+                className={`d-flex flex-column p-4 p-md-5 position-relative ${isMinimized || isMobile ? 'overflow-auto custom-scroll' : 'overflow-hidden'}`}
                 style={{
                     background: 'radial-gradient(circle at 10% 8%, rgba(250, 204, 21, 0.12) 0%, transparent 45%), radial-gradient(circle at 90% 80%, rgba(0, 0, 0, 0.35) 0%, transparent 55%), linear-gradient(rgba(153, 27, 27, 0.94), rgba(153, 27, 27, 0.94)), url("/img/bg-watermark.jpg") center top / cover no-repeat #991b1b',
                     color: '#ffffff',
@@ -598,6 +604,7 @@ const Login = () => {
                     transition: 'width 0.6s cubic-bezier(0.25, 1, 0.5, 1)',
                     height: isMobile ? 'auto' : '100vh',
                     minHeight: isMobile ? 'auto' : '100vh',
+                    overflowY: isMinimized || isMobile ? 'auto' : 'hidden',
                     paddingTop: isMobile ? 'calc(88px + env(safe-area-inset-top, 0px))' : undefined
                 }}
             >
@@ -648,10 +655,10 @@ const Login = () => {
                             <div
                                 id="announcements-section"
                                 className="mb-4 mb-md-5 position-relative animate-fade-up shadow-lg overflow-hidden d-flex flex-column flex-md-row w-100"
-                                style={{ 
-                                    borderRadius: '16px', 
-                                    background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)', 
-                                    minHeight: '260px', 
+                                style={{
+                                    borderRadius: '16px',
+                                    background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)',
+                                    minHeight: '260px',
                                     cursor: 'pointer',
                                     border: '1px solid rgba(250, 204, 21, 0.25)',
                                     boxShadow: '0 12px 30px -8px rgba(0,0,0,0.45)'
@@ -663,24 +670,28 @@ const Login = () => {
                                 {/* Mobile Top Image Banner (if exists) */}
                                 {currentAnn.imagePath && (
                                     <div className="d-block d-md-none w-100 position-relative overflow-hidden" style={{ height: '170px' }}>
-                                        <img 
-                                            src={resolveFileUrl(currentAnn.imagePath)} 
-                                            alt={currentAnn.title} 
-                                            className="w-100 h-100" 
-                                            style={{ objectFit: 'cover' }} 
+                                        <img
+                                            src={resolveFileUrl(currentAnn.imagePath)}
+                                            alt={currentAnn.title}
+                                            className="w-100 h-100"
+                                            style={{ objectFit: 'cover' }}
                                         />
                                         <div className="position-absolute bottom-0 start-0 w-100" style={{ height: '50px', background: 'linear-gradient(to top, #7f1d1d, transparent)' }}></div>
                                     </div>
                                 )}
 
                                 {/* Content Side (100% full width on mobile, 52% on desktop) */}
-                                <div 
-                                    className="p-4 p-md-5 d-flex flex-column justify-content-between position-relative w-100 flex-grow-1" 
-                                    style={{ zIndex: 2, padding: isMobile ? '1.5rem 1.35rem' : '2.5rem' }}
+                                <div
+                                    className="d-flex flex-column justify-content-between position-relative w-100 flex-grow-1 announcement-content-panel"
+                                    style={{
+                                        zIndex: 2,
+                                        padding: isMobile ? '1.5rem 1.25rem' : '2.5rem',
+                                        paddingLeft: isMobile ? '1.25rem' : (announcements.length > 1 ? '5.5rem' : '2.5rem')
+                                    }}
                                 >
                                     <div className="d-flex align-items-center justify-content-between mb-2">
                                         <span className="badge rounded-pill text-uppercase fw-bold px-2.5 py-1" style={{ backgroundColor: 'rgba(250, 204, 21, 0.18)', color: '#facc15', border: '1px solid rgba(250, 204, 21, 0.35)', fontSize: '0.72rem', letterSpacing: '0.05em' }}>
-                                            <i className="bi bi-megaphone-fill me-1"></i>Official Announcement
+                                            <i className="bi bi-megaphone-fill me-2"></i>Official Announcement
                                         </span>
                                         {announcements.length > 1 && (
                                             <span className="text-white-50 small fw-semibold d-md-none">
@@ -689,10 +700,10 @@ const Login = () => {
                                         )}
                                     </div>
 
-                                    <h2 
-                                        className="fw-bold text-white mb-2 mb-md-3" 
-                                        style={{ 
-                                            fontFamily: '"Playfair Display", serif', 
+                                    <h2
+                                        className="fw-bold text-white mb-2 mb-md-3"
+                                        style={{
+                                            fontFamily: '"Playfair Display", serif',
                                             lineHeight: '1.25',
                                             fontSize: 'clamp(1.15rem, 3.8vw, 1.85rem)'
                                         }}
@@ -701,9 +712,9 @@ const Login = () => {
                                     </h2>
 
                                     {currentAnn.content && (
-                                        <p 
-                                            className="text-white-50 small mb-3 mb-md-4" 
-                                            style={{ 
+                                        <p
+                                            className="text-white-50 small mb-3 mb-md-4"
+                                            style={{
                                                 lineHeight: '1.55',
                                                 display: '-webkit-box',
                                                 WebkitLineClamp: 2,
@@ -735,7 +746,7 @@ const Login = () => {
 
                                         {/* Mobile-Only Integrated Navigator (Zero Overlap) */}
                                         {announcements.length > 1 && (
-                                            <div 
+                                            <div
                                                 className="d-flex d-md-none align-items-center gap-1.5 px-2.5 py-1 rounded-pill"
                                                 style={{ backgroundColor: 'rgba(0,0,0,0.32)', backdropFilter: 'blur(4px)', border: '1px solid rgba(255,255,255,0.12)' }}
                                                 onClick={(e) => e.stopPropagation()}
@@ -752,14 +763,14 @@ const Login = () => {
 
                                                 <div className="d-flex align-items-center gap-1 px-1">
                                                     {announcements.map((_, idx) => (
-                                                        <div 
-                                                            key={idx} 
-                                                            style={{ 
-                                                                width: idx === currentAnnouncementIndex ? '14px' : '5px', 
-                                                                height: '5px', 
-                                                                borderRadius: '3px', 
-                                                                backgroundColor: idx === currentAnnouncementIndex ? '#facc15' : 'rgba(255,255,255,0.4)', 
-                                                                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)' 
+                                                        <div
+                                                            key={idx}
+                                                            style={{
+                                                                width: idx === currentAnnouncementIndex ? '14px' : '5px',
+                                                                height: '5px',
+                                                                borderRadius: '3px',
+                                                                backgroundColor: idx === currentAnnouncementIndex ? '#facc15' : 'rgba(255,255,255,0.4)',
+                                                                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
                                                             }}
                                                         ></div>
                                                     ))}
@@ -801,19 +812,19 @@ const Login = () => {
                                 {/* Desktop Navigation Arrows */}
                                 {announcements.length > 1 && (
                                     <>
-                                        <button 
+                                        <button
                                             type="button"
-                                            onClick={(e) => { e.stopPropagation(); prevAnnouncement(); }} 
-                                            className="btn position-absolute start-0 top-50 translate-middle-y text-white border-0 d-none d-md-flex align-items-center justify-content-center rounded-circle" 
+                                            onClick={(e) => { e.stopPropagation(); prevAnnouncement(); }}
+                                            className="btn position-absolute start-0 top-50 translate-middle-y text-white border-0 d-none d-md-flex align-items-center justify-content-center rounded-circle"
                                             style={{ width: '42px', height: '42px', backgroundColor: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)', margin: '0 12px', zIndex: 10 }}
                                             aria-label="Previous announcement"
                                         >
                                             <i className="bi bi-chevron-left fs-5"></i>
                                         </button>
-                                        <button 
+                                        <button
                                             type="button"
-                                            onClick={(e) => { e.stopPropagation(); nextAnnouncement(); }} 
-                                            className="btn position-absolute end-0 top-50 translate-middle-y text-white border-0 d-none d-md-flex align-items-center justify-content-center rounded-circle" 
+                                            onClick={(e) => { e.stopPropagation(); nextAnnouncement(); }}
+                                            className="btn position-absolute end-0 top-50 translate-middle-y text-white border-0 d-none d-md-flex align-items-center justify-content-center rounded-circle"
                                             style={{ width: '42px', height: '42px', backgroundColor: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)', margin: '0 12px', zIndex: 10 }}
                                             aria-label="Next announcement"
                                         >
@@ -821,20 +832,20 @@ const Login = () => {
                                         </button>
 
                                         {/* Desktop Bottom Indicators */}
-                                        <div 
-                                            className="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-none d-md-flex align-items-center gap-1.5" 
+                                        <div
+                                            className="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-none d-md-flex align-items-center gap-1.5"
                                             style={{ zIndex: 10 }}
                                             onClick={(e) => e.stopPropagation()}
                                         >
                                             {announcements.map((_, idx) => (
-                                                <div 
-                                                    key={idx} 
-                                                    style={{ 
-                                                        width: idx === currentAnnouncementIndex ? '20px' : '6px', 
-                                                        height: '6px', 
-                                                        borderRadius: '3px', 
-                                                        backgroundColor: idx === currentAnnouncementIndex ? '#facc15' : 'rgba(255,255,255,0.4)', 
-                                                        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)' 
+                                                <div
+                                                    key={idx}
+                                                    style={{
+                                                        width: idx === currentAnnouncementIndex ? '20px' : '6px',
+                                                        height: '6px',
+                                                        borderRadius: '3px',
+                                                        backgroundColor: idx === currentAnnouncementIndex ? '#facc15' : 'rgba(255,255,255,0.4)',
+                                                        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
                                                     }}
                                                 ></div>
                                             ))}
@@ -1007,7 +1018,7 @@ const Login = () => {
                             <div id="catalog-section" className="mt-5 pt-4 border-top border-warning border-opacity-25">
                                 <div className="text-center mb-4">
                                     <div className="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill bg-warning bg-opacity-10 text-warning mb-3 border border-warning border-opacity-25 small fw-bold text-uppercase tracking-wider">
-                                        <i className="bi bi-award-fill"></i> TESDA-Aligned Curriculum
+                                        <i className="bi bi-award-fill me-2"></i> TESDA-Aligned Curriculum
                                     </div>
                                     <h2 className="fw-bold display-6 mb-3" style={{ fontFamily: '"Playfair Display", serif', color: '#ffc107' }}>
                                         Vocational Programs &amp; Workshops
@@ -1323,8 +1334,8 @@ const Login = () => {
                     )}
 
                     <div className="mb-4 text-center text-lg-start">
-                        <h2 className="fw-bold text-dark mb-1" style={{ fontFamily: '"Playfair Display", serif', fontSize: isMobile ? '1.75rem' : '2rem' }}>Welcome Back</h2>
-                        <p className="text-muted small mb-0">Sign in to manage your institutional track records and ATS resume.</p>
+                        <h2 className="fw-bold text-dark mb-1" style={{ fontFamily: '"Playfair Display", serif', fontSize: isMobile ? '1.75rem' : '2rem', letterSpacing: '-0.01em' }}>Welcome Back</h2>
+                        <p className="text-muted mb-0" style={{ fontSize: '0.94rem', lineHeight: '1.5' }}>Sign in to manage your institutional track records and ATS resume.</p>
                     </div>
 
                     {error && (
@@ -1336,7 +1347,7 @@ const Login = () => {
 
                     <form onSubmit={handleLogin} className="d-flex flex-column gap-4">
                         <div>
-                            <label className="form-label small fw-bold text-dark text-uppercase tracking-wider" style={{ letterSpacing: '0.05em' }}>Username or Email</label>
+                            <label className="form-label small fw-bold text-dark text-uppercase tracking-wider" style={{ letterSpacing: '0.04em', fontSize: '0.85rem' }}>Username or Email</label>
                             <input
                                 type="text"
                                 className="form-control form-control-lg input-editorial"
@@ -1350,7 +1361,7 @@ const Login = () => {
 
                         <div>
                             <div className="d-flex justify-content-between align-items-center mb-1">
-                                <label className="form-label small fw-bold text-dark text-uppercase tracking-wider m-0" style={{ letterSpacing: '0.05em' }}>
+                                <label className="form-label small fw-bold text-dark text-uppercase tracking-wider m-0" style={{ letterSpacing: '0.04em', fontSize: '0.85rem' }}>
                                     Password
                                 </label>
                                 <button
@@ -1367,21 +1378,34 @@ const Login = () => {
                                     Forgot password?
                                 </button>
                             </div>
-                            <input
-                                type="password"
-                                className="form-control form-control-lg input-editorial"
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                placeholder="Enter your password"
-                                required
-                                style={{ fontSize: '1.1rem' }}
-                            />
+                            <div className="position-relative">
+                                <input
+                                    type={showPassword ? 'text' : 'password'}
+                                    className="form-control form-control-lg input-editorial pe-5"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    placeholder="Enter your password"
+                                    required
+                                    style={{ fontSize: '1.1rem' }}
+                                />
+                                <button
+                                    type="button"
+                                    className="btn btn-link position-absolute end-0 top-50 translate-middle-y text-muted p-2 me-1"
+                                    style={{ zIndex: 5, textDecoration: 'none' }}
+                                    onClick={() => setShowPassword(!showPassword)}
+                                    tabIndex={-1}
+                                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                    title={showPassword ? 'Hide password' : 'Show password'}
+                                >
+                                    <i className={`bi ${showPassword ? 'bi-eye-slash-fill' : 'bi-eye-fill'} fs-5`}></i>
+                                </button>
+                            </div>
                         </div>
 
                         <button
                             type="submit"
                             className="btn btn-lg w-100 text-white fw-bold py-3 rounded-3 mt-2 transition-all"
-                            style={{ backgroundColor: '#991b1b', border: 'none', boxShadow: '0 4px 14px rgba(153, 27, 27, 0.2)' }}
+                            style={{ backgroundColor: '#991b1b', border: 'none', boxShadow: '0 4px 14px rgba(153, 27, 27, 0.22)', fontSize: '1.05rem', letterSpacing: '0.02em' }}
                             disabled={loading}
                         >
                             {loading ? (
@@ -1392,8 +1416,8 @@ const Login = () => {
                         </button>
                     </form>
 
-                    <div className="mt-5 text-center text-muted small">
-                        Don't have an account? <Link to="/register" className="fw-bold text-decoration-none" style={{ color: '#991b1b' }}>Register your Alumni Profile</Link>
+                    <div className="mt-4 mt-lg-5 text-center text-muted" style={{ fontSize: '0.92rem' }}>
+                        Don't have an account? <Link to="/register" className="fw-bold text-decoration-none ms-1" style={{ color: '#991b1b' }}>Register your Alumni Profile</Link>
                     </div>
 
                 </div>
@@ -1413,11 +1437,11 @@ const Login = () => {
                         onClick={(e) => e.stopPropagation()}
                     >
                         {selectedAnnouncement.imagePath && (
-                            <img 
-                                src={resolveFileUrl(selectedAnnouncement.imagePath)} 
-                                alt={selectedAnnouncement.title} 
-                                className="w-100" 
-                                style={{ maxHeight: '220px', minHeight: '140px', objectFit: 'cover' }} 
+                            <img
+                                src={resolveFileUrl(selectedAnnouncement.imagePath)}
+                                alt={selectedAnnouncement.title}
+                                className="w-100"
+                                style={{ maxHeight: '220px', minHeight: '140px', objectFit: 'cover' }}
                             />
                         )}
                         <div className="p-4 p-md-5 overflow-auto custom-scroll" style={{ flex: 1, padding: isMobile ? '1.5rem 1.25rem' : undefined }}>
@@ -1437,10 +1461,10 @@ const Login = () => {
                         </div>
                         <div className="p-3 bg-light border-top d-flex flex-column flex-sm-row justify-content-end gap-2">
                             {selectedAnnouncement.actionLink && (
-                                <a 
-                                    href={selectedAnnouncement.actionLink} 
-                                    target="_blank" 
-                                    rel="noopener noreferrer" 
+                                <a
+                                    href={selectedAnnouncement.actionLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
                                     className="btn btn-primary fw-semibold px-4 d-inline-flex align-items-center justify-content-center gap-2"
                                 >
                                     <span>Visit Action Link</span>
@@ -1628,7 +1652,7 @@ const Login = () => {
                                             {/* Program Description */}
                                             <div>
                                                 <h6 className="text-warning fw-bold text-uppercase small tracking-wider mb-2 d-flex align-items-center gap-2">
-                                                    <i className="bi bi-file-text-fill"></i> Program Description
+                                                    <i className="bi bi-file-text-fill me-2"></i> Program Description
                                                 </h6>
                                                 <p className="text-white text-opacity-80 small mb-0" style={{ lineHeight: '1.65', fontSize: '0.88rem' }}>
                                                     {detailProgramModal.details || detailProgramModal.brief || 'Comprehensive competency-based vocational training program designed to deliver industry-relevant practical knowledge and technical proficiency.'}
@@ -1641,7 +1665,7 @@ const Login = () => {
                                                     <div style={{ borderBottom: '1.5px solid rgba(255, 193, 7, 0.45)', margin: '0.75rem 0' }}></div>
                                                     <div>
                                                         <h6 className="text-warning fw-bold text-uppercase small tracking-wider mb-2 d-flex align-items-center gap-2">
-                                                            <i className="bi bi-mortarboard-fill"></i> What You Master &amp; Practice:
+                                                            <i className="bi bi-mortarboard-fill me-2"></i> What You Master &amp; Practice:
                                                         </h6>
                                                         <ul className="list-unstyled mb-0 d-flex flex-column gap-2">
                                                             {detailProgramModal.whatToExpect.map((exp, i) => (
@@ -1661,7 +1685,7 @@ const Login = () => {
                                                     <div style={{ borderBottom: '1.5px solid rgba(255, 193, 7, 0.45)', margin: '0.75rem 0' }}></div>
                                                     <div>
                                                         <h6 className="text-warning fw-bold text-uppercase small tracking-wider mb-2 d-flex align-items-center gap-2">
-                                                            <i className="bi bi-briefcase-fill"></i> Target Career Pathways:
+                                                            <i className="bi bi-briefcase-fill me-2"></i> Target Career Pathways:
                                                         </h6>
                                                         <div className="d-flex flex-wrap gap-2">
                                                             {detailProgramModal.careerOutcomes.map((career, idxC) => (
@@ -1685,26 +1709,6 @@ const Login = () => {
                                                     </div>
                                                 </>
                                             )}
-                                        </div>
-
-                                        {/* Action Footnotes */}
-                                        <div className="pt-3 mt-3 border-top border-white border-opacity-10 d-flex gap-2 flex-shrink-0">
-                                            <Link
-                                                to="/register"
-                                                className="btn fw-bold flex-grow-1 py-2.5 text-dark d-flex align-items-center justify-content-center gap-2 rounded-3 shadow-sm"
-                                                style={{ backgroundColor: '#facc15', border: 'none' }}
-                                                onClick={() => setDetailProgramModal(null)}
-                                            >
-                                                <i className="bi bi-person-plus-fill"></i>
-                                                <span>Register as Alumni / Scholar</span>
-                                            </Link>
-                                            <button
-                                                type="button"
-                                                className="btn btn-outline-light px-4 rounded-3"
-                                                onClick={() => setDetailProgramModal(null)}
-                                            >
-                                                Close
-                                            </button>
                                         </div>
                                     </div>
                                 </div>
@@ -1824,7 +1828,7 @@ const Login = () => {
                                     {forgotDevOtp && (
                                         <div className="alert alert-warning py-2 px-3 small border-0 bg-warning bg-opacity-25 rounded-3 d-flex align-items-center justify-content-between">
                                             <span>
-                                                <i className="bi bi-terminal-fill me-1"></i> Dev Code: <strong>{forgotDevOtp}</strong>
+                                                <i className="bi bi-terminal-fill me-2"></i> Dev Code: <strong>{forgotDevOtp}</strong>
                                             </span>
                                             <button
                                                 type="button"
@@ -1888,14 +1892,25 @@ const Login = () => {
                                         <label className="form-label small fw-bold text-uppercase tracking-wider text-muted">
                                             Confirm New Password
                                         </label>
-                                        <input
-                                            type="password"
-                                            className="form-control"
-                                            value={forgotConfirmPassword}
-                                            onChange={(e) => setForgotConfirmPassword(e.target.value)}
-                                            placeholder="Re-enter new password"
-                                            required
-                                        />
+                                        <div className="input-group">
+                                            <input
+                                                type={showForgotConfirmPassword ? 'text' : 'password'}
+                                                className="form-control"
+                                                value={forgotConfirmPassword}
+                                                onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                                                placeholder="Re-enter new password"
+                                                required
+                                            />
+                                            <button
+                                                type="button"
+                                                className="btn btn-outline-secondary"
+                                                onClick={() => setShowForgotConfirmPassword(!showForgotConfirmPassword)}
+                                                tabIndex={-1}
+                                                title={showForgotConfirmPassword ? 'Hide password' : 'Show password'}
+                                            >
+                                                <i className={`bi bi-eye${showForgotConfirmPassword ? '-slash' : ''}`}></i>
+                                            </button>
+                                        </div>
                                     </div>
 
                                     {/* Password Criteria Checklist */}
@@ -2112,7 +2127,7 @@ const Login = () => {
                         {/* Drawer Institutional Footer */}
                         <div className="p-3 border-top mt-auto" style={{ borderColor: 'rgba(255, 193, 7, 0.25)', backgroundColor: 'rgba(0, 0, 0, 0.2)' }}>
                             <div className="small text-white-50 mb-1" style={{ fontSize: '0.72rem' }}>
-                                <i className="bi bi-geo-alt-fill text-warning me-1"></i>
+                                <i className="bi bi-geo-alt-fill text-warning me-2"></i>
                                 Nagtahan St., Sampaloc, Manila, Philippines
                             </div>
                             <div className="d-flex justify-content-between align-items-center text-white-50" style={{ fontSize: '0.7rem' }}>

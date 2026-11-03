@@ -70,7 +70,11 @@ router.get('/metrics', adminAuth, async (req, res) => {
 
     // Gather distinct years and semesters for the filter dropdown
     const distinctYears = await AlumniProgram.distinct('yearGraduated');
-    distinctYears.sort((a, b) => b - a);
+    distinctYears.sort((a, b) => {
+      const yearA = parseInt(String(a).split('-')[0], 10) || 0;
+      const yearB = parseInt(String(b).split('-')[0], 10) || 0;
+      return yearB - yearA || String(b).localeCompare(String(a));
+    });
     
     const distinctSemesters = await AlumniProgram.distinct('semester');
     distinctSemesters.sort();
@@ -79,7 +83,10 @@ router.get('/metrics', adminAuth, async (req, res) => {
     let matchingAlumniIds = null;
     let programMatch = {};
     if (program) programMatch.programTaken = program;
-    if (year) programMatch.yearGraduated = year;
+    if (year) {
+      const cleanYear = year.trim();
+      programMatch.yearGraduated = { $regex: new RegExp(cleanYear.replace(/[-]/g, '\\s*-\\s*'), 'i') };
+    }
     if (semester) programMatch.semester = semester;
 
     if (Object.keys(programMatch).length > 0) {
@@ -204,7 +211,10 @@ router.get('/employed-history', adminAuth, async (req, res) => {
     let matchingAlumniIds = null;
     let programMatch = {};
     if (program) programMatch.programTaken = program;
-    if (year) programMatch.yearGraduated = year;
+    if (year) {
+      const cleanYear = year.trim();
+      programMatch.yearGraduated = { $regex: new RegExp(cleanYear.replace(/[-]/g, '\\s*-\\s*'), 'i') };
+    }
     if (semester) programMatch.semester = semester;
 
     if (Object.keys(programMatch).length > 0) {
@@ -1363,7 +1373,7 @@ router.post('/approve-registration/:id', adminAuth, async (req, res) => {
           alumniId: alumni._id,
           programTaken: alumni.programTaken,
           yearGraduated: alumni.yearCompleted || new Date().getFullYear().toString(),
-          semester: '1st Semester'
+          semester: alumni.semester || '1st Semester'
         });
       }
     }
@@ -1450,7 +1460,7 @@ router.post('/bulk-approve', adminAuth, async (req, res) => {
             alumniId: alumni._id,
             programTaken: alumni.programTaken,
             yearGraduated: alumni.yearCompleted || new Date().getFullYear().toString(),
-            semester: '1st Semester'
+            semester: alumni.semester || '1st Semester'
           });
         }
       }
