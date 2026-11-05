@@ -574,6 +574,14 @@ def explain_program(metrics: ProgramMetrics):
         "total_takers": total_takers
     }
 
+@app.post("/analytics/batch-program-explainability")
+def batch_explain_programs(metrics_list: List[ProgramMetrics]):
+    """
+    Batched explainability endpoint that evaluates all programs in a single server-to-server request,
+    eliminating the N+1 browser network storm.
+    """
+    return [explain_program(m) for m in metrics_list]
+
 @app.post("/analytics/alumni-hirability")
 def calculate_personal_hirability(profile: AlumniProfile):
     # 1. Fetch real-time empirical tracer stats for this specific program from MongoDB

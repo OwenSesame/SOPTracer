@@ -573,25 +573,7 @@ const AlumniProfile = () => {
           headers: { Authorization: `Bearer ${token}` }
         });
 
-        const programsData = impactRes.data;
-        const lbData = [];
-
-        // Fetch Explainability from Python for each program
-        for (let p of programsData) {
-          const expRes = await axios.post(`${ANALYTICS_BASE_URL}/analytics/program-explainability`, {
-            program_name: p.program_name,
-            employment_rate: p.employment_rate || 0,
-            field_alignment: p.field_alignment || 0,
-            tesda_rate: p.tesda_rate || 0,
-            avg_timeframe: p.avg_timeframe || 0,
-            total_takers: p.total_takers,
-            employed_count: p.employed_count,
-            fast_hired_count: p.fast_hired_count,
-            within_6months_count: p.within_6months_count
-          });
-          lbData.push({ ...p, ...expRes.data });
-        }
-        lbData.sort((a, b) => b.mcpii_score - a.mcpii_score);
+        const lbData = Array.isArray(impactRes.data) ? impactRes.data : [];
         setLeaderboard(lbData);
         if (lbData.length > 0) setCompareProgA(prev => prev || lbData[0].program_name);
         if (lbData.length > 1) setCompareProgB(prev => prev || lbData[1].program_name);

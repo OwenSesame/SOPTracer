@@ -547,7 +547,54 @@ router.get('/leaderboard', auth, async (req, res) => {
     ];
 
     const results = await AlumniProgram.aggregate(pipeline);
-    res.json(results);
+
+    const pythonApiUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
+    try {
+      // 1. Call Python batched explainability endpoint (single server-to-server request)
+      const batchPayload = results.map(p => ({
+        program_name: p.program_name,
+        employment_rate: p.employment_rate || 0,
+        field_alignment: p.field_alignment || 0,
+        tesda_rate: p.tesda_rate || 0,
+        avg_timeframe: p.avg_timeframe || 0,
+        total_takers: p.total_takers,
+        employed_count: p.employed_count,
+        fast_hired_count: p.fast_hired_count,
+        within_6months_count: p.within_6months_count
+      }));
+
+      const expRes = await axios.post(`${pythonApiUrl}/analytics/batch-program-explainability`, batchPayload, { timeout: 4000 });
+      const enriched = results.map((p, idx) => ({ ...p, ...(expRes.data[idx] || {}) }));
+      enriched.sort((a, b) => (b.mcpii_score || 0) - (a.mcpii_score || 0));
+      return res.json(enriched);
+    } catch (pythonErr) {
+      console.warn('[LEADERBOARD WARNING] Python batch service unavailable, using mathematical fallback:', pythonErr.message);
+      // Mathematical fallback so system NEVER crashes if microservice is offline
+      const enriched = results.map(p => {
+        const e = p.employment_rate || 0;
+        const a = p.field_alignment || 0;
+        const u = p.tesda_rate || 0;
+        const t = p.avg_timeframe || 0;
+        const mcpii = (0.35 * e) + (0.30 * a) + (0.15 * u) + (0.20 * t);
+        const rawScore = Math.round(mcpii * 1000) / 10;
+        const empDelta = Math.round(((e - 0.642) * 100) * 10) / 10;
+        return {
+          ...p,
+          mcpii_score: rawScore,
+          impact_tier: rawScore >= 68 ? "Tier 1: High-Yield Employment Driver" : (rawScore >= 52 ? "Tier 2: Core Vocational Specialization" : "Tier 3: Emerging Niche Skill Track"),
+          tier_badge: rawScore >= 68 ? "High Impact" : (rawScore >= 52 ? "Solid Impact" : "Specialized Niche"),
+          emp_delta: empDelta,
+          comparative_summary: empDelta > 0 
+            ? `Outperforms EARIST campus benchmark by +${empDelta}% in employment yield.` 
+            : `Specialized vocational track aligned with technical trades.`,
+          unique_aspects: "Hands-on competency training, safety protocols, and direct trade execution.",
+          hiring_advantage: "Graduates demonstrate day-one tool competence.",
+          human_advice: "Target industry partners seeking verified competency credentials."
+        };
+      });
+      enriched.sort((a, b) => (b.mcpii_score || 0) - (a.mcpii_score || 0));
+      return res.json(enriched);
+    }
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');
