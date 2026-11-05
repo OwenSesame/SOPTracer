@@ -144,10 +144,51 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 const path = require('path');
+const fs = require('fs');
+const auth = require('./middleware/auth');
 
 // Disable X-Powered-By to stop leaking server tech
 app.disable('x-powered-by');
 
+// =========================================================================
+// DATA PRIVACY ACT (RA 10173) COMPLIANCE: PROTECTED PROOFS ENDPOINT
+// =========================================================================
+// Blocks unauthenticated public access to government IDs and student documents.
+// Only authenticated administrators or the document owner may access proofs.
+app.use('/uploads/proofs', auth, async (req, res) => {
+  try {
+    const rawFilename = path.basename(req.path);
+    if (!rawFilename || rawFilename === '.' || rawFilename === '/') {
+      return res.status(400).json({ message: 'Invalid document request.' });
+    }
+
+    const safeFilename = path.basename(rawFilename);
+    const filePath = path.join(__dirname, 'uploads', 'proofs', safeFilename);
+
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ message: 'Requested verification document not found.' });
+    }
+
+    // Administrators have institutional clearance to verify applicants
+    if (req.user && req.user.role === 'admin') {
+      return res.sendFile(filePath);
+    }
+
+    // Alumni can only access their own verification document
+    const Alumni = require('./models/Alumni');
+    const alumni = await Alumni.findById(req.user.id).select('proofDocumentPath');
+    if (alumni && alumni.proofDocumentPath && alumni.proofDocumentPath.includes(safeFilename)) {
+      return res.sendFile(filePath);
+    }
+
+    return res.status(403).json({ message: 'Access denied. You do not have authorization to view this document.' });
+  } catch (err) {
+    console.error('[PROOF SECURITY ERROR]', err.message);
+    return res.status(500).json({ message: 'Secure file access failure.' });
+  }
+});
+
+// Non-confidential static assets (promotional announcements, avatars)
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 // Static fallbacks for frontend public assets
 app.use('/assets', express.static(path.join(__dirname, '../frontend/public/assets')));

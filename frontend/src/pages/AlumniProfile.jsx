@@ -441,6 +441,49 @@ const AlumniProfile = () => {
   // Profile Card Collapsible Contact Info & Employed Recommendations Toggle
   const [showContactDetails, setShowContactDetails] = useState(false);
   const [showAdvancementRecs, setShowAdvancementRecs] = useState(false);
+  const [expandedDiagnostics, setExpandedDiagnostics] = useState({});
+
+  const toggleDiagnostics = (idx) => {
+    setExpandedDiagnostics(prev => ({
+      ...prev,
+      [idx]: !prev[idx]
+    }));
+  };
+
+  const getTierTheme = (item) => {
+    const score = Number(item.mcpii_score) || 0;
+    if (item.tier_badge === 'High Impact' || score >= 68.0) {
+      return {
+        badgeClass: 'bg-success-subtle text-success border border-success-subtle',
+        pillClass: 'bg-success-subtle text-success border border-success-subtle',
+        adviceTitle: 'Market-Leading Career Strategy',
+        adviceBadge: 'High Impact Track',
+        adviceBg: '#f0fdf4',
+        adviceBorder: 'border-success-subtle',
+        adviceIcon: 'bi-trophy-fill text-success'
+      };
+    }
+    if (item.tier_badge === 'Solid Impact' || score >= 52.0) {
+      return {
+        badgeClass: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
+        pillClass: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
+        adviceTitle: 'Growth & Skill Acceleration Move',
+        adviceBadge: 'Core Track',
+        adviceBg: '#fffbeb',
+        adviceBorder: 'border-warning-subtle',
+        adviceIcon: 'bi-lightning-charge-fill text-warning'
+      };
+    }
+    return {
+      badgeClass: 'bg-danger-subtle text-danger border border-danger-subtle',
+      pillClass: 'bg-danger-subtle text-danger border border-danger-subtle',
+      adviceTitle: 'Targeted Placement & Turnaround Roadmap',
+      adviceBadge: 'Priority Alignment',
+      adviceBg: '#fef2f2',
+      adviceBorder: 'border-danger-subtle',
+      adviceIcon: 'bi-compass-fill text-danger'
+    };
+  };
 
   const formatSalary = (code) => {
     switch (code) {
@@ -1510,36 +1553,38 @@ const AlumniProfile = () => {
               <div className="text-center py-5"><div className="spinner-border text-danger" role="status"><span className="visually-hidden">Loading...</span></div></div>
             ) : (
               <div className="accordion accordion-flush" id="leaderboardAccordion">
-                {leaderboard.map((item, idx) => (
-                  <div className="accordion-item border mb-3 rounded shadow-sm overflow-hidden" key={idx} style={{ borderColor: '#f1f5f9' }}>
-                    <h2 className="accordion-header" id={`heading${idx}`}>
-                      <button className="accordion-button collapsed py-3" type="button" data-bs-toggle="collapse" data-bs-target={`#collapse${idx}`} aria-expanded="false" aria-controls={`collapse${idx}`}>
-                        <div className="d-flex justify-content-between align-items-center w-100 pe-3 flex-wrap gap-2">
-                          <div className="d-flex align-items-center gap-3">
-                            <span className={`badge rounded-circle p-2 ${idx < 3 ? 'bg-warning text-dark shadow-sm' : 'bg-light text-secondary border'}`} style={{ width: '35px', height: '35px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem' }}>
-                              #{idx + 1}
-                            </span>
-                            <div>
-                              <span className="fw-bold text-dark d-block">{item.program_name}</span>
-                              <div className="d-flex align-items-center gap-1.5 mt-0.5 flex-wrap">
-                                <span className="badge bg-primary-subtle text-primary border" style={{ fontSize: '0.68rem' }}>{item.tier_badge || (item.mcpii_score >= 68 ? 'High Impact' : 'Solid Impact')}</span>
-                                {item.emp_delta !== undefined && (
-                                  <span className={`badge ${item.emp_delta >= 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'}`} style={{ fontSize: '0.68rem' }}>
-                                    <i className={`bi ${item.emp_delta >= 0 ? 'bi-arrow-up-right' : 'bi-arrow-down-right'} me-0.5`}></i>
-                                    {item.emp_delta >= 0 ? `+${item.emp_delta}%` : `${item.emp_delta}%`} vs Avg
-                                  </span>
-                                )}
+                {leaderboard.map((item, idx) => {
+                  const tier = getTierTheme(item);
+                  return (
+                    <div className="accordion-item border mb-3 rounded shadow-sm overflow-hidden" key={idx} style={{ borderColor: '#f1f5f9' }}>
+                      <h2 className="accordion-header" id={`heading${idx}`}>
+                        <button className="accordion-button collapsed py-3" type="button" data-bs-toggle="collapse" data-bs-target={`#collapse${idx}`} aria-expanded="false" aria-controls={`collapse${idx}`}>
+                          <div className="d-flex justify-content-between align-items-center w-100 pe-3 flex-wrap gap-2">
+                            <div className="d-flex align-items-center gap-3">
+                              <span className={`badge rounded-circle p-2 ${idx < 3 ? 'bg-warning text-dark shadow-sm' : 'bg-light text-secondary border'}`} style={{ width: '35px', height: '35px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem' }}>
+                                #{idx + 1}
+                              </span>
+                              <div>
+                                <span className="fw-bold text-dark d-block">{item.program_name}</span>
+                                <div className="d-flex align-items-center gap-1.5 mt-0.5 flex-wrap">
+                                  <span className={`badge ${tier.badgeClass}`} style={{ fontSize: '0.68rem' }}>{item.tier_badge || (item.mcpii_score >= 68 ? 'High Impact' : 'Solid Impact')}</span>
+                                  {item.emp_delta !== undefined && (
+                                    <span className={`badge ${item.emp_delta >= 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'}`} style={{ fontSize: '0.68rem' }}>
+                                      <i className={`bi ${item.emp_delta >= 0 ? 'bi-arrow-up-right' : 'bi-arrow-down-right'} me-0.5`}></i>
+                                      {item.emp_delta >= 0 ? `+${item.emp_delta}%` : `${item.emp_delta}%`} vs Avg
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
+                            <div className="text-end d-none d-sm-block">
+                              <span className={`badge ${tier.pillClass} px-3 py-2 rounded-pill shadow-sm`}>
+                                MCPII: {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score}
+                              </span>
+                            </div>
                           </div>
-                          <div className="text-end d-none d-sm-block">
-                            <span className={`badge ${item.mcpii_score >= 65 ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger'} px-3 py-2 rounded-pill shadow-sm`}>
-                              MCPII: {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score}
-                            </span>
-                          </div>
-                        </div>
-                      </button>
-                    </h2>
+                        </button>
+                      </h2>
                     <div id={`collapse${idx}`} className="accordion-collapse collapse" aria-labelledby={`heading${idx}`} data-bs-parent="#leaderboardAccordion">
                       <div className="accordion-body bg-light border-top p-4">
                         <div className="row g-4">
@@ -1597,113 +1642,152 @@ const AlumniProfile = () => {
                                 </span>
                               </div>
 
-                              {/* Thesis Comparative Assessment Banner */}
-                              {item.comparative_summary && (
-                                <div className="alert alert-primary border-0 py-2.5 px-3 small mb-3 rounded-3 d-flex align-items-center gap-2" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
-                                  <i className="bi bi-shield-check fs-5 text-primary flex-shrink-0"></i>
-                                  <div><strong>Thesis Comparative Assessment:</strong> {item.comparative_summary}</div>
-                                </div>
-                              )}
-
-                              {/* 4-Pillar MCPII Component Decomposition */}
-                              <div className="p-2.5 rounded-3 bg-light border border-light mb-3">
-                                <div className="d-flex justify-content-between align-items-center mb-1.5 small fw-bold text-dark" style={{ fontSize: '0.75rem' }}>
-                                  <span><i className="bi bi-pie-chart-fill text-primary me-2"></i>Multi-Criteria Component Weighting</span>
-                                  <span className="text-muted">Total: {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score} pts</span>
-                                </div>
-                                <div className="row g-1 text-center" style={{ fontSize: '0.7rem' }}>
-                                  <div className="col-3">
-                                    <div className="p-1 rounded bg-white border">
-                                      <div className="fw-bold text-primary">{item.pillar_contributions?.employment_yield ?? ((item.employment_rate || 0) * 35).toFixed(1)}</div>
-                                      <div className="text-muted" style={{ fontSize: '0.62rem' }}>Yield (w₁)</div>
-                                    </div>
-                                  </div>
-                                  <div className="col-3">
-                                    <div className="p-1 rounded bg-white border">
-                                      <div className="fw-bold text-success">{item.pillar_contributions?.field_alignment ?? ((item.field_alignment || 0) * 30).toFixed(1)}</div>
-                                      <div className="text-muted" style={{ fontSize: '0.62rem' }}>Align (w₂)</div>
-                                    </div>
-                                  </div>
-                                  <div className="col-3">
-                                    <div className="p-1 rounded bg-white border">
-                                      <div className="fw-bold text-warning">{item.pillar_contributions?.tesda_value ?? ((item.tesda_rate || 0) * 15).toFixed(1)}</div>
-                                      <div className="text-muted" style={{ fontSize: '0.62rem' }}>TESDA (w₃)</div>
-                                    </div>
-                                  </div>
-                                  <div className="col-3">
-                                    <div className="p-1 rounded bg-white border">
-                                      <div className="fw-bold text-info">{item.pillar_contributions?.timeframe_velocity ?? ((item.avg_timeframe || 0) * 20).toFixed(1)}</div>
-                                      <div className="text-muted" style={{ fontSize: '0.62rem' }}>Speed (w₄)</div>
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* 1. Timeframe & Placement Velocity */}
-                              <div className="p-3 rounded-3 mb-3 border border-light" style={{ backgroundColor: '#f8fafc' }}>
-                                <div className="d-flex align-items-center gap-2 mb-1.5">
-                                  <span className="badge bg-primary text-white small px-2 py-0.5 d-inline-flex align-items-center gap-1">
-                                    <i className="bi bi-stopwatch me-2"></i>Hiring Timeframe
-                                  </span>
-                                  <span className="small text-muted fw-semibold">Graduate Placement Speed</span>
-                                </div>
-                                <p className="small text-dark mb-0 fw-medium" style={{ lineHeight: '1.6' }}>
-                                  {item.timeframe_stat || (item.fast_hired_count
-                                    ? `${item.fast_hired_count} of ${item.employed_count} employed alumni (${item.fast_hired_pct || Math.round((item.fast_hired_count / (item.employed_count || 1)) * 100)}%) secured employment within 1 to 3 months of completion.`
-                                    : `${item.employed_count} graduates successfully transitioned into employment following this program.`)}
-                                </p>
-                              </div>
-
-                              {/* 2. Unique Practical Edge */}
-                              <div className="mb-3">
+                              {/* 1. Unique Practical Edge */}
+                              <div className="p-3 rounded-3 mb-2.5 border" style={{ backgroundColor: '#f8fafc', borderColor: '#e2e8f0' }}>
                                 <div className="d-flex align-items-center gap-2 mb-1">
                                   <i className="bi bi-gem text-success fs-6"></i>
                                   <span className="small fw-bold text-dark">Unique Practical Edge</span>
                                   <span className="badge bg-success-subtle text-success small py-0.5">Hands-On Mastery</span>
                                 </div>
-                                <p className="small text-secondary ps-4 mb-0" style={{ lineHeight: '1.6' }}>
+                                <p className="small text-secondary mb-0" style={{ lineHeight: '1.55' }}>
                                   {item.unique_aspects || (item.explanations && item.explanations[0] ? item.explanations[0] : 'Alumni master trade-specific equipment, practical safety protocols, and direct shop-floor execution.')}
                                 </p>
                               </div>
 
-                              {/* 3. How It Secured Employment */}
-                              <div className="mb-3">
+                              {/* 2. How It Secured Employment */}
+                              <div className="p-3 rounded-3 mb-2.5 border" style={{ backgroundColor: '#f8fafc', borderColor: '#e2e8f0' }}>
                                 <div className="d-flex align-items-center gap-2 mb-1">
                                   <i className="bi bi-briefcase-fill text-primary fs-6"></i>
                                   <span className="small fw-bold text-dark">How It Secured Employment</span>
                                   <span className="badge bg-primary-subtle text-primary small py-0.5">Employer Feedback</span>
                                 </div>
-                                <p className="small text-secondary ps-4 mb-0" style={{ lineHeight: '1.6' }}>
+                                <p className="small text-secondary mb-0" style={{ lineHeight: '1.55' }}>
                                   {item.hiring_advantage || (item.explanations && item.explanations[1] ? item.explanations[1] : 'Employers hired alumni because they demonstrated immediate, tool-ready competence on day one without requiring extensive onboarding.')}
                                 </p>
                               </div>
 
-                              {/* 4. Actionable Advice & Replicating Success */}
-                              <div className="pt-3 border-top">
-                                <div className="d-flex align-items-center gap-2 mb-2">
-                                  <i className="bi bi-lightbulb-fill text-warning fs-6"></i>
-                                  <span className="small fw-bold text-dark">How to Replicate This (Alumni Career Advice)</span>
+                              {/* 3. Actionable Advice & Career Recommendation */}
+                              <div className={`p-3 rounded-3 mb-3 border ${tier.adviceBorder}`} style={{ backgroundColor: tier.adviceBg }}>
+                                <div className="d-flex align-items-center gap-2 mb-1.5 flex-wrap">
+                                  <i className={`bi ${tier.adviceIcon} fs-6`}></i>
+                                  <span className="small fw-bold text-dark">{tier.adviceTitle}</span>
+                                  <span className={`badge ${tier.badgeClass} small py-0.5 ms-auto`}>{tier.adviceBadge}</span>
                                 </div>
-                                {item.human_advice && (
-                                  <div className="badge bg-light text-dark border small p-2.5 rounded-3 w-100 text-start d-flex align-items-start gap-2 mb-2" style={{ whiteSpace: 'normal', lineHeight: '1.5' }}>
+                                {item.human_advice ? (
+                                  <div className="small text-dark fw-medium d-flex align-items-start gap-2" style={{ lineHeight: '1.5' }}>
                                     <i className="bi bi-check-circle-fill text-success flex-shrink-0 mt-0.5"></i>
                                     <span>{item.human_advice}</span>
                                   </div>
-                                )}
-                                {item.action_plan && item.action_plan.filter(act => act !== item.human_advice).map((action, actionIdx) => (
-                                  <div key={actionIdx} className="badge bg-light text-secondary border small p-2.5 rounded-3 w-100 text-start d-flex align-items-start gap-2 mb-1.5" style={{ whiteSpace: 'normal', lineHeight: '1.5' }}>
-                                    <i className="bi bi-arrow-right-circle text-primary flex-shrink-0 mt-0.5"></i>
-                                    <span>{action}</span>
+                                ) : (
+                                  <div className="small text-dark fw-medium d-flex align-items-start gap-2" style={{ lineHeight: '1.5' }}>
+                                    <i className="bi bi-check-circle-fill text-success flex-shrink-0 mt-0.5"></i>
+                                    <span>Target direct industry partners requiring certified competency standards.</span>
                                   </div>
-                                ))}
+                                )}
                               </div>
+
+                              {/* Accordion Toggle Bar for Technical & Institutional Diagnostics (Progressive Disclosure) */}
+                              <button
+                                type="button"
+                                onClick={() => toggleDiagnostics(idx)}
+                                className="btn btn-sm btn-light border w-100 py-2.5 px-3 rounded-3 d-flex align-items-center justify-content-between text-secondary shadow-sm"
+                                style={{
+                                  fontSize: '0.82rem',
+                                  backgroundColor: expandedDiagnostics[idx] ? '#f1f5f9' : '#f8fafc',
+                                  transition: 'all 0.2s ease-in-out'
+                                }}
+                                aria-expanded={!!expandedDiagnostics[idx]}
+                                title="Toggle academic MCPII weighting, thesis comparative assessment, and hiring velocity breakdown"
+                              >
+                                <span className="fw-semibold d-inline-flex align-items-center gap-2">
+                                  <i className="bi bi-pie-chart-fill text-danger fs-6 me-2" style={{ marginRight: '8px', display: 'inline-block' }}></i>
+                                  <span>{expandedDiagnostics[idx] ? 'Hide Institutional & Technical Diagnostics' : 'Show Institutional & Technical Diagnostics'}</span>
+                                </span>
+                                <i className={`bi bi-chevron-${expandedDiagnostics[idx] ? 'up' : 'down'} text-muted ms-2`}></i>
+                              </button>
+
+                              {/* Collapsible Technical Information Section */}
+                              {expandedDiagnostics[idx] && (
+                                <div className="text-start border-top pt-3.5 mt-3 animate-fade-up d-flex flex-column gap-3">
+                                  {/* Thesis Comparative Assessment */}
+                                  {item.comparative_summary && (
+                                    <div className="alert alert-primary border-0 py-2.5 px-3 small mb-0 rounded-3 d-flex align-items-center gap-2" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
+                                      <i className="bi bi-shield-check fs-5 text-primary flex-shrink-0"></i>
+                                      <div><strong>Thesis Comparative Assessment:</strong> {item.comparative_summary}</div>
+                                    </div>
+                                  )}
+
+                                  {/* 4-Pillar MCPII Component Decomposition */}
+                                  <div className="p-2.5 rounded-3 bg-light border border-light">
+                                    <div className="d-flex justify-content-between align-items-center mb-1.5 small fw-bold text-dark" style={{ fontSize: '0.75rem' }}>
+                                      <span><i className="bi bi-pie-chart-fill text-primary me-2"></i>Multi-Criteria Component Weighting</span>
+                                      <span className="text-muted">Total: {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score} pts</span>
+                                    </div>
+                                    <div className="row g-1 text-center" style={{ fontSize: '0.7rem' }}>
+                                      <div className="col-3">
+                                        <div className="p-1 rounded bg-white border">
+                                          <div className="fw-bold text-primary">{item.pillar_contributions?.employment_yield ?? ((item.employment_rate || 0) * 35).toFixed(1)}</div>
+                                          <div className="text-muted" style={{ fontSize: '0.62rem' }}>Yield (w₁)</div>
+                                        </div>
+                                      </div>
+                                      <div className="col-3">
+                                        <div className="p-1 rounded bg-white border">
+                                          <div className="fw-bold text-success">{item.pillar_contributions?.field_alignment ?? ((item.field_alignment || 0) * 30).toFixed(1)}</div>
+                                          <div className="text-muted" style={{ fontSize: '0.62rem' }}>Align (w₂)</div>
+                                        </div>
+                                      </div>
+                                      <div className="col-3">
+                                        <div className="p-1 rounded bg-white border">
+                                          <div className="fw-bold text-warning">{item.pillar_contributions?.tesda_value ?? ((item.tesda_rate || 0) * 15).toFixed(1)}</div>
+                                          <div className="text-muted" style={{ fontSize: '0.62rem' }}>TESDA (w₃)</div>
+                                        </div>
+                                      </div>
+                                      <div className="col-3">
+                                        <div className="p-1 rounded bg-white border">
+                                          <div className="fw-bold text-info">{item.pillar_contributions?.timeframe_velocity ?? ((item.avg_timeframe || 0) * 20).toFixed(1)}</div>
+                                          <div className="text-muted" style={{ fontSize: '0.62rem' }}>Speed (w₄)</div>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {/* Hiring Timeframe & Placement Speed */}
+                                  <div className="p-2.5 rounded-3 border border-light" style={{ backgroundColor: '#f8fafc' }}>
+                                    <div className="d-flex align-items-center gap-2 mb-1">
+                                      <span className="badge bg-primary text-white small px-2 py-0.5 d-inline-flex align-items-center gap-1">
+                                        <i className="bi bi-stopwatch me-1"></i>Hiring Timeframe
+                                      </span>
+                                      <span className="small text-muted fw-semibold" style={{ fontSize: '0.76rem' }}>Graduate Placement Speed</span>
+                                    </div>
+                                    <p className="small text-dark mb-0 fw-medium" style={{ lineHeight: '1.5', fontSize: '0.8rem' }}>
+                                      {item.timeframe_stat || (item.fast_hired_count
+                                        ? `${item.fast_hired_count} of ${item.employed_count} employed alumni (${item.fast_hired_pct || Math.round((item.fast_hired_count / (item.employed_count || 1)) * 100)}%) secured employment within 1 to 3 months of completion.`
+                                        : `${item.employed_count} graduates successfully transitioned into employment following this program.`)}
+                                    </p>
+                                  </div>
+
+                                  {/* Additional Institutional Action Plans (if any) */}
+                                  {item.action_plan && item.action_plan.filter(act => act !== item.human_advice).length > 0 && (
+                                    <div className="d-flex flex-column gap-1.5">
+                                      <span className="small fw-bold text-muted" style={{ fontSize: '0.75rem' }}>Institutional Next Steps:</span>
+                                      {item.action_plan.filter(act => act !== item.human_advice).map((action, actionIdx) => (
+                                        <div key={actionIdx} className="badge bg-light text-secondary border small p-2 rounded-3 w-100 text-start d-flex align-items-start gap-2" style={{ whiteSpace: 'normal', lineHeight: '1.4' }}>
+                                          <i className="bi bi-arrow-right-circle text-primary flex-shrink-0 mt-0.5"></i>
+                                          <span>{action}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </div>
                         </div>
                       </div>
                     </div>
                   </div>
-                ))}
+                );
+              })}
               </div>
             )}
           </div>

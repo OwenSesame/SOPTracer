@@ -89,7 +89,17 @@ export const resolveFileUrl = (filePath) => {
 
   const base = getApiBaseUrl();
   const normalized = cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`;
-  return base ? `${base}${normalized}` : normalized;
+  let finalUrl = base ? `${base}${normalized}` : normalized;
+
+  // Data Privacy Act (RA 10173): Attach auth token for protected proof verification streaming
+  if (cleanPath.includes('/uploads/proofs/')) {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+    if (token && !finalUrl.includes('token=')) {
+      finalUrl += `${finalUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+    }
+  }
+
+  return finalUrl;
 };
 
 // Create a pre-configured Axios client
