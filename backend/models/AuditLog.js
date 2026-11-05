@@ -28,7 +28,8 @@ const AuditLogSchema = new mongoose.Schema({
       'DELETE_ANNOUNCEMENT',
       'CREATE_PROGRAM',
       'UPDATE_PROGRAM',
-      'EXPORT_REPORT'
+      'EXPORT_REPORT',
+      'RETRAIN_ML_MODEL'
     ]
   },
   targetType: {

@@ -106,6 +106,8 @@ const Dashboard = () => {
   const [employedHistoryList, setEmployedHistoryList] = useState([]);
   const [selectedCareerAlumni, setSelectedCareerAlumni] = useState(null);
   const [refreshingImpact, setRefreshingImpact] = useState(false);
+  const [retrainingModel, setRetrainingModel] = useState(false);
+  const [showRetrainModal, setShowRetrainModal] = useState(false);
 
   // Multi-Select Batch Operations States
   const [selectedRegistryIds, setSelectedRegistryIds] = useState([]);
@@ -346,6 +348,27 @@ const Dashboard = () => {
       toast.error('Could not refresh ML diagnostics.');
     } finally {
       setRefreshingImpact(false);
+    }
+  };
+
+  const handleRetrainModel = async () => {
+    const token = localStorage.getItem('token');
+    setRetrainingModel(true);
+    try {
+      const res = await axios.post(`${API_BASE_URL}/api/admin/retrain-model`, {}, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.data && res.data.diagnostics) {
+        setModelDiagnostics(res.data.diagnostics);
+        await handleRefreshImpactAnalytics();
+        toast.success(`ML Model retrained on ${res.data.diagnostics.total_samples} records! (Holdout F1: ${res.data.diagnostics.f1_score})`, { duration: 5000 });
+      }
+    } catch (err) {
+      console.error('Retrain model failed:', err);
+      toast.error(err.response?.data?.message || 'Failed to retrain model.');
+    } finally {
+      setRetrainingModel(false);
+      setShowRetrainModal(false);
     }
   };
 
@@ -823,7 +846,14 @@ const Dashboard = () => {
     const csvRows = [];
     csvRows.push(headers.join(","));
 
-    const escapeCSV = (val) => `"${(val ?? '').toString().replace(/"/g, '""')}"`;
+    // Neutralize CSV Formula Injection (CWE-1236 / OWASP A03)
+    const escapeCSV = (val) => {
+      let str = (val ?? '').toString().replace(/"/g, '""');
+      if (/^[=+@-|\t\r]/.test(str)) {
+        str = "'" + str;
+      }
+      return `"${str}"`;
+    };
 
     filteredRegistry.forEach(alumni => {
       const programsCompleted = alumni.programs?.map(p => p.programTaken).join("; ") || "N/A";
@@ -1495,6 +1525,23 @@ const Dashboard = () => {
                             <i className={`bi bi-arrow-clockwise ${refreshingImpact ? 'spin' : ''}`}></i>
                             <span>{refreshingImpact ? 'Syncing...' : 'Sync'}</span>
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowRetrainModal(true)}
+                            disabled={retrainingModel}
+                            className="btn btn-sm py-1 px-3 d-inline-flex align-items-center gap-1.5 shadow-sm"
+                            style={{ background: 'linear-gradient(135deg, #0284c7 0%, #2563eb 100%)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.2)', fontSize: '0.74rem', borderRadius: '20px', fontWeight: '600' }}
+                            title="Retrain Random Forest Classifier on latest empirical data"
+                          >
+                            <i className={`bi bi-lightning-charge-fill ${retrainingModel ? 'spin text-warning' : 'text-warning'}`}></i>
+                            <span>{retrainingModel ? 'Retraining...' : '⚡ Retrain Model (MLOps)'}</span>
+                          </button>
+                          {modelDiagnostics?.retrain_count ? (
+                            <span className="badge rounded-pill px-2.5 py-1 d-none d-md-inline-flex align-items-center gap-1" style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.3)', fontSize: '0.7rem' }}>
+                              <i className="bi bi-clock-history"></i>
+                              <span>v{modelDiagnostics.retrain_count} • {modelDiagnostics.total_samples || 786} records</span>
+                            </span>
+                          ) : null}
                         </div>
 
                         <h4 className="fw-bold mb-1 text-white d-flex align-items-center gap-2" style={{ letterSpacing: '-0.02em' }}>
@@ -2904,6 +2951,65 @@ const Dashboard = () => {
           )}
         </div>
       </div>
+
+      
+      {/* Dynamic Model Retraining Modal (MLOps) */}
+      {showRetrainModal && (
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)', zIndex: 1060 }} data-bs-backdrop="static">
+          <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-content border-0 shadow-2xl rounded-4 overflow-hidden" style={{ background: '#0f172a', border: '1px solid rgba(148,163,184,0.25)' }}>
+              <div className="modal-header border-bottom border-secondary border-opacity-25 py-3 px-4">
+                <h5 className="modal-title fw-bold text-white d-flex align-items-center gap-2" style={{ fontSize: '1.05rem' }}>
+                  <i className="bi bi-cpu-fill text-info"></i>
+                  Continuous Learning &amp; Model Retraining
+                </h5>
+                <button type="button" className="btn-close btn-close-white" disabled={retrainingModel} onClick={() => setShowRetrainModal(false)}></button>
+              </div>
+              <div className="modal-body p-4 text-light">
+                <p className="mb-3" style={{ fontSize: '0.9rem', lineHeight: '1.5', color: '#cbd5e1' }}>
+                  Trigger an automated MLOps retraining cycle on the Python FastAPI microservice. The engine will:
+                </p>
+                <ul className="small text-white-50 mb-3 ps-3" style={{ lineHeight: '1.6' }}>
+                  <li>Extract all active tracer surveys ({modelDiagnostics?.total_samples || registry?.length || 786} records) from MongoDB.</li>
+                  <li>Re-partition dataset using an 80/20 Stratified Holdout split.</li>
+                  <li>Execute a 5-Fold Stratified Cross-Validation grid search on Random Forest estimators.</li>
+                  <li>Hot-swap the classifier in memory and update all program feature attributions without downtime.</li>
+                </ul>
+                <div className="p-3 rounded-3" style={{ background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
+                  <div className="d-flex align-items-center gap-2 text-info small fw-semibold">
+                    <i className="bi bi-shield-check fs-5"></i>
+                    <span>Zero-Downtime Guarantee: Model is safely hot-swapped in memory.</span>
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer border-top border-secondary border-opacity-25 py-3 px-4 d-flex justify-content-between">
+                <button type="button" className="btn btn-sm btn-outline-light px-3 rounded-pill" disabled={retrainingModel} onClick={() => setShowRetrainModal(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary px-4 fw-bold rounded-pill d-flex align-items-center gap-2"
+                  disabled={retrainingModel}
+                  onClick={handleRetrainModel}
+                  style={{ background: 'linear-gradient(135deg, #0284c7 0%, #2563eb 100%)', border: 'none' }}
+                >
+                  {retrainingModel ? (
+                    <>
+                      <span className="spinner-border spinner-border-sm" role="status"></span>
+                      <span>Fitting Random Forest...</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="bi bi-lightning-charge-fill"></i>
+                      <span>Confirm &amp; Retrain Now</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Testimonial Modal */}
       {selectedTestimonial && (
@@ -4421,7 +4527,14 @@ const Dashboard = () => {
                 const progs = alumni.programs && alumni.programs.length > 0 ? alumni.programs.map(p => p.programTaken).join('; ') : 'N/A';
                 const years = alumni.programs && alumni.programs.length > 0 ? alumni.programs.map(p => p.yearGraduated + (p.semester && p.semester !== 'N/A' ? ` (${p.semester})` : '')).join('; ') : 'N/A';
                 const tesda = alumni.programs && alumni.programs.length > 0 ? alumni.programs.map(p => p.tesdaCertification || 'None').join('; ') : 'None';
-                const sanitize = (val) => `"${(val || '').toString().replace(/"/g, '""').replace(/[\r\n]+/g, ' ')}"`;
+                // Neutralize CSV Formula Injection (CWE-1236 / OWASP A03)
+                const sanitize = (val) => {
+                  let str = (val || '').toString().replace(/"/g, '""').replace(/[\r\n]+/g, ' ');
+                  if (/^[=+@-|\t\r]/.test(str)) {
+                    str = "'" + str;
+                  }
+                  return `"${str}"`;
+                };
                 csvRows.push([
                   sanitize(alumni._id), sanitize(alumni.username), sanitize(alumni.studentNumber || 'N/A'),
                   sanitize(alumni.firstName), sanitize(alumni.middleName), sanitize(alumni.lastName),

@@ -118,4 +118,21 @@ api.interceptors.request.use((config) => {
   return Promise.reject(error);
 });
 
+// Global 401 Session Interceptor for API client instances
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response && error.response.status === 401) {
+      const hadToken = localStorage.getItem('token');
+      if (hadToken && !window.location.pathname.includes('/login')) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('role');
+        localStorage.removeItem('user');
+        window.location.href = '/login?expired=1';
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
 export default api;

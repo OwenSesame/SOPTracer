@@ -155,6 +155,20 @@ router.post('/profile/avatar', auth, upload.single('avatar'), async (req, res) =
       return res.status(400).json({ message: 'No file uploaded' });
     }
     const imagePath = req.file.path.replace(/\\/g, '/'); // Normalize path for windows
+
+    // Scrub previous avatar from disk to prevent storage leakage
+    const existing = await Alumni.findById(req.user.id).select('imagePath');
+    if (existing && existing.imagePath && existing.imagePath !== imagePath) {
+      try {
+        const oldFile = path.resolve(__dirname, '..', existing.imagePath);
+        if (fs.existsSync(oldFile)) {
+          fs.unlinkSync(oldFile);
+        }
+      } catch (fErr) {
+        console.warn('[AVATAR CLEANUP WARN]:', fErr.message);
+      }
+    }
+
     const alumni = await Alumni.findByIdAndUpdate(
       req.user.id,
       { $set: { imagePath: imagePath } },
@@ -539,22 +553,37 @@ router.get('/leaderboard', auth, async (req, res) => {
               ]
             }
           },
-          totalFieldRelevance: { $sum: '$alumniData.fieldRelevance' },
+          // Academic Standard: Field relevance and timeframe velocity are evaluated exclusively among Employed graduates
+          employedFieldRelevanceSum: {
+            $sum: {
+              $cond: [
+                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+                { $ifNull: ['$alumniData.fieldRelevance', 3.8] },
+                0
+              ]
+            }
+          },
           tesdaCount: { 
             $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] } 
           },
           timeframeScoreSum: {
             $sum: {
-              $switch: {
-                branches: [
-                  { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
-                ],
-                default: 0.0
-              }
+              $cond: [
+                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+                {
+                  $switch: {
+                    branches: [
+                      { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
+                    ],
+                    default: 0.50
+                  }
+                },
+                0
+              ]
             }
           }
         }
@@ -566,10 +595,26 @@ router.get('/leaderboard', auth, async (req, res) => {
           employed_count: '$employedCount',
           fast_hired_count: '$fastHiredCount',
           within_6months_count: '$within6MonthsCount',
-          employment_rate: { $divide: ['$employedCount', '$totalAlumni'] },
-          field_alignment: { $divide: [{ $divide: ['$totalFieldRelevance', '$totalAlumni'] }, 5] },
-          tesda_rate: { $divide: ['$tesdaCount', '$totalAlumni'] },
-          avg_timeframe: { $divide: ['$timeframeScoreSum', '$totalAlumni'] },
+          employment_rate: {
+            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$employedCount', '$totalAlumni'] }, 0]
+          },
+          field_alignment: {
+            $cond: [
+              { $gt: ['$employedCount', 0] },
+              { $divide: [{ $divide: ['$employedFieldRelevanceSum', '$employedCount'] }, 5] },
+              0
+            ]
+          },
+          tesda_rate: {
+            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$tesdaCount', '$totalAlumni'] }, 0]
+          },
+          avg_timeframe: {
+            $cond: [
+              { $gt: ['$employedCount', 0] },
+              { $divide: ['$timeframeScoreSum', '$employedCount'] },
+              0
+            ]
+          },
           _id: 0
         }
       }
@@ -631,6 +676,25 @@ router.get('/leaderboard', auth, async (req, res) => {
   }
 });
 
+// Security Helper: Sanitize ATS Resume Draft HTML (OWASP A03 Stored XSS Prevention)
+function sanitizeResumeHtml(rawHtml) {
+  if (!rawHtml || typeof rawHtml !== 'string') return '';
+  // 1. Remove dangerous script blocks completely including contents
+  let clean = rawHtml.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gis, '');
+  // 2. Remove dangerous executable/embed elements
+  clean = clean.replace(/<(iframe|object|embed|applet|form|base|link|meta)\b[^>]*>(?:.*?<\/\1>)?/gis, '');
+  // 3. Strip all inline event handlers (onerror, onload, onclick, etc.)
+  clean = clean.replace(/\s*on[a-z]+\s*=\s*(['\"][^'\"]*['\"]|[^\s>]+)/gis, '');
+  // 4. Neutralize javascript: or vbscript: URIs
+  clean = clean.replace(/(href|src)\s*=\s*(['\"])\s*(javascript|vbscript):.*?\2/gis, '$1="#"');
+  // 5. Clean CSS expressions or javascript behaviors in style attributes
+  clean = clean.replace(/style\s*=\s*(['\"])(.*?)\1/gis, (match, quote, content) => {
+    if (/expression|javascript:|behavior|binding/i.test(content)) return '';
+    return match;
+  });
+  return clean;
+}
+
 // @route   PUT /api/alumni/resume-draft
 // @desc    Save custom ATS resume draft HTML
 router.put('/resume-draft', auth, async (req, res) => {
@@ -640,9 +704,11 @@ router.put('/resume-draft', auth, async (req, res) => {
       return res.status(400).json({ message: 'Invalid resume content' });
     }
 
+    const sanitizedHtml = sanitizeResumeHtml(resumeHtml);
+
     const alumni = await Alumni.findByIdAndUpdate(
       req.user.id,
-      { $set: { savedResumeHtml: resumeHtml } },
+      { $set: { savedResumeHtml: sanitizedHtml } },
       { new: true }
     ).select('-password');
 
@@ -650,6 +716,64 @@ router.put('/resume-draft', auth, async (req, res) => {
   } catch (err) {
     console.error('Error saving resume draft:', err.message);
     res.status(500).send('Server Error');
+  }
+});
+
+// @route   GET /api/alumni/career-benchmarks
+// @desc    Retrieve standard vocational benchmarks for semantic career matching
+router.get('/career-benchmarks', auth, async (req, res) => {
+  try {
+    const pythonUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
+    const bRes = await axios.get(`${pythonUrl}/analytics/career-benchmarks`, { timeout: 3500 });
+    res.json(bRes.data);
+  } catch (err) {
+    console.warn('[CAREER BENCHMARKS WARN]', err.message);
+    res.status(500).json({ message: 'Unable to fetch benchmarks' });
+  }
+});
+
+// @route   POST /api/alumni/career-match
+// @desc    Evaluate semantic skill gaps and career match percentage via SentenceTransformers
+router.post('/career-match', auth, async (req, res) => {
+  try {
+    const { target_career_id, target_career_title } = req.body;
+
+    const alumni = await Alumni.findById(req.user.id).select('-password');
+    if (!alumni) {
+      return res.status(404).json({ message: 'Alumni not found' });
+    }
+
+    const programs = await AlumniProgram.find({ alumniId: req.user.id });
+    const programsTaken = programs.map(p => p.programTaken).filter(Boolean);
+
+    // Extract all attained skills across enrolled programs
+    let skillsList = [];
+    programs.forEach(p => {
+      if (Array.isArray(p.attainedSkills)) {
+        skillsList.push(...p.attainedSkills);
+      }
+    });
+
+    if (alumni.jobTitle) skillsList.push(alumni.jobTitle);
+    if (alumni.companyName) skillsList.push(alumni.companyName);
+
+    const hasTesda = programs.some(p => p.tesdaCertification && p.tesdaCertification !== 'None' && p.tesdaCertification !== 'N/A');
+
+    const alumniSkillsStr = skillsList.length > 0 ? skillsList.join(', ') : programsTaken.join(', ');
+
+    const pythonUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
+    const matchRes = await axios.post(`${pythonUrl}/analytics/career-match`, {
+      alumni_skills: alumniSkillsStr,
+      target_career_id: target_career_id || null,
+      target_career_title: target_career_title || null,
+      programs_taken: programsTaken,
+      has_tesda: hasTesda
+    }, { timeout: 6000 });
+
+    res.json(matchRes.data);
+  } catch (err) {
+    console.error('Career match error:', err.message);
+    res.status(500).json({ message: 'Career match calculation failed. Python Analytics microservice returned an error.' });
   }
 });
 

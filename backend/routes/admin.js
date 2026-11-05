@@ -28,7 +28,35 @@ const logAdminAction = async ({ req, action, targetType, targetId, details }) =>
       ipAddress: typeof ip === 'string' ? ip.split(',')[0].trim() : 'unknown'
     });
   } catch (err) {
-    console.error('[AUDIT LOG ERROR]', err.message);
+    console.error('Audit Log Error:', err.message);
+  }
+};
+
+// Data Privacy Act (RA 10173 Section 11 & 16) Physical Disk Scrubbing Helper
+const scrubAlumniDiskAssets = (alumniRecord) => {
+  if (!alumniRecord) return;
+  try {
+    // 1. Scrub verification proof documents
+    if (alumniRecord.proofDocumentPath) {
+      const proofFile = path.resolve(__dirname, '..', alumniRecord.proofDocumentPath);
+      if (fs.existsSync(proofFile)) {
+        try { fs.unlinkSync(proofFile); } catch (e) { /* file already removed */ }
+      }
+    }
+    // 2. Scrub user profile avatar folder
+    const profileDir = path.resolve(__dirname, '..', 'uploads', 'profile', alumniRecord._id.toString());
+    if (fs.existsSync(profileDir)) {
+      try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+    }
+    // 3. Scrub direct imagePath file if stored outside user profile folder
+    if (alumniRecord.imagePath) {
+      const avatarFile = path.resolve(__dirname, '..', alumniRecord.imagePath);
+      if (fs.existsSync(avatarFile)) {
+        try { fs.unlinkSync(avatarFile); } catch (e) { /* ignore */ }
+      }
+    }
+  } catch (cleanErr) {
+    console.warn(`[DISK SCRUB WARN for ${alumniRecord._id}]:`, cleanErr.message);
   }
 };
 
@@ -330,6 +358,9 @@ router.delete('/alumni/:id', adminAuth, async (req, res) => {
       return res.status(400).json({ message: 'Cannot delete admin account' });
     }
 
+    // RA 10173 Section 11 Right to Erasure: Scrub physical identity documents & avatar from disk
+    scrubAlumniDiskAssets(alumni);
+
     // Delete alumni and their programs
     await AlumniProgram.deleteMany({ alumniId });
     await Alumni.deleteOne({ _id: alumniId });
@@ -418,23 +449,38 @@ router.get('/program-impact', adminAuth, async (req, res) => {
               ]
             }
           },
-          totalFieldRelevance: { $sum: '$alumniData.fieldRelevance' },
+          // Academic Standard: Field relevance and timeframe velocity are evaluated exclusively among Employed graduates
+          employedFieldRelevanceSum: {
+            $sum: {
+              $cond: [
+                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+                { $ifNull: ['$alumniData.fieldRelevance', 3.8] },
+                0
+              ]
+            }
+          },
           tesdaCount: { 
             $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] } 
           },
-          // Timeframe logic mapping
+          // Timeframe mapped strictly for Employed graduates who secured employment
           timeframeScoreSum: {
             $sum: {
-              $switch: {
-                branches: [
-                  { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
-                ],
-                default: 0.0
-              }
+              $cond: [
+                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+                {
+                  $switch: {
+                    branches: [
+                      { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
+                    ],
+                    default: 0.50
+                  }
+                },
+                0
+              ]
             }
           }
         }
@@ -442,10 +488,26 @@ router.get('/program-impact', adminAuth, async (req, res) => {
       {
         $project: {
           program_name: '$_id',
-          employment_rate: { $divide: ['$employedCount', '$totalAlumni'] },
-          field_alignment: { $divide: [{ $divide: ['$totalFieldRelevance', '$totalAlumni'] }, 5] }, // Normalized 0-1
-          tesda_rate: { $divide: ['$tesdaCount', '$totalAlumni'] },
-          avg_timeframe: { $divide: ['$timeframeScoreSum', '$totalAlumni'] },
+          employment_rate: {
+            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$employedCount', '$totalAlumni'] }, 0]
+          },
+          field_alignment: {
+            $cond: [
+              { $gt: ['$employedCount', 0] },
+              { $divide: [{ $divide: ['$employedFieldRelevanceSum', '$employedCount'] }, 5] },
+              0
+            ]
+          },
+          tesda_rate: {
+            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$tesdaCount', '$totalAlumni'] }, 0]
+          },
+          avg_timeframe: {
+            $cond: [
+              { $gt: ['$employedCount', 0] },
+              { $divide: ['$timeframeScoreSum', '$employedCount'] },
+              0
+            ]
+          },
           _id: 0
         }
       }
@@ -551,22 +613,37 @@ router.get('/impact-analytics', adminAuth, async (req, res) => {
               ]
             }
           },
-          totalFieldRelevance: { $sum: '$alumniData.fieldRelevance' },
+          // Academic Standard: Field relevance and timeframe velocity are evaluated exclusively among Employed graduates
+          employedFieldRelevanceSum: {
+            $sum: {
+              $cond: [
+                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+                { $ifNull: ['$alumniData.fieldRelevance', 3.8] },
+                0
+              ]
+            }
+          },
           tesdaCount: { 
             $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] } 
           },
           timeframeScoreSum: {
             $sum: {
-              $switch: {
-                branches: [
-                  { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
-                  { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
-                ],
-                default: 0.0
-              }
+              $cond: [
+                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+                {
+                  $switch: {
+                    branches: [
+                      { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
+                      { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
+                    ],
+                    default: 0.50
+                  }
+                },
+                0
+              ]
             }
           }
         }
@@ -574,10 +651,26 @@ router.get('/impact-analytics', adminAuth, async (req, res) => {
       {
         $project: {
           program_name: '$_id',
-          employment_rate: { $divide: ['$employedCount', '$totalAlumni'] },
-          field_alignment: { $divide: [{ $divide: ['$totalFieldRelevance', '$totalAlumni'] }, 5] },
-          tesda_rate: { $divide: ['$tesdaCount', '$totalAlumni'] },
-          avg_timeframe: { $divide: ['$timeframeScoreSum', '$totalAlumni'] },
+          employment_rate: {
+            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$employedCount', '$totalAlumni'] }, 0]
+          },
+          field_alignment: {
+            $cond: [
+              { $gt: ['$employedCount', 0] },
+              { $divide: [{ $divide: ['$employedFieldRelevanceSum', '$employedCount'] }, 5] },
+              0
+            ]
+          },
+          tesda_rate: {
+            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$tesdaCount', '$totalAlumni'] }, 0]
+          },
+          avg_timeframe: {
+            $cond: [
+              { $gt: ['$employedCount', 0] },
+              { $divide: ['$timeframeScoreSum', '$employedCount'] },
+              0
+            ]
+          },
           totalAlumni: '$totalAlumni',
           employedCount: '$employedCount',
           fast_hired_count: '$fastHiredCount',
@@ -664,6 +757,45 @@ router.get('/impact-analytics', adminAuth, async (req, res) => {
   } catch (err) {
     console.error('Impact analytics error:', err);
     res.status(500).json({ message: 'Server error retrieving impact analytics' });
+  }
+});
+
+// @route   GET /api/admin/model-diagnostics
+// @desc    Retrieve real-time machine learning model diagnostics and data provenance
+router.get('/model-diagnostics', adminAuth, async (req, res) => {
+  try {
+    const pythonUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
+    const diagRes = await axios.get(`${pythonUrl}/analytics/model-diagnostics`, { timeout: 4000 });
+    res.json(diagRes.data);
+  } catch (err) {
+    console.error('Error fetching model diagnostics:', err.message);
+    res.status(500).json({ message: 'Unable to reach Python Analytics service' });
+  }
+});
+
+// @route   POST /api/admin/retrain-model
+// @desc    Trigger dynamic retraining of the Random Forest classifier across latest MongoDB records
+router.post('/retrain-model', adminAuth, async (req, res) => {
+  try {
+    const pythonUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
+    const retrainRes = await axios.post(`${pythonUrl}/analytics/retrain`, {}, { timeout: 15000 });
+    
+    const diagnostics = retrainRes.data.diagnostics;
+    await logAdminAction({
+      req,
+      action: 'RETRAIN_ML_MODEL',
+      targetType: 'ANALYTICS',
+      details: `Dynamically retrained Random Forest ML classifier on ${diagnostics?.total_samples || 'latest'} tracer records. Holdout F1: ${diagnostics?.f1_score}, CV F1: ${diagnostics?.cross_validated_f1}`
+    });
+
+    res.json({
+      success: true,
+      message: retrainRes.data.message || 'Model successfully retrained.',
+      diagnostics: diagnostics
+    });
+  } catch (err) {
+    console.error('Error during model retraining:', err.message);
+    res.status(500).json({ message: 'Model retraining failed. Python Analytics microservice returned an error.' });
   }
 });
 
@@ -1488,19 +1620,40 @@ router.post('/bulk-delete', adminAuth, async (req, res) => {
       return res.status(400).json({ message: 'No alumni IDs provided' });
     }
 
-    const deleteResult = await Alumni.deleteMany({ _id: { $in: ids } });
-    await AlumniProgram.deleteMany({ alumniId: { $in: ids } });
+    // Safety Barrier: Prevent accidental deletion of system administrator accounts
+    const Admin = require('../models/Admin');
+    const adminAccounts = await Admin.find({});
+    const adminIds = adminAccounts.map(a => a._id.toString());
+    const hasAdminId = ids.some(id => adminIds.includes(id.toString()) || id.toString() === req.user.id);
+
+    const targetAlumni = await Alumni.find({ _id: { $in: ids } });
+    const safeToDelete = targetAlumni.filter(a => a.username !== 'admin' && !adminIds.includes(a._id.toString()) && a._id.toString() !== req.user.id);
+
+    if (hasAdminId || (targetAlumni.length > 0 && safeToDelete.length === 0)) {
+      return res.status(400).json({ message: 'Cannot delete protected administrative accounts.' });
+    }
+
+    if (safeToDelete.length === 0) {
+      return res.status(404).json({ message: 'No eligible alumni records found to delete.' });
+    }
+
+    // RA 10173 Compliance: Physical disk scrubbing for all erased alumni records
+    safeToDelete.forEach(record => scrubAlumniDiskAssets(record));
+
+    const safeIds = safeToDelete.map(a => a._id);
+    const deleteResult = await Alumni.deleteMany({ _id: { $in: safeIds } });
+    await AlumniProgram.deleteMany({ alumniId: { $in: safeIds } });
 
     await logAdminAction({
       req,
       action: 'BULK_DELETE',
       targetType: 'ALUMNI',
-      details: `Batch deleted ${deleteResult.deletedCount} alumni profiles and associated records.`
+      details: `Batch deleted ${deleteResult.deletedCount} alumni profiles and scrubbed associated physical identity documents from disk.`
     });
 
     res.json({
       success: true,
-      message: `Successfully deleted ${deleteResult.deletedCount} alumni record(s).`,
+      message: `Successfully deleted ${deleteResult.deletedCount} alumni record(s) and scrubbed physical assets.`,
       count: deleteResult.deletedCount
     });
   } catch (err) {

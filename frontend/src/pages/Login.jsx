@@ -77,6 +77,10 @@ const Login = () => {
         if (explored.length > 0) {
             setSuggestedProgram(explored[0].name);
         }
+        if (typeof window !== 'undefined' && window.location.search.includes('expired=1')) {
+            toast.error('Your session has expired. Please sign in again.', { id: 'session-expired' });
+            window.history.replaceState({}, document.title, window.location.pathname);
+        }
     }, []);
 
     // Multi-image navigation states for program cards and details modal
