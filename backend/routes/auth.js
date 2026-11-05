@@ -156,7 +156,7 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       return res.status(400).json({ message: 'Username must be 3-30 characters, letters, numbers, dots, or underscores only.' });
     }
 
-    // Validate password: strictly requires min 8 chars, uppercase, lowercase, number unless exact 'password123' bypass is used
+    // Validate password: strictly requires min 8 chars, uppercase, lowercase, number unless in dev environment with explicit test bypass
     const cleanPassword = (password || '').trim();
     if (!cleanPassword) {
       cleanupUploadedFile();
@@ -168,7 +168,7 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       return res.status(400).json({ message: 'Passwords do not match.' });
     }
 
-    const isBypassPassword = cleanPassword === 'password123';
+    const isBypassPassword = process.env.NODE_ENV === 'development' && cleanPassword === 'password123';
     if (!isBypassPassword) {
       if (cleanPassword.length < 8) {
         cleanupUploadedFile();
@@ -682,7 +682,7 @@ router.post('/change-password', auth, async (req, res) => {
       return res.status(400).json({ message: 'New password is required.' });
     }
 
-    const isBypass = cleanNewPassword === 'password123';
+    const isBypass = process.env.NODE_ENV === 'development' && cleanNewPassword === 'password123';
     if (!isBypass) {
       if (cleanNewPassword.length < 8) {
         return res.status(400).json({ message: 'Password must be at least 8 characters long.' });

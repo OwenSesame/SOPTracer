@@ -581,8 +581,9 @@ router.get('/leaderboard', auth, async (req, res) => {
         return {
           ...p,
           mcpii_score: rawScore,
-          impact_tier: rawScore >= 68 ? "Tier 1: High-Yield Employment Driver" : (rawScore >= 52 ? "Tier 2: Core Vocational Specialization" : "Tier 3: Emerging Niche Skill Track"),
-          tier_badge: rawScore >= 68 ? "High Impact" : (rawScore >= 52 ? "Solid Impact" : "Specialized Niche"),
+          impact_tier: rawScore >= 72.0 ? "Tier 1: High Market Velocity" : (rawScore >= 55.0 ? "Tier 2: Core Vocational Track" : "Tier 3: Specialized Pathway"),
+          tier_badge: rawScore >= 72.0 ? "High Market Velocity" : (rawScore >= 55.0 ? "Core Vocational Track" : "Specialized Pathway"),
+          tier_code: rawScore >= 72.0 ? "high" : (rawScore >= 55.0 ? "core" : "specialized"),
           emp_delta: empDelta,
           comparative_summary: empDelta > 0 
             ? `Outperforms EARIST campus benchmark by +${empDelta}% in employment yield.` 

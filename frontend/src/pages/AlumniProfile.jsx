@@ -452,36 +452,46 @@ const AlumniProfile = () => {
 
   const getTierTheme = (item) => {
     const score = Number(item.mcpii_score) || 0;
-    if (item.tier_badge === 'High Impact' || score >= 68.0) {
+    const badge = item.tier_badge || '';
+    const isHigh = item.tier_code === 'high' || badge.includes('Velocity') || badge.includes('High') || score >= 72.0;
+    const isCore = !isHigh && (item.tier_code === 'core' || badge.includes('Core') || badge.includes('Solid') || score >= 55.0);
+
+    if (isHigh) {
       return {
+        code: 'high',
         badgeClass: 'bg-success-subtle text-success border border-success-subtle',
         pillClass: 'bg-success-subtle text-success border border-success-subtle',
         adviceTitle: 'Market-Leading Career Strategy',
-        adviceBadge: 'High Impact Track',
+        adviceBadge: 'Tier 1: High Velocity',
         adviceBg: '#f0fdf4',
         adviceBorder: 'border-success-subtle',
-        adviceIcon: 'bi-trophy-fill text-success'
+        adviceIcon: 'bi-trophy-fill text-success',
+        diagnosis: item.diagnosis || 'High Market Velocity Track: Exceptional industry absorption and verified immediate workforce readiness.'
       };
     }
-    if (item.tier_badge === 'Solid Impact' || score >= 52.0) {
+    if (isCore) {
       return {
+        code: 'core',
         badgeClass: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
         pillClass: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
-        adviceTitle: 'Growth & Skill Acceleration Move',
-        adviceBadge: 'Core Track',
+        adviceTitle: 'Skill Acceleration & Bridge Strategy',
+        adviceBadge: 'Tier 2: Core Track',
         adviceBg: '#fffbeb',
         adviceBorder: 'border-warning-subtle',
-        adviceIcon: 'bi-lightning-charge-fill text-warning'
+        adviceIcon: 'bi-lightning-charge-fill text-warning',
+        diagnosis: item.diagnosis || 'Core Vocational Track: High practical trade alignment with steady career placement within 3 to 6 months.'
       };
     }
     return {
+      code: 'specialized',
       badgeClass: 'bg-danger-subtle text-danger border border-danger-subtle',
       pillClass: 'bg-danger-subtle text-danger border border-danger-subtle',
-      adviceTitle: 'Targeted Placement & Turnaround Roadmap',
-      adviceBadge: 'Priority Alignment',
+      adviceTitle: 'Targeted Placement & Direct Intervention Roadmap',
+      adviceBadge: 'Tier 3: Specialized Pathway',
       adviceBg: '#fef2f2',
       adviceBorder: 'border-danger-subtle',
-      adviceIcon: 'bi-compass-fill text-danger'
+      adviceIcon: 'bi-compass-fill text-danger',
+      diagnosis: item.diagnosis || 'Specialized Pathway: Trade licensing gestation or niche market absorption requires targeted institutional linkage.'
     };
   };
 
@@ -1549,7 +1559,7 @@ const AlumniProfile = () => {
                               <div>
                                 <span className="fw-bold text-dark d-block">{item.program_name}</span>
                                 <div className="d-flex align-items-center gap-1.5 mt-0.5 flex-wrap">
-                                  <span className={`badge ${tier.badgeClass}`} style={{ fontSize: '0.68rem' }}>{item.tier_badge || (item.mcpii_score >= 68 ? 'High Impact' : 'Solid Impact')}</span>
+                                  <span className={`badge ${tier.badgeClass}`} style={{ fontSize: '0.68rem' }}>{item.tier_badge || tier.adviceBadge}</span>
                                   {item.emp_delta !== undefined && (
                                     <span className={`badge ${item.emp_delta >= 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'}`} style={{ fontSize: '0.68rem' }}>
                                       <i className={`bi ${item.emp_delta >= 0 ? 'bi-arrow-up-right' : 'bi-arrow-down-right'} me-0.5`}></i>
@@ -1650,20 +1660,29 @@ const AlumniProfile = () => {
 
                               {/* 3. Actionable Advice & Career Recommendation */}
                               <div className={`p-3 rounded-3 mb-3 border ${tier.adviceBorder}`} style={{ backgroundColor: tier.adviceBg }}>
-                                <div className="d-flex align-items-center gap-2 mb-1.5 flex-wrap">
+                                <div className="d-flex align-items-center gap-2 mb-2 flex-wrap">
                                   <i className={`bi ${tier.adviceIcon} fs-6`}></i>
                                   <span className="small fw-bold text-dark">{tier.adviceTitle}</span>
                                   <span className={`badge ${tier.badgeClass} small py-0.5 ms-auto`}>{tier.adviceBadge}</span>
                                 </div>
+                                <div className="small text-secondary mb-2 fst-italic" style={{ fontSize: '0.78rem' }}>
+                                  {tier.diagnosis}
+                                </div>
                                 {item.human_advice ? (
-                                  <div className="small text-dark fw-medium d-flex align-items-start gap-2" style={{ lineHeight: '1.5' }}>
+                                  <div className="small text-dark fw-medium d-flex align-items-start gap-2 mb-1.5" style={{ lineHeight: '1.5' }}>
                                     <i className="bi bi-check-circle-fill text-success flex-shrink-0 mt-0.5"></i>
                                     <span>{item.human_advice}</span>
                                   </div>
                                 ) : (
-                                  <div className="small text-dark fw-medium d-flex align-items-start gap-2" style={{ lineHeight: '1.5' }}>
+                                  <div className="small text-dark fw-medium d-flex align-items-start gap-2 mb-1.5" style={{ lineHeight: '1.5' }}>
                                     <i className="bi bi-check-circle-fill text-success flex-shrink-0 mt-0.5"></i>
                                     <span>Target direct industry partners requiring certified competency standards.</span>
+                                  </div>
+                                )}
+                                {item.action_plan && item.action_plan[1] && (
+                                  <div className="small text-dark fw-medium d-flex align-items-start gap-2" style={{ lineHeight: '1.5' }}>
+                                    <i className="bi bi-arrow-right-circle-fill text-primary flex-shrink-0 mt-0.5"></i>
+                                    <span>{item.action_plan[1]}</span>
                                   </div>
                                 )}
                               </div>
