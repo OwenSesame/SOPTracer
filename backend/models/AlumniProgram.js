@@ -35,6 +35,10 @@ const AlumniProgramSchema = new mongoose.Schema({
   addedAt: {
     type: Date,
     default: Date.now
+  },
+  batchId: {
+    type: String,
+    default: null
   }
 });
 

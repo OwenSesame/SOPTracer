@@ -156,6 +156,12 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       return res.status(400).json({ message: 'Username must be 3-30 characters, letters, numbers, dots, or underscores only.' });
     }
 
+    const reservedUsernames = ['admin', 'administrator', 'root', 'support', 'registrar', 'earist', 'system', 'superuser', 'moderator'];
+    if (reservedUsernames.includes(cleanUsername.toLowerCase())) {
+      cleanupUploadedFile();
+      return res.status(400).json({ message: 'That username is reserved for institutional administration. Please choose a different username.' });
+    }
+
     // Validate password: strictly requires min 8 chars, uppercase, lowercase, number unless in dev environment with explicit test bypass
     const cleanPassword = (password || '').trim();
     if (!cleanPassword) {
@@ -398,7 +404,13 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
   } catch (err) {
     cleanupUploadedFile();
     console.error('Registration error:', err.message);
-    res.status(500).json({ message: err.message || 'Server Error during registration' });
+    if (err.code === 11000) {
+      const duplicateField = Object.keys(err.keyPattern || {})[0] || 'credential';
+      return res.status(400).json({ 
+        message: `An account with that ${duplicateField === 'email' ? 'email address' : 'username'} is already registered. Please sign in or use a different ${duplicateField}.` 
+      });
+    }
+    res.status(500).json({ message: 'Registration processing error. Please try again later.' });
   }
 });
 
@@ -761,11 +773,12 @@ router.post('/forgot-password', async (req, res) => {
       });
     }
 
-    // Generate secure 6-digit OTP
+    // Generate secure 6-digit OTP and store hashed
     const otpCode = crypto.randomInt(100000, 999999).toString();
     const otpExpires = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes validity
+    const hashedOtp = await bcrypt.hash(otpCode, 10);
 
-    alumni.otpCode = otpCode;
+    alumni.otpCode = hashedOtp;
     alumni.otpExpires = otpExpires;
     alumni.otpAttempts = 0;
     alumni.otpLastSent = new Date();
@@ -785,7 +798,7 @@ router.post('/forgot-password', async (req, res) => {
       message: `A 6-digit password reset code has been sent to ${maskedEmail}.`,
       targetEmail: alumni.email,
       maskedEmail,
-      devOtp: mailResult.simulated ? otpCode : undefined
+      devOtp: (process.env.NODE_ENV === 'development' && mailResult.simulated) ? otpCode : undefined
     });
 
   } catch (err) {
@@ -812,16 +825,33 @@ router.post('/reset-password', async (req, res) => {
       return res.status(404).json({ message: 'Account not found.' });
     }
 
-    // Verify OTP code
-    if (!alumni.otpCode || alumni.otpCode !== cleanOtp) {
-      alumni.otpAttempts = (alumni.otpAttempts || 0) + 1;
+    // Check attempt limits (strict brute-force lockout)
+    if ((alumni.otpAttempts || 0) >= 5) {
+      alumni.otpCode = null;
+      alumni.otpExpires = null;
       await alumni.save();
-      return res.status(400).json({ message: 'Invalid 6-digit verification code. Please check your email.' });
+      return res.status(429).json({ message: 'Too many failed verification attempts. For your security, this code has been revoked. Please request a new code.' });
     }
 
     // Verify expiration
     if (!alumni.otpExpires || new Date() > new Date(alumni.otpExpires)) {
       return res.status(400).json({ message: 'Verification code has expired. Please request a new one.' });
+    }
+
+    // Verify OTP code using secure bcrypt / constant-time comparison
+    const isMatch = alumni.otpCode 
+      ? (alumni.otpCode.startsWith('$2') ? await bcrypt.compare(cleanOtp, alumni.otpCode) : alumni.otpCode === cleanOtp)
+      : false;
+
+    if (!isMatch) {
+      alumni.otpAttempts = (alumni.otpAttempts || 0) + 1;
+      await alumni.save();
+      const remaining = 5 - alumni.otpAttempts;
+      return res.status(400).json({ 
+        message: remaining > 0 
+          ? `Invalid 6-digit verification code. ${remaining} attempt(s) remaining.` 
+          : 'Too many failed attempts. This code has been revoked. Please request a new one.' 
+      });
     }
 
     // Password Complexity Validation

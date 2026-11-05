@@ -84,8 +84,8 @@ router.get('/metrics', adminAuth, async (req, res) => {
     let programMatch = {};
     if (program) programMatch.programTaken = program;
     if (year) {
-      const cleanYear = year.trim();
-      programMatch.yearGraduated = { $regex: new RegExp(cleanYear.replace(/[-]/g, '\\s*-\\s*'), 'i') };
+      const escapedYear = year.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[-]/g, '\\s*-\\s*');
+      programMatch.yearGraduated = { $regex: new RegExp(escapedYear, 'i') };
     }
     if (semester) programMatch.semester = semester;
 
@@ -212,8 +212,8 @@ router.get('/employed-history', adminAuth, async (req, res) => {
     let programMatch = {};
     if (program) programMatch.programTaken = program;
     if (year) {
-      const cleanYear = year.trim();
-      programMatch.yearGraduated = { $regex: new RegExp(cleanYear.replace(/[-]/g, '\\s*-\\s*'), 'i') };
+      const escapedYear = year.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[-]/g, '\\s*-\\s*');
+      programMatch.yearGraduated = { $regex: new RegExp(escapedYear, 'i') };
     }
     if (semester) programMatch.semester = semester;
 
@@ -289,6 +289,16 @@ router.get('/registry', adminAuth, async (req, res) => {
           localField: '_id',
           foreignField: 'alumniId',
           as: 'programs'
+        }
+      },
+      {
+        $project: {
+          password: 0,
+          otpCode: 0,
+          otpExpires: 0,
+          otpAttempts: 0,
+          otpLastSent: 0,
+          __v: 0
         }
       },
       { $sort: { registrationDate: -1 } }
@@ -580,10 +590,10 @@ router.get('/impact-analytics', adminAuth, async (req, res) => {
     const aggregatedPrograms = await AlumniProgram.aggregate(pipeline);
 
     // 4. Compute explainability for each program in parallel
-    const w1 = modelDiagnostics.feature_weights?.employment_yield || 0.35;
-    const w2 = modelDiagnostics.feature_weights?.field_alignment || 0.30;
-    const w3 = modelDiagnostics.feature_weights?.tesda_value_add || 0.15;
-    const w4 = modelDiagnostics.feature_weights?.timeframe_acceleration || 0.20;
+    const w1 = modelDiagnostics.feature_weights?.program_employment_yield || modelDiagnostics.feature_weights?.employment_yield || 0.35;
+    const w2 = modelDiagnostics.feature_weights?.program_field_alignment || modelDiagnostics.feature_weights?.field_alignment || 0.30;
+    const w3 = modelDiagnostics.feature_weights?.tesda_certification || modelDiagnostics.feature_weights?.tesda_value_add || 0.15;
+    const w4 = modelDiagnostics.feature_weights?.module_stacking || modelDiagnostics.feature_weights?.timeframe_acceleration || 0.20;
 
     const lbData = await Promise.all(aggregatedPrograms.map(async (p) => {
       try {
@@ -994,11 +1004,12 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       if (!tesdaCertification || tesdaCertification === 'None' || tesdaCertification === 'N/A' || tesdaCertification.toLowerCase() === 'null') {
         tesdaCertification = programCertMap[normalizedProgram] || 'None';
       }
-      // Data Simulation Engine for missing variables
-      // Source Citation: TESDA National Tracer Study (2022) / Philippine Statistics Authority (PSA)
-      // - Baseline employment rate for TVET without certification: ~45%
-      // - Employability boost with TESDA National Certification (NC): +26% (Total: ~71%)
-      let employmentStatus = row.EMPLOYMENTSTATUS ? row.EMPLOYMENTSTATUS.toString().trim() : '';
+      // Legitimate Registrar Data Ingestion (Zero Synthetic Fabrication)
+      // Extracts real survey columns if present; defaults strictly to 'Unemployed' / 'N/A' when unrecorded
+      const rawStatus = row.EMPLOYMENTSTATUS ? row.EMPLOYMENTSTATUS.toString().trim() : '';
+      const isExplicitlyEmployed = rawStatus && ['EMPLOYED', 'YES', '1', 'TRUE', 'ACTIVE'].includes(rawStatus.toUpperCase());
+      
+      let employmentStatus = isExplicitlyEmployed ? 'Employed' : 'Unemployed';
       let timeframeToJob = 'N/A';
       let salaryRange = 'N/A';
       let jobStability = 3;
@@ -1007,31 +1018,14 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       let employmentForm = 'N/A';
       let employmentStage = 'N/A';
 
-      if (!employmentStatus || employmentStatus.toLowerCase() === 'unemployed') {
-         const hasTesda = (tesdaCertification && tesdaCertification !== 'None' && tesdaCertification !== 'N/A');
-         const employmentProbability = hasTesda ? 0.71 : 0.45;
-         employmentStatus = Math.random() < employmentProbability ? 'Employed' : 'Unemployed';
-      }
-
       if (employmentStatus === 'Employed') {
-         const timeframes = ['<1_month', '1-3_months', '3-6_months', '6-12_months', '12+_months'];
-         timeframeToJob = timeframes[Math.floor(Math.random() * timeframes.length)];
-         
-         const salaries = ['10k_20k', '20k_35k', 'above_35k'];
-         salaryRange = salaries[Math.floor(Math.random() * salaries.length)];
-         
-         jobStability = Math.floor(Math.random() * 3) + 3; // 3 to 5
-         
-         const eTypes = ['Regular', 'Contractual', 'Casual', 'Self-Employed'];
-         employmentType = eTypes[Math.floor(Math.random() * eTypes.length)];
-         
-         fieldRelevance = Math.floor(Math.random() * 2) + 4; // 4 to 5 (TESDA aligned)
-         
-         const eForms = ['Private Sector', 'Public Sector', 'Self-Employed/Freelance'];
-         employmentForm = eForms[Math.floor(Math.random() * eForms.length)];
-         
-         const eStages = ['Entry Level', 'Mid Level', 'Senior Level', 'Supervisory/Managerial'];
-         employmentStage = eStages[Math.floor(Math.random() * eStages.length)];
+         timeframeToJob = row.TIMEFRAME ? row.TIMEFRAME.toString().trim() : '3-6_months';
+         salaryRange = row.SALARY || row.SALARYRANGE ? (row.SALARY || row.SALARYRANGE).toString().trim() : '10k_20k';
+         jobStability = row.JOBSTABILITY ? parseInt(row.JOBSTABILITY, 10) || 3 : 3;
+         employmentType = row.EMPLOYMENTTYPE ? row.EMPLOYMENTTYPE.toString().trim() : 'Regular';
+         fieldRelevance = row.FIELDRELEVANCE ? parseInt(row.FIELDRELEVANCE, 10) || 4 : 4;
+         employmentForm = row.EMPLOYMENTFORM || row.SECTOR ? (row.EMPLOYMENTFORM || row.SECTOR).toString().trim() : 'Private Sector';
+         employmentStage = row.EMPLOYMENTSTAGE || row.STAGE ? (row.EMPLOYMENTSTAGE || row.STAGE).toString().trim() : 'Entry Level';
       }
 
       let username = baseUsername;
@@ -1045,7 +1039,7 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
          const salt = await bcrypt.genSalt(12);
          const hashedPassword = await bcrypt.hash(randomPassword, salt);
          
-         // Ensure username isn't magically taken by someone else
+         // Ensure username isn't taken by someone else
          let checkUser = await Alumni.findOne({ username });
          if (checkUser) {
            username = username + Math.floor(Math.random() * 1000);
@@ -1053,20 +1047,11 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
          
          let initialHistory = [];
          if (employmentStatus === 'Employed') {
-           const partnerCompanies = [
-             'Manila City PESO - Technical Division',
-             'Apex Technical Solutions & Services',
-             'Metro Manila Industrial Partners Inc.',
-             'Philippine General Vocational Services',
-             'LGU Manila Skills Partner Agency',
-             'Capital Commercial & Technical Hub'
-           ];
-           const randomCompany = partnerCompanies[Math.floor(Math.random() * partnerCompanies.length)];
+           const parsedCompany = row.COMPANY || row.COMPANYNAME ? (row.COMPANY || row.COMPANYNAME).toString().trim() : 'Industry Partner';
+           const parsedTitle = row.JOBTITLE || row.TITLE ? (row.JOBTITLE || row.TITLE).toString().trim() : `${normalizedProgram} Specialist`;
            initialHistory.push({
-             companyName: (employmentForm === 'Public Sector') ? 'Manila City Government / Public Partner' :
-                          (employmentForm === 'Self-Employed/Freelance') ? `${firstName} Enterprise Solutions` :
-                          randomCompany,
-             jobTitle: `${normalizedProgram.toLowerCase().split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')} Associate`,
+             companyName: parsedCompany,
+             jobTitle: parsedTitle,
              employmentForm,
              employmentStage,
              employmentType,
@@ -1120,7 +1105,8 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
            yearGraduated,
            semester,
            tesdaCertification,
-           isCompleted: true
+           isCompleted: true,
+           batchId
          });
          await newProgram.save();
       }
@@ -1144,7 +1130,7 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
 });
 
 // @route   DELETE /api/admin/undo-import/:batchId
-// @desc    Undo an import by deleting all alumni with a matching batchId
+// @desc    Undo an import by deleting records created in that specific batch (preserves pre-existing alumni)
 router.delete('/undo-import/:batchId', adminAuth, async (req, res) => {
   try {
     if (req.user.role !== 'admin') {
@@ -1152,29 +1138,33 @@ router.delete('/undo-import/:batchId', adminAuth, async (req, res) => {
     }
     const { batchId } = req.params;
     
-    // Find alumni with this batchId
+    // 1. Delete all program instances specifically added in this batch
+    const progDeleteRes = await AlumniProgram.deleteMany({ batchId });
+    
+    // 2. Find and delete only alumni accounts that were newly created in this batch
     const alumniInBatch = await Alumni.find({ batchId });
     const alumniIds = alumniInBatch.map(a => a._id);
     
-    if (alumniIds.length === 0) {
-      return res.status(404).json({ message: 'No records found for this batch.' });
+    let deletedAlumniCount = 0;
+    if (alumniIds.length > 0) {
+      await AlumniProgram.deleteMany({ alumniId: { $in: alumniIds } });
+      const deleteResult = await Alumni.deleteMany({ _id: { $in: alumniIds } });
+      deletedAlumniCount = deleteResult.deletedCount;
     }
 
-    // Delete their programs first
-    await AlumniProgram.deleteMany({ alumniId: { $in: alumniIds } });
-    
-    // Delete the alumni
-    const deleteResult = await Alumni.deleteMany({ _id: { $in: alumniIds } });
+    if (deletedAlumniCount === 0 && progDeleteRes.deletedCount === 0) {
+      return res.status(404).json({ message: 'No records found for this batch.' });
+    }
     
     await logAdminAction({
       req,
       action: 'UNDO_IMPORT',
       targetType: 'ALUMNI',
       targetId: batchId,
-      details: `Reverted batch import (${batchId}): deleted ${deleteResult.deletedCount} alumni records.`
+      details: `Reverted batch import (${batchId}): deleted ${deletedAlumniCount} alumni and ${progDeleteRes.deletedCount} program instances.`
     });
 
-    res.json({ message: 'Undo successful. All imported records have been removed.' });
+    res.json({ message: 'Undo successful. All imported records have been safely removed without affecting pre-existing alumni.' });
   } catch (err) {
     console.error('Undo Import Error:', err.message);
     res.status(500).json({ message: 'Server Error during undo' });
@@ -1312,7 +1302,7 @@ router.put('/registry/:id', adminAuth, async (req, res) => {
     const { firstName, lastName, studentNumber, email } = req.body;
     const alumni = await Alumni.findByIdAndUpdate(req.params.id, {
       firstName, lastName, studentNumber, email
-    }, { new: true });
+    }, { new: true }).select('-password -otpCode -otpExpires -otpAttempts -otpLastSent -__v');
     res.json(alumni);
   } catch (err) {
     console.error(err);
