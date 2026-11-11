@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('dotenv').config({ path: require('path').resolve(__dirname, '.env') });
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
@@ -194,16 +194,23 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use('/assets', express.static(path.join(__dirname, '../frontend/public/assets')));
 app.use('/img', express.static(path.join(__dirname, '../frontend/public/img')));
 
-// Connect to MongoDB
-mongoose.connect(process.env.MONGO_URI, {
-  serverSelectionTimeoutMS: 5000 // Fails fast (5s) instead of hanging if DB is down
-})
-.then(async () => {
-  console.log('MongoDB connected successfully');
-  
-  // Seed or Update Default Programs
+// Connect to MongoDB with auto-retry resilience
+let isDbConnecting = false;
+const connectDB = async () => {
+  if (isDbConnecting || mongoose.connection.readyState === 1) return;
+  isDbConnecting = true;
+  try {
+    await mongoose.connect(process.env.MONGO_URI, {
+      serverSelectionTimeoutMS: 5000
+    });
+    isDbConnecting = false;
+    console.log('MongoDB connected successfully');
+
+  // Seed Default Programs ONLY when collection is empty (preserves admin deletions & edits)
   const Program = require('./models/Program');
-  console.log('Synchronizing default programs...');
+  const existingProgramCount = await Program.countDocuments();
+  if (existingProgramCount === 0) {
+    console.log('Seeding initial default programs...');
   const defaultPrograms = [
       { title: 'ADVANCE BAKING', icon: 'bi-cake2', brief: 'Master advanced techniques in baking.', details: 'The Advance Baking program focuses on intricate pastry arts, artisan bread making, and advanced dessert presentation. Designed for those seeking careers as professional pastry chefs. Aligned with Bread and Pastry Production NC II.', cert: 'Bread and Pastry Production NC II' },
       { title: 'AUTOMOTIVE SERVICING', icon: 'bi-car-front', brief: 'Expertise in vehicle diagnostics and repair.', details: 'This program provides comprehensive training in automotive electrical systems, engine repair, and vehicle maintenance, preparing graduates for the fast-paced automotive service industry. Aligned with Automotive Servicing NC II.', cert: 'Automotive Servicing NC II' },
@@ -322,9 +329,23 @@ mongoose.connect(process.env.MONGO_URI, {
       { upsert: true, returnDocument: 'after' }
     );
   }
-  console.log('Programs synchronized successfully with default categories and infographics.');
-})
-.catch(err => console.error('MongoDB connection error:', err));
+    console.log('Default programs seeded successfully with categories and infographics.');
+  } else {
+    console.log(`Programs collection already populated (${existingProgramCount} records); preserving admin customizations.`);
+  }
+  } catch (err) {
+    isDbConnecting = false;
+    console.error('MongoDB connection error. Auto-retrying in 3 seconds...', err.message);
+    setTimeout(connectDB, 3000);
+  }
+};
+
+connectDB();
+
+mongoose.connection.on('disconnected', () => {
+  console.warn('MongoDB connection lost. Reconnecting in 3 seconds...');
+  setTimeout(connectDB, 3000);
+});
 
 // Basic route
 app.get('/api/health', (req, res) => {

@@ -3,6 +3,7 @@ const router = express.Router();
 const auth = require('../middleware/auth');
 const Alumni = require('../models/Alumni');
 const AlumniProgram = require('../models/AlumniProgram');
+const Program = require('../models/Program');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -213,6 +214,14 @@ router.post('/programs', auth, async (req, res) => {
     });
 
     const program = await newProgram.save();
+
+    // Synchronize root Alumni.programTaken
+    const alumni = await Alumni.findById(req.user.id);
+    if (alumni) {
+      alumni.programTaken = program_name;
+      await alumni.save();
+    }
+
     res.json(program);
   } catch (err) {
     console.error(err.message);
@@ -236,6 +245,15 @@ router.delete('/programs/:id', auth, async (req, res) => {
     }
 
     await program.deleteOne();
+
+    // Synchronize root Alumni.programTaken with remaining programs
+    const remaining = await AlumniProgram.find({ alumniId: req.user.id });
+    const alumni = await Alumni.findById(req.user.id);
+    if (alumni) {
+      alumni.programTaken = remaining.length > 0 ? remaining[0].programTaken : '';
+      await alumni.save();
+    }
+
     res.json({ message: 'Program removed' });
   } catch (err) {
     console.error(err.message);
@@ -621,6 +639,24 @@ router.get('/leaderboard', auth, async (req, res) => {
     ];
 
     const results = await AlumniProgram.aggregate(pipeline);
+    const Program = require('../models/Program');
+    const allCatalogPrograms = await Program.find({}).select('name isActive');
+    const catalogMap = new Map(
+      allCatalogPrograms
+        .filter(c => c && c.name)
+        .map(c => [c.name.trim().toUpperCase(), Boolean(c.isActive)])
+    );
+    const attachCatalogFlags = (row) => {
+      const key = (row.program_name || '').trim().toUpperCase();
+      const hasEntry = catalogMap.has(key);
+      const isActive = hasEntry ? catalogMap.get(key) : false;
+      return {
+        ...row,
+        in_catalog: hasEntry,
+        is_active: isActive,
+        catalog_status: hasEntry ? (isActive ? 'active' : 'historical') : 'legacy_unregistered'
+      };
+    };
 
     const pythonApiUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
     try {
@@ -638,7 +674,7 @@ router.get('/leaderboard', auth, async (req, res) => {
       }));
 
       const expRes = await axios.post(`${pythonApiUrl}/analytics/batch-program-explainability`, batchPayload, { timeout: 4000 });
-      const enriched = results.map((p, idx) => ({ ...p, ...(expRes.data[idx] || {}) }));
+      const enriched = results.map((p, idx) => attachCatalogFlags({ ...p, ...(expRes.data[idx] || {}) }));
       enriched.sort((a, b) => (b.mcpii_score || 0) - (a.mcpii_score || 0));
       return res.json(enriched);
     } catch (pythonErr) {
@@ -652,7 +688,7 @@ router.get('/leaderboard', auth, async (req, res) => {
         const mcpii = (0.35 * e) + (0.30 * a) + (0.15 * u) + (0.20 * t);
         const rawScore = Math.round(mcpii * 1000) / 10;
         const empDelta = Math.round(((e - 0.642) * 100) * 10) / 10;
-        return {
+        return attachCatalogFlags({
           ...p,
           mcpii_score: rawScore,
           impact_tier: rawScore >= 72.0 ? "Tier 1: High Market Velocity" : (rawScore >= 55.0 ? "Tier 2: Core Vocational Track" : "Tier 3: Specialized Pathway"),
@@ -665,7 +701,7 @@ router.get('/leaderboard', auth, async (req, res) => {
           unique_aspects: "Hands-on competency training, safety protocols, and direct trade execution.",
           hiring_advantage: "Graduates demonstrate day-one tool competence.",
           human_advice: "Target industry partners seeking verified competency credentials."
-        };
+        });
       });
       enriched.sort((a, b) => (b.mcpii_score || 0) - (a.mcpii_score || 0));
       return res.json(enriched);
@@ -744,9 +780,13 @@ router.post('/career-match', auth, async (req, res) => {
     }
 
     const programs = await AlumniProgram.find({ alumniId: req.user.id });
-    const programsTaken = programs.map(p => p.programTaken).filter(Boolean);
+    const progSet = new Set(programs.map(p => p.programTaken).filter(Boolean));
+    if (progSet.size === 0 && alumni.programTaken && alumni.programTaken.trim()) {
+      progSet.add(alumni.programTaken.trim());
+    }
+    const programsTaken = Array.from(progSet);
 
-    // Extract all attained skills across enrolled programs
+    // Extract all attained skills across enrolled programs and enrich with official curriculum competencies
     let skillsList = [];
     programs.forEach(p => {
       if (Array.isArray(p.attainedSkills)) {
@@ -754,21 +794,65 @@ router.post('/career-match', auth, async (req, res) => {
       }
     });
 
+    if (programsTaken.length > 0) {
+      const progDocs = await Program.find({ name: { $in: programsTaken } }).select('name brief details competencies');
+      progDocs.forEach(d => {
+        if (d.brief) skillsList.push(d.brief);
+        if (d.details) skillsList.push(d.details);
+        if (Array.isArray(d.competencies)) skillsList.push(...d.competencies);
+      });
+    }
+
     if (alumni.jobTitle) skillsList.push(alumni.jobTitle);
     if (alumni.companyName) skillsList.push(alumni.companyName);
 
-    const hasTesda = programs.some(p => p.tesdaCertification && p.tesdaCertification !== 'None' && p.tesdaCertification !== 'N/A');
+    const PROGRAM_TO_BENCHMARK_MAP = {
+      'WEB PAGE DEVELOPMENT': 'it_dev',
+      'COMPUTER PROGRAMMING': 'it_dev',
+      'COMPUTER SYSTEM SERVICING': 'it_support',
+      'BASIC COMPUTER': 'it_support',
+      'BASIC ELECTRONICS': 'it_support',
+      'ARDUINO PROGRAMMING': 'it_support',
+      'COOKERY': 'culinary_chef',
+      'FOOD PROCESSING': 'culinary_chef',
+      'BREAD AND PASTRY PRODUCTION': 'baking_pastry',
+      'ADVANCE BAKING': 'baking_pastry',
+      'FOOD AND BEVERAGE SERVICES': 'fb_hospitality',
+      'BARTENDING': 'mixologist_bar',
+      'AUTOMOTIVE SERVICING': 'automotive_mech',
+      'MOTORCYCLE AND SMALL ENGINE SERVICING': 'automotive_mech',
+      'SHIELDED METAL ARC WELDING': 'welding_smaw',
+      'ELECTRICAL INSTALLATION AND MAINTENANCE': 'electrical_inst',
+      'MOTOR AND MOTOR CONTROL': 'electrical_inst',
+      'REFRIGERATION AND AIR - CONDITIONING SERVICES': 'hvac_r',
+      'GARMENTS AND FASHION DESIGN': 'garment_design',
+      'COMPUTER AIDED DESIGN W/ APPLICATION': 'cad_drafting',
+      'BASIC COMPUTER AIDED DESIGN W/ DRAFTING': 'cad_drafting'
+    };
+
+    let resolvedTargetId = (!target_career_title && target_career_id) ? target_career_id : null;
+    if (!target_career_title && !resolvedTargetId && programsTaken.length > 0) {
+      for (const p of programsTaken) {
+        if (PROGRAM_TO_BENCHMARK_MAP[p]) {
+          resolvedTargetId = PROGRAM_TO_BENCHMARK_MAP[p];
+          break;
+        }
+      }
+    }
+
+    const hasTesda = programs.some(p => p.tesdaCertification && p.tesdaCertification !== 'None' && p.tesdaCertification !== 'N/A') || 
+      Boolean(alumni.tesdaCertification && alumni.tesdaCertification !== 'None' && alumni.tesdaCertification !== 'N/A');
 
     const alumniSkillsStr = skillsList.length > 0 ? skillsList.join(', ') : programsTaken.join(', ');
 
     const pythonUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
     const matchRes = await axios.post(`${pythonUrl}/analytics/career-match`, {
       alumni_skills: alumniSkillsStr,
-      target_career_id: target_career_id || null,
+      target_career_id: resolvedTargetId,
       target_career_title: target_career_title || null,
       programs_taken: programsTaken,
       has_tesda: hasTesda
-    }, { timeout: 6000 });
+    }, { timeout: 15000 });
 
     res.json(matchRes.data);
   } catch (err) {

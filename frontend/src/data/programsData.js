@@ -29,7 +29,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Software development lifecycle and code versioning"
     ],
     toolsEquipment: ["Dual-Monitor PC Workstations", "Java IDEs (NetBeans / Eclipse / VS Code)", "MySQL / PostgreSQL", "Git / GitHub"],
-    careerOutcomes: ["Junior Software Developer", "Java Application Programmer", "Technical QA Specialist", "Database Associate"],
+    careerOutcomes: [
+      "Junior Software Developer",
+      "Java Application Programmer",
+      "Technical QA Specialist",
+      "Database Associate",
+      "Backend API Support Developer",
+      "Systems Analyst Trainee"
+    ],
     icon: "bi-code-slash"
   },
   {
@@ -48,7 +55,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Full web project deployment and live hosting configurations"
     ],
     toolsEquipment: ["Modern Web Browsers & DevTools", "VS Code Studio", "CSS Flexbox & Grid Engines", "Local Web Servers (Node/Apache)"],
-    careerOutcomes: ["Frontend Web Developer", "UI/UX Web Designer", "WordPress / Webflow Specialist", "Website Administrator"],
+    careerOutcomes: [
+      "Frontend Web Developer",
+      "UI/UX Web Designer",
+      "WordPress / Webflow Specialist",
+      "Website Administrator",
+      "E-Commerce Web Technician",
+      "Responsive Web Support Specialist"
+    ],
     icon: "bi-browser-edge"
   },
   {
@@ -67,7 +81,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Preventive maintenance and workplace safety compliance"
     ],
     toolsEquipment: ["Anti-Static Workbenches", "Digital Multimeters & Cable Testers", "Crimping Tools & Punch-Down Blocks", "LAN Hubs & Managed Switches"],
-    careerOutcomes: ["Computer Systems Technician", "IT Support Helpdesk Associate", "Network Cabling Installer", "Computer Repair Entrepreneur"],
+    careerOutcomes: [
+      "Computer Systems Technician",
+      "IT Support Helpdesk Associate",
+      "Network Cabling Installer",
+      "Computer Repair Entrepreneur",
+      "Desktop Hardware Field Engineer",
+      "Office LAN Support Specialist"
+    ],
     icon: "bi-motherboard"
   },
   {
@@ -86,7 +107,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Cloud storage, email protocols, and online collaboration etiquette"
     ],
     toolsEquipment: ["Personal Computer Terminals", "Office Suite (Word, Excel, PowerPoint)", "Typing Master Software", "Cloud Productivity Tools"],
-    careerOutcomes: ["Data Entry Specialist", "Administrative Office Assistant", "Virtual Assistant Associate", "Billing Clerk"],
+    careerOutcomes: [
+      "Data Entry Specialist",
+      "Administrative Office Assistant",
+      "Virtual Assistant Associate",
+      "Billing Clerk",
+      "Records Encoding Officer",
+      "Frontline Document Specialist"
+    ],
     icon: "bi-pc-display"
   },
   {
@@ -105,7 +133,14 @@ export const SOP_PROGRAMS_METADATA = [
       "3D solid modeling and rendering techniques"
     ],
     toolsEquipment: ["CAD Workstations & High-DPI Monitors", "Industry Standard CAD Software", "Large-Format Plotters", "Digitizer Tablets"],
-    careerOutcomes: ["Junior CAD Operator", "Architectural Draftsperson", "Engineering Assistant", "3D Modeler"],
+    careerOutcomes: [
+      "Junior CAD Operator",
+      "Architectural Draftsperson",
+      "Engineering Assistant",
+      "3D Modeler",
+      "BIM & CAD Detailer",
+      "Structural Blueprint Designer"
+    ],
     icon: "bi-pencil-square"
   },
   {
@@ -124,7 +159,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Preparation of standard technical submittal sheets"
     ],
     toolsEquipment: ["Drafting Tables & T-Squares", "CAD Software Terminals", "Precision Drawing Instruments", "Scale Rulers"],
-    careerOutcomes: ["Drafting Assistant", "Permit Drawing Aide", "Technical Estimator Trainee", "Junior Layout Artist"],
+    careerOutcomes: [
+      "Drafting Assistant",
+      "Permit Drawing Aide",
+      "Technical Estimator Trainee",
+      "Junior Layout Artist",
+      "Architectural Shop Drawing Aide",
+      "Survey Plotting Clerk"
+    ],
     icon: "bi-rulers"
   },
 
@@ -145,7 +187,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Non-destructive testing (NDT) inspection standards and weld flaw detection"
     ],
     toolsEquipment: ["Inverter & Transformer SMAW Machines", "Auto-Darkening Welding Helmets", "Angle Grinders & Chipping Hammers", "Oxy-Acetylene Torches"],
-    careerOutcomes: ["Structural Welder (Local/Overseas)", "Pipe Fabrication Welder", "Metal Shop Fabricator", "Shipyard Welder"],
+    careerOutcomes: [
+      "Structural Welder (Local/Overseas)",
+      "Pipe Fabrication Welder",
+      "Metal Shop Fabricator",
+      "Shipyard Welder",
+      "Construction Steel Welder",
+      "Heavy Equipment Repair Welder"
+    ],
     icon: "bi-fire"
   },
   {
@@ -164,7 +213,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Insulation resistance testing (megger) and ground fault diagnosis"
     ],
     toolsEquipment: ["Conduit Benders (Hickeys)", "Multimeters & Megohmmeters", "Wire Strippers & Fish Tapes", "Mockup Residential Cubicles"],
-    careerOutcomes: ["Licensed Master Electrician Trainee", "Building Maintenance Electrician", "Residential Wiring Contractor", "Electrical Estimator"],
+    careerOutcomes: [
+      "Licensed Master Electrician Trainee",
+      "Building Maintenance Electrician",
+      "Residential Wiring Contractor",
+      "Electrical Estimator",
+      "Commercial Panel Installer",
+      "Solar PV Wiring Technician"
+    ],
     icon: "bi-lightning-charge"
   },
   {
@@ -183,7 +239,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Troubleshooting electro-mechanical faults in industrial automation boards"
     ],
     toolsEquipment: ["Industrial Control Benches", "Magnetic Contactors & Timers", "3-Phase Induction Motors", "Tachometers & Clamp Meters"],
-    careerOutcomes: ["Industrial Automation Technician", "Motor Control Specialist", "Plant Electro-Mechanical Aide", "Factory Maintenance Crew"],
+    careerOutcomes: [
+      "Industrial Automation Technician",
+      "Motor Control Specialist",
+      "Plant Electro-Mechanical Aide",
+      "Factory Maintenance Crew",
+      "Rewinding & Starter Technician",
+      "Conveyor Controls Technician"
+    ],
     icon: "bi-gear-wide"
   },
   {
@@ -202,7 +265,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Split-type inverter and window-type air conditioning servicing"
     ],
     toolsEquipment: ["Manifold Gauge Sets", "Rotary Vacuum Pumps & Recovery Units", "Oxy-LPG Brazing Torches", "Flaring & Swaging Toolsets"],
-    careerOutcomes: ["HVAC-R Certified Technician", "Commercial Chiller Service Tech", "Appliance Service Shop Owner", "Cooling System Installer"],
+    careerOutcomes: [
+      "HVAC-R Certified Technician",
+      "Commercial Chiller Service Tech",
+      "Appliance Service Shop Owner",
+      "Cooling System Installer",
+      "Inverter Split-AC Specialist",
+      "Cold Storage Maintenance Tech"
+    ],
     icon: "bi-snow"
   },
   {
@@ -221,7 +291,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Power supply assembly and audio amplifier circuit diagnosis"
     ],
     toolsEquipment: ["Temperature-Controlled Soldering Stations", "Digital Oscilloscopes & Signal Generators", "Analog & Digital Multimeters", "PCB Etching & Drilling Benches"],
-    careerOutcomes: ["Consumer Electronics Technician", "Audio/Video Service Specialist", "PCB Assembly Operator", "Bench Repair Tech"],
+    careerOutcomes: [
+      "Consumer Electronics Technician",
+      "Audio/Video Service Specialist",
+      "PCB Assembly Operator",
+      "Bench Repair Tech",
+      "Appliance Board Diagnostic Tech",
+      "Smart Home Sensor Installer"
+    ],
     icon: "bi-cpu"
   },
 
@@ -242,7 +319,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Automotive starter, alternator, and chassis harness wiring"
     ],
     toolsEquipment: ["Engine Test Stands & Cranes", "Torque Wrenches & Micrometers", "Hydraulic Vehicle Lifts", "OBD2 Diagnostic Scanners"],
-    careerOutcomes: ["Certified Automotive Mechanic", "Underchassis Specialist", "Service Center Diagnostic Technician", "Fleet Maintenance Officer"],
+    careerOutcomes: [
+      "Certified Automotive Mechanic",
+      "Underchassis Specialist",
+      "Service Center Diagnostic Technician",
+      "Fleet Maintenance Officer",
+      "Auto Electrical & EFI Tech",
+      "Lube & Brake Bay Specialist"
+    ],
     icon: "bi-car-front"
   },
   {
@@ -261,7 +345,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Motorcycle charging system, CDI/ECU, and brake bleeding"
     ],
     toolsEquipment: ["Motorcycle Work Lifts", "Clutch & Flywheel Pullers", "Micrometer & Feeler Gauges", "Battery Load Testers"],
-    careerOutcomes: ["Motorcycle Master Mechanic", "Small Engine Repair Technician", "Motorcycle Dealership Service Crew", "Independent Shop Owner"],
+    careerOutcomes: [
+      "Motorcycle Master Mechanic",
+      "Small Engine Repair Technician",
+      "Motorcycle Dealership Service Crew",
+      "Independent Shop Owner",
+      "CVT & Scooter Tune-Up Specialist",
+      "Generator & Pump Mechanic"
+    ],
     icon: "bi-bicycle"
   },
 
@@ -282,7 +373,14 @@ export const SOP_PROGRAMS_METADATA = [
       "A la carte service timing, banquet kitchen operations, and gourmet plating"
     ],
     toolsEquipment: ["Commercial Range Stoves & Steamers", "Chef Knives & Stainless Steel Prep Stations", "Sous-vide & Convection Equipment", "Plateware & Serving Chafers"],
-    careerOutcomes: ["Line Cook / Commis Chef", "Restaurant Kitchen Supervisor", "Catering Kitchen Lead", "Culinary Entrepreneur"],
+    careerOutcomes: [
+      "Line Cook / Commis Chef",
+      "Restaurant Kitchen Supervisor",
+      "Catering Kitchen Lead",
+      "Culinary Entrepreneur",
+      "Hotel Hot Kitchen Chef",
+      "Commissary Prep Specialist"
+    ],
     icon: "bi-egg-fried"
   },
   {
@@ -301,7 +399,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Oven temperature management and commercial packaging standards"
     ],
     toolsEquipment: ["Heavy-Duty Deck & Convection Ovens", "Commercial Spiral Dough Mixers", "Proofing Cabinets & Dough Sheeters", "Pastry Tools & Piping Sets"],
-    careerOutcomes: ["Commercial Baker", "Pastry Cook", "Bakeshop Operations Lead", "Home Bakery Entrepreneur"],
+    careerOutcomes: [
+      "Commercial Baker",
+      "Pastry Cook",
+      "Bakeshop Operations Lead",
+      "Home Bakery Entrepreneur",
+      "Artisan Dough Specialist",
+      "Hotel Morning Bake Crew"
+    ],
     icon: "bi-pie-chart"
   },
   {
@@ -321,7 +426,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Event cake delivery protocols and high-end dessert pricing"
     ],
     toolsEquipment: ["Revolving Cake Turntables", "Fondant Extruders & Modeling Tools", "Airbrush Decorating Kits", "Precision Digital Scales"],
-    careerOutcomes: ["Custom Cake Designer", "Pastry Sous Chef", "Specialty Dessert Caterer", "Boutique Pastry Chef"],
+    careerOutcomes: [
+      "Custom Cake Designer",
+      "Pastry Sous Chef",
+      "Specialty Dessert Caterer",
+      "Boutique Pastry Chef",
+      "Confectionery & Chocolate Artisan",
+      "Hotel Garde Manger & Dessert Lead"
+    ],
     icon: "bi-cake2"
   },
   {
@@ -340,7 +452,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Guest relations, complaint resolution, and 5-star hospitality etiquette"
     ],
     toolsEquipment: ["Fine Dining Cutlery & Chinaware", "Room Service Gueridon Trolleys", "Wine Service Buckets & Decanters", "Banquet Tablecloths & Napkins"],
-    careerOutcomes: ["Dining Room Captain", "Hotel Banquet Server", "F&B Operations Associate", "Catering Operations Crew"],
+    careerOutcomes: [
+      "Dining Room Captain",
+      "Hotel Banquet Server",
+      "F&B Operations Associate",
+      "Catering Operations Crew",
+      "Restaurant Host / Sommelier Aide",
+      "Cruise Ship Dining Steward"
+    ],
     icon: "bi-cup-straw"
   },
   {
@@ -359,7 +478,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Working flair, bar stock replenishment, and cost control procedures"
     ],
     toolsEquipment: ["Stainless Steel Underbar Stations", "Boston Shakers & Hawthorn Strainers", "Glassware (Highball, Coupe, Collins, Rocks)", "Speed Pourers & Mudlers"],
-    careerOutcomes: ["Professional Bartender / Mixologist", "Beverage Bar Captain", "Cruise Ship Bar Crew", "Mobile Bar Entrepreneur"],
+    careerOutcomes: [
+      "Professional Bartender / Mixologist",
+      "Beverage Bar Captain",
+      "Cruise Ship Bar Crew",
+      "Mobile Bar Entrepreneur",
+      "Specialty Coffee & Mocktail Barista",
+      "Hotel Lounge Beverage Supervisor"
+    ],
     icon: "bi-tropical-storm"
   },
   {
@@ -378,7 +504,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Sterilization, hermetic canning, vacuum sealing, and nutrition labeling"
     ],
     toolsEquipment: ["Heavy-Duty Meat Grinders & Stuffers", "Electric Smokehouse Cabinets", "Vacuum Packaging Chambers", "Autoclave Retort Steamers"],
-    careerOutcomes: ["Food Processing Technician", "Meat Plant Quality Inspector", "Preserved Goods Producer", "Food Business Proprietor"],
+    careerOutcomes: [
+      "Food Processing Technician",
+      "Meat Plant Quality Inspector",
+      "Preserved Goods Producer",
+      "Food Business Proprietor",
+      "Canning & Thermal QA Aide",
+      "Cold-Chain Packaging Coordinator"
+    ],
     icon: "bi-box-seam"
   },
   {
@@ -397,7 +530,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Linen inventory management, fabric care, and housekeeping cart staging"
     ],
     toolsEquipment: ["Simulated Hotel Guestrooms", "Industrial Vacuum Cleaners", "Housekeeping Room Carts", "Linens, Pillows & Chemical Dispensers"],
-    careerOutcomes: ["Hotel Room Attendant", "Cruise Ship Housekeeping Crew", "Public Area Cleaner", "Executive Housekeeper Trainee"],
+    careerOutcomes: [
+      "Hotel Room Attendant",
+      "Cruise Ship Housekeeping Crew",
+      "Public Area Cleaner",
+      "Executive Housekeeper Trainee",
+      "Hotel Laundry & Linen Supervisor",
+      "Hospitality Stewarding Specialist"
+    ],
     icon: "bi-house-heart"
   },
 
@@ -418,7 +558,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Generation of balance sheets, income statements, and cash flow reports"
     ],
     toolsEquipment: ["Accounting Terminals", "Spreadsheet Accounting Templates", "Financial Calculators", "Tax & Ledger Ledgers"],
-    careerOutcomes: ["Certified Bookkeeper", "Accounts Payable/Receivable Clerk", "Audit Assistant", "Freelance Accounting Aide"],
+    careerOutcomes: [
+      "Certified Bookkeeper",
+      "Accounts Payable/Receivable Clerk",
+      "Audit Assistant",
+      "Freelance Accounting Aide",
+      "Payroll & Tax Compliance Associate",
+      "SME Financial Records Officer"
+    ],
     icon: "bi-journal-check"
   },
   {
@@ -437,7 +584,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Post-event financial reconciliations and client satisfaction surveys"
     ],
     toolsEquipment: ["Conference Facilities & Stage Setup", "Two-Way Radios & Headsets", "Event Management Software", "Floorplan Drafting Tools"],
-    careerOutcomes: ["Event Coordinator", "Wedding Planner Associate", "Corporate Function Organizer", "Exhibition Officer"],
+    careerOutcomes: [
+      "Event Coordinator",
+      "Wedding Planner Associate",
+      "Corporate Function Organizer",
+      "Exhibition Officer",
+      "Stage & Production Logistics Lead",
+      "Conventions & Banquets Officer"
+    ],
     icon: "bi-calendar-event"
   },
   {
@@ -456,7 +610,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Garment fitting, alteration techniques, and fashion embellishments"
     ],
     toolsEquipment: ["High-Speed Industrial Lockstitch Machines", "4-Thread Overlock (Edging) Machines", "Pattern Cutting Tables & Tailor Shears", "Dressmaker Forms & Mannequins"],
-    careerOutcomes: ["Professional Dressmaker / Tailor", "Garment Factory Sample Maker", "Fashion Atelier Assistant", "Clothing Brand Entrepreneur"],
+    careerOutcomes: [
+      "Professional Dressmaker / Tailor",
+      "Garment Factory Sample Maker",
+      "Fashion Atelier Assistant",
+      "Clothing Brand Entrepreneur",
+      "Pattern Grading Technician",
+      "Boutique Alterations Specialist"
+    ],
     icon: "bi-scissors"
   },
   {
@@ -475,7 +636,14 @@ export const SOP_PROGRAMS_METADATA = [
       "Draping protocols, professional hygiene, and client wellness assessment"
     ],
     toolsEquipment: ["Ergonomic Therapy Massage Beds", "Medicinal Glass Ventosa Cups", "Herbal Liniments & Essential Oils", "Thermal Draping Linens"],
-    careerOutcomes: ["Licensed Massage Therapist", "Spa Wellness Practitioner", "Resort Therapist (Local/Overseas)", "Independent Wellness Specialist"],
+    careerOutcomes: [
+      "Licensed Massage Therapist",
+      "Spa Wellness Practitioner",
+      "Resort Therapist (Local/Overseas)",
+      "Independent Wellness Specialist",
+      "Holistic Hilot Practitioner",
+      "Clinic Rehab Wellness Aide"
+    ],
     icon: "bi-heart-pulse-fill"
   },
   {
@@ -494,7 +662,31 @@ export const SOP_PROGRAMS_METADATA = [
       "Mass casualty triage (START method) and incident command simulations"
     ],
     toolsEquipment: ["Adult & Pediatric CPR Training Manikins", "AED Trainer Units", "Spine Boards & Kendrick Extrication Devices", "Trauma First Aid Jump Kits"],
-    careerOutcomes: ["Emergency Medical Technician (EMT)", "Disaster Response Officer (LGU)", "Industrial First Aider", "Ambulance Crew Member"],
+    careerOutcomes: [
+      "Emergency Medical Technician (EMT)",
+      "Disaster Response Officer (LGU)",
+      "Industrial First Aider",
+      "Ambulance Crew Member",
+      "Workplace Safety & BLS Marshal",
+      "Barangay DRRMO First Responder"
+    ],
     icon: "bi-shield-shaded"
   }
 ];
+
+/**
+ * Grouped career outcomes indexed cleanly by program for multi-select admin dropdowns and pickers.
+ */
+export const ALL_CAREER_PATHWAYS_BY_PROGRAM = SOP_PROGRAMS_METADATA.map((prog) => ({
+  programName: prog.name,
+  category: prog.category,
+  categoryLabel: prog.categoryLabel,
+  careers: Array.isArray(prog.careerOutcomes) ? prog.careerOutcomes : []
+}));
+
+/**
+ * Complete deduplicated flat catalog of all aligned vocational job titles across all 25 SOP tracks.
+ */
+export const ALL_CAREER_PATHWAY_OPTIONS = Array.from(
+  new Set(SOP_PROGRAMS_METADATA.flatMap((prog) => prog.careerOutcomes || []))
+).sort((a, b) => a.localeCompare(b));

@@ -6,6 +6,7 @@ import { Bar, Pie, Line } from 'react-chartjs-2';
 import toast, { Toaster } from 'react-hot-toast';
 import { PROGRAM_TO_TESDA_MAP } from './AlumniProfile';
 import { SOP_PROGRAMS_METADATA } from '../data/programsData';
+import CareerPathwaysPicker from '../components/dashboard/CareerPathwaysPicker';
 import { API_BASE_URL, ANALYTICS_BASE_URL, resolveFileUrl } from '../utils/api';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement, LineElement, PointElement);
@@ -26,7 +27,6 @@ const Dashboard = () => {
   const [mlError, setMlError] = useState(false);
   const [showDefenseStats, setShowDefenseStats] = useState(false);
 
-  // Filter States
   const [filterSearch, setFilterSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterForm, setFilterForm] = useState('');
@@ -39,15 +39,17 @@ const Dashboard = () => {
   const [analyticsYear, setAnalyticsYear] = useState('');
   const [analyticsSemester, setAnalyticsSemester] = useState('');
 
-  // Modal State
   const [selectedTestimonial, setSelectedTestimonial] = useState(null);
 
-  // Import State
   const fileInputRef = useRef(null);
   const [importLoading, setImportLoading] = useState(false);
+  const [importProgressText, setImportProgressText] = useState('');
+  const [importFileName, setImportFileName] = useState('');
+  const [unknownImportPrompt, setUnknownImportPrompt] = useState(null);
+  const [unknownResolutions, setUnknownResolutions] = useState({});
+  const [confirmDiscardLoss, setConfirmDiscardLoss] = useState(false);
   const [lastBatchId, setLastBatchId] = useState(localStorage.getItem('lastBatchId') || null);
 
-  // Announcements State
   const [announcements, setAnnouncements] = useState([]);
   const [showAnnouncementModal, setShowAnnouncementModal] = useState(false);
   const [announcementForm, setAnnouncementForm] = useState({ title: '', content: '', imagePath: '', actionLink: '' });
@@ -55,7 +57,6 @@ const Dashboard = () => {
   const [imageUploading, setImageUploading] = useState(false);
   const imageInputRef = useRef(null);
 
-  // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 20;
 
@@ -91,10 +92,11 @@ const Dashboard = () => {
     isActive: true
   });
   const [isEditingProgram, setIsEditingProgram] = useState(null);
+  const [deleteProgramTarget, setDeleteProgramTarget] = useState(null);
+  const [deletingProgram, setDeletingProgram] = useState(false);
   const [programImageUploading, setProgramImageUploading] = useState(false);
   const programImageInputRef = useRef(null);
 
-  // Verification Queue States
   const [pendingRegistrations, setPendingRegistrations] = useState([]);
   const [pendingLoading, setPendingLoading] = useState(false);
   const [inspectProofModal, setInspectProofModal] = useState(null);
@@ -102,19 +104,16 @@ const Dashboard = () => {
   const [rejectionReasonInput, setRejectionReasonInput] = useState('');
   const [actionProcessing, setActionProcessing] = useState(false);
 
-  // Employed History State
   const [employedHistoryList, setEmployedHistoryList] = useState([]);
   const [selectedCareerAlumni, setSelectedCareerAlumni] = useState(null);
   const [refreshingImpact, setRefreshingImpact] = useState(false);
   const [retrainingModel, setRetrainingModel] = useState(false);
   const [showRetrainModal, setShowRetrainModal] = useState(false);
 
-  // Multi-Select Batch Operations States
   const [selectedRegistryIds, setSelectedRegistryIds] = useState([]);
   const [selectedPendingIds, setSelectedPendingIds] = useState([]);
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
 
-  // Administrative Audit Log State
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [auditLogs, setAuditLogs] = useState([]);
   const [auditLoading, setAuditLoading] = useState(false);
@@ -139,7 +138,6 @@ const Dashboard = () => {
     }
   };
 
-  // Administrator Change Password States
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [changePasswordForm, setChangePasswordForm] = useState({
     currentPassword: '',
@@ -503,6 +501,45 @@ const Dashboard = () => {
     }
   };
 
+  const openEditProgramModal = (prog) => {
+    const metaProg = SOP_PROGRAMS_METADATA.find(
+      m => m.name?.trim().toUpperCase() === prog.name?.trim().toUpperCase()
+    );
+    const metaImgs = (Array.isArray(metaProg?.images) && metaProg.images.length > 0)
+      ? metaProg.images
+      : (prog.infographic ? [prog.infographic] : (metaProg?.infographic ? [metaProg.infographic] : []));
+    const progImgs = (Array.isArray(prog.images) && prog.images.length > 0) ? prog.images : metaImgs;
+    const primaryImg = prog.infographic || (progImgs[0] || '/assets/sop_infographics/35.png');
+    const progExpect = (Array.isArray(prog.whatToExpect) && prog.whatToExpect.length > 0)
+      ? prog.whatToExpect
+      : (Array.isArray(metaProg?.whatToExpect) ? metaProg.whatToExpect : []);
+    const progOutcomes = (Array.isArray(prog.careerOutcomes) && prog.careerOutcomes.length > 0)
+      ? prog.careerOutcomes
+      : (Array.isArray(metaProg?.careerOutcomes) ? metaProg.careerOutcomes : []);
+
+    setIsEditingProgram(prog);
+    setProgramForm({
+      name: prog.name,
+      defaultTesdaCert: prog.defaultTesdaCert || metaProg?.defaultTesdaCert || '',
+      brief: prog.brief || metaProg?.brief || '',
+      details: prog.details || metaProg?.details || '',
+      icon: prog.icon || metaProg?.icon || 'bi-book-half',
+      infographic: primaryImg,
+      images: progImgs,
+      imagesText: progImgs.join('\n'),
+      category: prog.category || metaProg?.category || 'services',
+      categoryLabel: (prog.categoryLabel && prog.categoryLabel.trim()) ? prog.categoryLabel : (metaProg?.categoryLabel || 'Business & Services'),
+      workshopType: prog.workshopType || metaProg?.workshopType || '',
+      trainingDuration: prog.trainingDuration || metaProg?.trainingDuration || '',
+      whatToExpect: progExpect,
+      whatToExpectText: progExpect.join('\n'),
+      careerOutcomes: progOutcomes,
+      careerOutcomesText: progOutcomes.join(', '),
+      isActive: prog.isActive !== undefined ? prog.isActive : true
+    });
+    setShowProgramModal(true);
+  };
+
   const handleSaveProgram = async (e) => {
     e.preventDefault();
     try {
@@ -537,9 +574,11 @@ const Dashboard = () => {
         whatToExpect: typeof programForm.whatToExpectText === 'string'
           ? programForm.whatToExpectText.split('\n').map(s => s.trim()).filter(Boolean)
           : (programForm.whatToExpect || []),
-        careerOutcomes: typeof programForm.careerOutcomesText === 'string'
-          ? programForm.careerOutcomesText.split(',').map(s => s.trim()).filter(Boolean)
-          : (programForm.careerOutcomes || [])
+        careerOutcomes: Array.isArray(programForm.careerOutcomes)
+          ? programForm.careerOutcomes
+          : (typeof programForm.careerOutcomesText === 'string'
+              ? programForm.careerOutcomesText.split(',').map(s => s.trim()).filter(Boolean)
+              : [])
       };
 
       if (isEditingProgram) {
@@ -555,6 +594,67 @@ const Dashboard = () => {
     } catch (err) {
       console.error(err);
       toast.error('Error saving program');
+    }
+  };
+
+  // Shared helper: resync programs catalog, registration metrics, registry, and ML impact leaderboard
+  const syncAllAdminData = async ({ includeRegistry = true, includeImpact = true } = {}) => {
+    const token = localStorage.getItem('token');
+    const authHeaders = { headers: { Authorization: `Bearer ${token}` } };
+
+    let metricsUrl = `${API_BASE_URL}/api/admin/metrics?`;
+    if (analyticsProgram) metricsUrl += `program=${encodeURIComponent(analyticsProgram)}&`;
+    if (analyticsYear) metricsUrl += `year=${encodeURIComponent(analyticsYear)}&`;
+    if (analyticsSemester) metricsUrl += `semester=${encodeURIComponent(analyticsSemester)}&`;
+
+    const requests = [
+      axios.get(metricsUrl, authHeaders),
+      axios.get(`${API_BASE_URL}/api/admin/programs`, authHeaders)
+    ];
+    if (includeRegistry) requests.push(axios.get(`${API_BASE_URL}/api/admin/registry`, authHeaders));
+    if (includeImpact) requests.push(axios.get(`${API_BASE_URL}/api/admin/impact-analytics`, authHeaders));
+
+    const results = await Promise.allSettled(requests);
+    if (results[0]?.status === 'fulfilled') setMetrics(results[0].value.data);
+    if (results[1]?.status === 'fulfilled') setProgramsList(results[1].value.data);
+
+    let idx = 2;
+    if (includeRegistry) {
+      if (results[idx]?.status === 'fulfilled') setRegistry(results[idx].value.data);
+      idx++;
+    }
+    if (includeImpact && results[idx]?.status === 'fulfilled' && results[idx].value.data) {
+      const impData = results[idx].value.data;
+      setModelDiagnostics(impData.modelDiagnostics);
+      const lb = impData.leaderboard || [];
+      setLeaderboard(lb);
+      if (lb.length > 0) setCompareProgA(prev => prev || lb[0].program_name);
+      if (lb.length > 1) setCompareProgB(prev => prev || lb[1].program_name);
+      setMlError(false);
+    }
+  };
+
+  const handleConfirmDeleteProgram = async () => {
+    if (!deleteProgramTarget) return;
+    setDeletingProgram(true);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.delete(`${API_BASE_URL}/api/admin/programs/${deleteProgramTarget._id}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const preserved = res.data?.preservedAlumniRecords || 0;
+      toast.success(
+        preserved > 0
+          ? `Deleted "${deleteProgramTarget.name}" (${preserved} historical alumni record(s) preserved).`
+          : `Deleted "${deleteProgramTarget.name}" from Programs Offered.`
+      );
+      setDeleteProgramTarget(null);
+      await syncAllAdminData({ includeRegistry: false, includeImpact: true });
+    } catch (err) {
+      console.error(err);
+      toast.error(err.response?.data?.message || 'Error deleting program');
+    } finally {
+      setDeletingProgram(false);
     }
   };
 
@@ -718,13 +818,20 @@ const Dashboard = () => {
     }
   };
 
-  const handleFileUpload = async (e) => {
-    const file = e.target.files[0];
+  const executeExcelImport = async (file, resolutionActions = null, stageText = '') => {
     if (!file) return;
 
+    setImportFileName(file.name);
+    setImportProgressText(
+      stageText || 'Parsing workbook and verifying all programs against the SOP catalog...'
+    );
     setImportLoading(true);
+
     const formData = new FormData();
     formData.append('file', file);
+    if (resolutionActions) {
+      formData.append('unknownProgramActions', JSON.stringify(resolutionActions));
+    }
 
     try {
       const res = await axios.post(`${API_BASE_URL}/api/admin/import-registry`, formData, {
@@ -733,36 +840,109 @@ const Dashboard = () => {
           'Content-Type': 'multipart/form-data'
         }
       });
-      toast.success(`Import Successful! ${res.data.imported} records imported, ${res.data.skipped} skipped.`);
+
+      if (res.data?.requiresProgramResolution) {
+        const initRules = {};
+        (res.data.unknownPrograms || []).forEach((u) => {
+          initRules[u.key] = {
+            action: 'create_historical',
+            targetProgramName: u.programName,
+            category: 'services',
+            defaultTesdaCert: 'None'
+          };
+        });
+        setUnknownResolutions(initRules);
+        setConfirmDiscardLoss(false);
+        setUnknownImportPrompt({ file, ...res.data });
+        toast('Unrecognized program(s) detected. Review before importing.', { icon: '⚠️' });
+        return;
+      }
+
+      setUnknownImportPrompt(null);
+      setImportProgressText('Refreshing registration metrics, registry, and ML impact analytics...');
+
+      const createdList = res.data?.createdPrograms || [];
+      const discardedCount = res.data?.discarded || 0;
+      const parts = [`${res.data.imported || 0} imported`];
+      if (discardedCount > 0) parts.push(`${discardedCount} discarded`);
+      if (res.data?.skipped > 0) parts.push(`${res.data.skipped} skipped`);
+
+      if (createdList.length > 0) {
+        toast.success(`Created Historical Program(s): ${createdList.join(', ')}. Import complete (${parts.join(', ')}).`, { duration: 5000 });
+      } else {
+        toast.success(`Import Complete: ${parts.join(', ')}.`);
+      }
 
       if (res.data.batchId) {
         setLastBatchId(res.data.batchId);
         localStorage.setItem('lastBatchId', res.data.batchId);
       }
-      // Refresh registry and metrics
-      const token = localStorage.getItem('token');
-      const metricsRes = await axios.get(`${API_BASE_URL}/api/admin/metrics`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const registryRes = await axios.get(`${API_BASE_URL}/api/admin/registry`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setMetrics(metricsRes.data);
-      setRegistry(registryRes.data);
-
+      await syncAllAdminData({ includeRegistry: true, includeImpact: true });
     } catch (err) {
       toast.error(`Import Failed: ${err.response?.data?.message || err.message || 'Please check the format.'}`);
       console.error(err);
     } finally {
       setImportLoading(false);
-      e.target.value = ''; // Reset input
+      setImportProgressText('');
+      setImportFileName('');
     }
+  };
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = ''; // Reset input immediately so same file can be re-selected
+    if (!file) return;
+    await executeExcelImport(
+      file,
+      null,
+      'Analyzing Excel workbook headers and verifying program tracks...'
+    );
+  };
+
+  const handleSubmitUnknownProgramResolution = async (e) => {
+    e.preventDefault();
+    if (!unknownImportPrompt?.file) return;
+
+    const entries = Object.entries(unknownResolutions || {});
+    const hasDiscard = entries.some(([, rule]) => rule.action === 'discard');
+    if (hasDiscard && !confirmDiscardLoss) {
+      toast.error('Please confirm the data-loss acknowledgement checkbox before discarding unrecognized rows.');
+      return;
+    }
+
+    const invalidCreate = entries.find(
+      ([, rule]) => rule.action === 'create_historical' && !(rule.targetProgramName || '').trim()
+    );
+    if (invalidCreate) {
+      toast.error('Please enter a valid program name for every Historical Program you choose to create.');
+      return;
+    }
+
+    const invalidMap = entries.find(
+      ([, rule]) => rule.action === 'map_existing' && !(rule.targetProgramName || '').trim()
+    );
+    if (invalidMap) {
+      toast.error('Please select an existing program target when mapping.');
+      return;
+    }
+
+    const fileToUpload = unknownImportPrompt.file;
+    setUnknownImportPrompt(null);
+    await executeExcelImport(
+      fileToUpload,
+      unknownResolutions,
+      hasDiscard
+        ? 'Applying resolution rules & importing validated alumni records...'
+        : 'Creating Historical Program(s) & importing alumni tracer records...'
+    );
   };
 
   const handleUndoImport = async () => {
     if (!lastBatchId) return;
     if (!window.confirm("Are you sure you want to completely undo the last import? All data from that batch will be permanently deleted.")) return;
 
+    setImportFileName(`Batch ${lastBatchId}`);
+    setImportProgressText('Reverting last Excel batch import...');
     setImportLoading(true);
     try {
       const token = localStorage.getItem('token');
@@ -773,22 +953,49 @@ const Dashboard = () => {
       setLastBatchId(null);
       localStorage.removeItem('lastBatchId');
 
-      // Refresh registry and metrics
-      const metricsRes = await axios.get(`${API_BASE_URL}/api/admin/metrics`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const registryRes = await axios.get(`${API_BASE_URL}/api/admin/registry`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setMetrics(metricsRes.data);
-      setRegistry(registryRes.data);
+      await syncAllAdminData({ includeRegistry: true, includeImpact: true });
     } catch (err) {
       toast.error('Error undoing import.');
       console.error(err);
     } finally {
       setImportLoading(false);
+      setImportProgressText('');
+      setImportFileName('');
     }
   };
+
+  const allSelectablePrograms = useMemo(() => {
+    const entryMap = new Map();
+    (programsList || []).forEach((p) => {
+      const name = (p?.name || '').trim();
+      if (!name) return;
+      entryMap.set(name.toUpperCase(), {
+        value: name,
+        label: p.isActive === false ? `${name} (Historical)` : name
+      });
+    });
+
+    const observedNames = [
+      ...(metrics?.distinctPrograms || []),
+      ...(metrics?.programDistribution || []).map((d) => d._id),
+      ...(leaderboard || []).map((l) => l.program_name),
+      ...(registry || []).flatMap((a) => (a.programs || []).map((p) => p.programTaken))
+    ];
+
+    observedNames.forEach((raw) => {
+      const clean = (raw || '').toString().trim();
+      if (!clean) return;
+      const upper = clean.toUpperCase();
+      if (!entryMap.has(upper)) {
+        entryMap.set(upper, {
+          value: clean,
+          label: `${clean} (Legacy Code)`
+        });
+      }
+    });
+
+    return Array.from(entryMap.values()).sort((a, b) => a.value.localeCompare(b.value));
+  }, [programsList, metrics?.distinctPrograms, metrics?.programDistribution, leaderboard, registry]);
 
   const availableYears = useMemo(() => {
     const yearsSet = new Set(metrics?.distinctYears || []);
@@ -1010,32 +1217,10 @@ const Dashboard = () => {
                   <div className="col-xl-4 col-md-4">
                     <label className="form-label small fw-semibold text-muted mb-1">Filter Program Metrics</label>
                     <select className="form-select form-select-sm filter-select" value={analyticsProgram} onChange={e => setAnalyticsProgram(e.target.value)}>
-                      <option value="">-- All Program Tracks --</option>
-                      <option value="ADVANCE BAKING">Advance Baking</option>
-                      <option value="AUTOMOTIVE SERVICING">Automotive Servicing</option>
-                      <option value="BARTENDING">Bartending</option>
-                      <option value="BASIC COMPUTER">Basic Computer</option>
-                      <option value="BASIC COMPUTER AIDED DESIGN W/ DRAFTING">Basic Computer Aided Design w/ Drafting</option>
-                      <option value="BASIC ELECTRONICS">Basic Electronics</option>
-                      <option value="BOOKKEEPING">Bookkeeping</option>
-                      <option value="BREAD AND PASTRY PRODUCTION">Bread and Pastry Production</option>
-                      <option value="COMPUTER AIDED DESIGN W/ APPLICATION">Computer Aided Design w/ Application</option>
-                      <option value="COMPUTER PROGRAMMING">Computer Programming</option>
-                      <option value="COMPUTER SYSTEM SERVICING">Computer System Servicing</option>
-                      <option value="COOKERY">Cookery</option>
-                      <option value="ELECTRICAL INSTALLATION AND MAINTENANCE">Electrical Installation and Maintenance</option>
-                      <option value="EMERGENCY SERVICES">Emergency Services</option>
-                      <option value="EVENTS MANAGEMENT">Events Management</option>
-                      <option value="FOOD AND BEVERAGE SERVICES">Food And Beverages Services</option>
-                      <option value="FOOD PROCESSING">Food Processing</option>
-                      <option value="GARMENTS AND FASHION DESIGN">Garments and Fashion Design</option>
-                      <option value="HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION">Household Services/ Housekeeping</option>
-                      <option value="MOTOR AND MOTOR CONTROL">Motor and Motor Control</option>
-                      <option value="MOTORCYCLE AND SMALL ENGINE SERVICING">Motorcycle Servicing</option>
-                      <option value="REFLEXOLOGY">Reflexology</option>
-                      <option value="REFRIGERATION AND AIR - CONDITIONING SERVICES">RAC Services</option>
-                      <option value="SHIELDED METAL ARC WELDING">SMAW</option>
-                      <option value="WEB PAGE DEVELOPMENT">Web page Development</option>
+                      <option value="">-- All Program Tracks ({allSelectablePrograms.length}) --</option>
+                      {allSelectablePrograms.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
                     </select>
                   </div>
                   <div className="col-xl-3 col-md-3 col-sm-6">
@@ -1089,7 +1274,6 @@ const Dashboard = () => {
               </div>
 
               <div className="row g-4 mb-4">
-                {/* Placeholders for Charts */}
                 <div className="col-xl-8">
                   <div className="card glass-card animate-fade-up metric-card shadow-sm p-4">
                     <div className="d-flex align-items-center justify-content-between mb-3">
@@ -1098,7 +1282,6 @@ const Dashboard = () => {
                       <span className="small text-muted fw-normal d-inline d-lg-none"><i className="bi bi-card-list me-1"></i>Card breakdown</span>
                     </div>
 
-                    {/* Desktop: Horizontal Bar Chart */}
                     <div className="chart-horizontal-scroll d-none d-lg-block" style={{ width: '100%', overflowX: 'auto', overflowY: 'hidden', backgroundColor: '#f8fafc', paddingBottom: '12px' }}>
                       {loading || !metrics ? (
                         <div className="d-flex align-items-center justify-content-center" style={{ height: '320px' }}><span className="text-muted">Loading chart...</span></div>
@@ -1125,7 +1308,6 @@ const Dashboard = () => {
                       )}
                     </div>
 
-                    {/* Mobile: Responsive Vertical Cards */}
                     <div className="d-block d-lg-none">
                       {loading || !metrics ? (
                         <div className="d-flex align-items-center justify-content-center py-4"><span className="text-muted">Loading metrics...</span></div>
@@ -1323,7 +1505,6 @@ const Dashboard = () => {
                     <i className="bi bi-clock-history me-2"></i>Recent Employed Alumni Career Placements ({employedHistoryList.length})
                   </span>
                 </div>
-                {/* Desktop: Horizontal Scroll Table */}
                 <div className="table-responsive chart-horizontal-scroll rounded border d-none d-lg-block" style={{ maxHeight: '360px', overflowY: 'auto' }}>
                   <table className="table table-hover align-middle mb-0 text-nowrap" style={{ minWidth: '850px' }}>
                     <thead className="table-light sticky-top" style={{ zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
@@ -1418,7 +1599,6 @@ const Dashboard = () => {
                   </table>
                 </div>
 
-                {/* Mobile: Responsive Placement Cards */}
                 <div className="d-block d-lg-none" style={{ maxHeight: '420px', overflowY: 'auto' }}>
                   {employedHistoryList.length > 0 ? (
                     <div className="d-flex flex-column gap-2">
@@ -1507,7 +1687,6 @@ const Dashboard = () => {
                 <div className="col-12">
                   <div className="card impact-hero-card p-4 p-md-4 mb-2 shadow-lg position-relative" style={{ borderRadius: '20px' }}>
                     <div className="row align-items-center g-4">
-                      {/* Left Column: Model Overview & Clean Dynamic Weights */}
                       <div className="col-lg-6 col-12">
                         <div className="d-flex align-items-center gap-2 mb-2 flex-wrap">
                           <span className="badge rounded-pill d-inline-flex align-items-center gap-2 px-3 py-1" style={{ backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.35)', fontSize: '0.75rem' }}>
@@ -1574,7 +1753,6 @@ const Dashboard = () => {
                         </div>
                       </div>
 
-                      {/* Right Column: 4 Minimal Metric Tiles (Badges revealed on hover only) */}
                       <div className="col-lg-6 col-12">
                         <div className="row g-2">
                           {/* CV Accuracy */}
@@ -1642,7 +1820,6 @@ const Dashboard = () => {
                       </div>
                     </div>
 
-                    {/* Collapsible Dropdown Arrow Bar */}
                     <div className="mt-3 pt-3 border-top border-secondary border-opacity-20 d-flex justify-content-between align-items-center flex-wrap gap-2">
                       <button
                         type="button"
@@ -1743,6 +1920,12 @@ const Dashboard = () => {
                                 <div className="d-flex align-items-center gap-2 mb-1.5 flex-wrap">
                                   <span className={`badge ${index === 0 ? 'bg-warning text-dark' : 'bg-light text-secondary border'}`}>Rank #{index + 1}</span>
                                   <span className="badge bg-primary-subtle text-primary border small">{prog.impact_tier || (prog.mcpii_score >= 68 ? 'Tier 1: High Impact' : 'Tier 2: Core Track')}</span>
+                                  {prog.catalog_status === 'historical' && (
+                                    <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle small">Historical Track</span>
+                                  )}
+                                  {prog.catalog_status === 'legacy_unregistered' && (
+                                    <span className="badge bg-secondary-subtle text-secondary border small">Legacy Code Record</span>
+                                  )}
                                   {prog.emp_delta !== undefined && (
                                     <span className={`badge ${prog.emp_delta >= 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'} small`}>
                                       <i className={`bi ${prog.emp_delta >= 0 ? 'bi-arrow-up-right' : 'bi-arrow-down-right'} me-1`}></i>
@@ -1758,7 +1941,6 @@ const Dashboard = () => {
                               </div>
                             </div>
 
-                            {/* Comparative Summary Pill */}
                             {prog.comparative_summary && (
                               <div className="p-2.5 rounded-3 bg-light border border-light small text-dark my-3 fw-medium" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
                                 <i className="bi bi-bullseye text-danger me-2"></i>
@@ -1766,7 +1948,6 @@ const Dashboard = () => {
                               </div>
                             )}
 
-                            {/* 4-Pillar MCPII Decomposition Bar */}
                             <div className="p-2.5 rounded-3 bg-light border border-light mb-3">
                               <div className="d-flex justify-content-between align-items-center mb-1.5 small fw-bold text-dark" style={{ fontSize: '0.75rem' }}>
                                 <span><i className="bi bi-pie-chart-fill text-primary me-1"></i>Multi-Criteria Component Weighting</span>
@@ -1874,33 +2055,10 @@ const Dashboard = () => {
                   <div className="col-xl-2 col-md-4 col-sm-6">
                     <label className="form-label small fw-semibold text-muted mb-1">Program</label>
                     <select className="form-select form-select-sm filter-select" value={filterProgram} onChange={e => setFilterProgram(e.target.value)}>
-                      <option value="">-- All Programs --</option>
-                      <option value="ARDUINO PROGRAMMING">Arduino Programming</option>
-                      <option value="ADVANCE BAKING">Advance Baking</option>
-                      <option value="AUTOMOTIVE SERVICING">Automotive Servicing</option>
-                      <option value="BARTENDING">Bartending</option>
-                      <option value="BASIC COMPUTER">Basic Computer</option>
-                      <option value="BASIC COMPUTER AIDED DESIGN W/ DRAFTING">Basic Computer Aided Design w/ Drafting</option>
-                      <option value="BASIC ELECTRONICS">Basic Electronics</option>
-                      <option value="BOOKKEEPING">Bookkeeping</option>
-                      <option value="BREAD AND PASTRY PRODUCTION">Bread and Pastry Production</option>
-                      <option value="COMPUTER AIDED DESIGN W/ APPLICATION">Computer Aided Design w/ Application</option>
-                      <option value="COMPUTER PROGRAMMING">Computer Programming</option>
-                      <option value="COMPUTER SYSTEM SERVICING">Computer System Servicing</option>
-                      <option value="COOKERY">Cookery</option>
-                      <option value="ELECTRICAL INSTALLATION AND MAINTENANCE">Electrical Installation and Maintenance</option>
-                      <option value="EMERGENCY SERVICES">Emergency Services</option>
-                      <option value="EVENTS MANAGEMENT">Events Management</option>
-                      <option value="FOOD AND BEVERAGE SERVICES">Food And Beverages Services</option>
-                      <option value="FOOD PROCESSING">Food Processing</option>
-                      <option value="GARMENTS AND FASHION DESIGN">Garments and Fashion Design</option>
-                      <option value="HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION">Household Services/ Housekeeping</option>
-                      <option value="MOTOR AND MOTOR CONTROL">Motor and Motor Control</option>
-                      <option value="MOTORCYCLE AND SMALL ENGINE SERVICING">Motorcycle Servicing</option>
-                      <option value="REFLEXOLOGY">Reflexology</option>
-                      <option value="REFRIGERATION AND AIR - CONDITIONING SERVICES">RAC Services</option>
-                      <option value="SHIELDED METAL ARC WELDING">SMAW</option>
-                      <option value="WEB PAGE DEVELOPMENT">Web page Development</option>
+                      <option value="">-- All Programs ({allSelectablePrograms.length}) --</option>
+                      {allSelectablePrograms.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
                     </select>
                   </div>
                   <div className="col-xl-2 col-md-3 col-sm-6">
@@ -1914,8 +2072,17 @@ const Dashboard = () => {
                   </div>
                   <div className="col-xl-3 col-md-5 col-12 d-flex gap-1 justify-content-end">
                     <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".xlsx, .xls, .csv" onChange={handleFileUpload} />
-                    <button type="button" onClick={() => fileInputRef.current.click()} disabled={importLoading} className="btn btn-sm btn-outline-success flex-fill fw-semibold" title="Import from Excel">
-                      {importLoading ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> : <><i className="bi bi-file-earmark-excel-fill me-2"></i>Import</>}
+                    <button type="button" onClick={() => fileInputRef.current.click()} disabled={importLoading} className="btn btn-sm btn-outline-success flex-fill fw-semibold d-inline-flex align-items-center justify-content-center" title="Import from Excel">
+                      {importLoading ? (
+                        <>
+                          <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                          <span>Importing...</span>
+                        </>
+                      ) : (
+                        <>
+                          <i className="bi bi-file-earmark-excel-fill me-2"></i>Import
+                        </>
+                      )}
                     </button>
                     {lastBatchId && (
                       <button type="button" onClick={handleUndoImport} disabled={importLoading} className="btn btn-sm btn-danger flex-fill fw-semibold" title="Undo Last Import">
@@ -1939,7 +2106,6 @@ const Dashboard = () => {
 
                 return (
                   <div className="card glass-card animate-fade-up table-card shadow-sm border-0 overflow-hidden">
-                    {/* Desktop: Full Multi-Column Registry Table */}
                     <div className="table-responsive chart-horizontal-scroll d-none d-lg-block" style={{ overflowX: 'auto' }}>
                       <table className="table table-hover align-middle mb-0 text-nowrap" style={{ minWidth: '1200px' }}>
                         <thead className="table-light text-secondary">
@@ -2051,7 +2217,7 @@ const Dashboard = () => {
                                       alumni.programs.map((prog, idx) => (
                                         <div key={idx} style={{ height: '28px' }} className="d-flex align-items-center">
                                           {prog.tesdaCertification && prog.tesdaCertification !== 'None' ? (
-                                            <span className="badge bg-primary text-white rounded-pill px-2 py-1 small">{prog.tesdaCertification}</span>
+                                            <span className="badge text-white rounded-pill px-2 py-1 small" style={{ backgroundColor: '#881337' }}>{prog.tesdaCertification}</span>
                                           ) : (
                                             <span className="text-muted small opacity-50 ps-2">—</span>
                                           )}
@@ -2106,9 +2272,7 @@ const Dashboard = () => {
                       </table>
                     </div>
 
-                    {/* Mobile: Responsive Stacked Registry Cards */}
                     <div className="d-block d-lg-none p-3">
-                      {/* Mobile Select All Bar */}
                       <div className="d-flex align-items-center justify-content-between p-2.5 mb-3 bg-light rounded-3 border">
                         <div className="form-check d-flex align-items-center gap-2 mb-0">
                           <input
@@ -2137,7 +2301,6 @@ const Dashboard = () => {
                         )}
                       </div>
 
-                      {/* Mobile Card List */}
                       <div className="d-flex flex-column gap-3">
                         {currentRegistry.length > 0 ? (
                           currentRegistry.map(alumni => (
@@ -2145,7 +2308,6 @@ const Dashboard = () => {
                               key={alumni._id}
                               className={`card p-3 rounded-3 shadow-sm border ${selectedRegistryIds.includes(alumni._id) ? 'border-warning bg-warning bg-opacity-10' : 'bg-white'}`}
                             >
-                              {/* Card Header */}
                               <div className="d-flex align-items-center justify-content-between mb-2">
                                 <div className="d-flex align-items-center gap-2 overflow-hidden me-2">
                                   <input
@@ -2181,7 +2343,6 @@ const Dashboard = () => {
                                 </span>
                               </div>
 
-                              {/* Card Body Info */}
                               <div className="small text-muted mb-2">
                                 <div className="d-flex align-items-center gap-2 text-dark text-truncate mb-1">
                                   <i className="bi bi-envelope text-secondary"></i>
@@ -2205,7 +2366,7 @@ const Dashboard = () => {
                                             <i className="bi bi-calendar3 me-1"></i>{prog.yearGraduated} {prog.semester && prog.semester !== 'N/A' ? `(${prog.semester})` : ''}
                                           </span>
                                           {prog.tesdaCertification && prog.tesdaCertification !== 'None' && (
-                                            <span className="badge bg-primary text-white rounded-pill px-2 py-0.5" style={{ fontSize: '0.68rem' }}>
+                                            <span className="badge text-white rounded-pill px-2 py-0.5" style={{ backgroundColor: '#881337', fontSize: '0.68rem' }}>
                                               <i className="bi bi-award me-1"></i>{prog.tesdaCertification}
                                             </span>
                                           )}
@@ -2244,7 +2405,6 @@ const Dashboard = () => {
                                 )}
                               </div>
 
-                              {/* Card Actions */}
                               {alumni.username !== 'admin' && (
                                 <div className="d-flex justify-content-end gap-2 pt-2 border-top">
                                   {alumni.employmentStatus === 'Employed' && (
@@ -2424,7 +2584,6 @@ const Dashboard = () => {
               </div>
 
               <div className="card glass-card animate-fade-up shadow-sm border-0 bg-white">
-                {/* Desktop: Programs Table */}
                 <div className="table-responsive d-none d-md-block">
                   <table className="table table-hover align-middle mb-0">
                     <thead className="table-light">
@@ -2487,6 +2646,12 @@ const Dashboard = () => {
                                     {prog.careerOutcomes.length} careers
                                   </span>
                                 )}
+                                {prog.enrolledCount > 0 && (
+                                  <span className="badge bg-light text-dark border" style={{ fontSize: '0.72rem' }}>
+                                    <i className="bi bi-people me-1 text-danger"></i>
+                                    {prog.enrolledCount} record{prog.enrolledCount === 1 ? '' : 's'}
+                                  </span>
+                                )}
                               </div>
                             </td>
                             <td>
@@ -2504,40 +2669,27 @@ const Dashboard = () => {
                               {prog.isActive ? (
                                 <span className="badge bg-success bg-opacity-10 text-success border border-success">Active</span>
                               ) : (
-                                <span className="badge bg-secondary bg-opacity-10 text-secondary border border-secondary">Disabled</span>
+                                <span className="badge bg-warning bg-opacity-15 text-warning-emphasis border border-warning">Historical / Archived</span>
                               )}
                             </td>
                             <td className="text-center pe-4">
-                              <button
-                                onClick={() => {
-                                  setIsEditingProgram(prog);
-                                  const progExpect = Array.isArray(prog.whatToExpect) ? prog.whatToExpect : [];
-                                  const progOutcomes = Array.isArray(prog.careerOutcomes) ? prog.careerOutcomes : [];
-                                  setProgramForm({
-                                    name: prog.name,
-                                    defaultTesdaCert: prog.defaultTesdaCert || '',
-                                    brief: prog.brief || '',
-                                    details: prog.details || '',
-                                    icon: prog.icon || 'bi-book-half',
-                                    infographic: primaryImg,
-                                    images: progImgs,
-                                    imagesText: progImgs.join('\n'),
-                                    category: prog.category || 'services',
-                                    categoryLabel: prog.categoryLabel || 'Business & Services',
-                                    workshopType: prog.workshopType || '',
-                                    trainingDuration: prog.trainingDuration || '',
-                                    whatToExpect: progExpect,
-                                    whatToExpectText: progExpect.join('\n'),
-                                    careerOutcomes: progOutcomes,
-                                    careerOutcomesText: progOutcomes.join(', '),
-                                    isActive: prog.isActive !== undefined ? prog.isActive : true
-                                  });
-                                  setShowProgramModal(true);
-                                }}
-                                className="btn btn-sm btn-outline-primary px-3 rounded-pill fw-semibold"
-                              >
-                                <i className="bi bi-pencil-square me-2"></i>Edit &amp; Poster
-                              </button>
+                              <div className="d-inline-flex align-items-center justify-content-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditProgramModal(prog)}
+                                  className="btn btn-sm btn-outline-primary px-3 rounded-pill fw-semibold"
+                                >
+                                  <i className="bi bi-pencil-square me-2"></i>Edit &amp; Poster
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteProgramTarget(prog)}
+                                  className="btn btn-sm btn-outline-danger px-2.5 rounded-pill fw-semibold"
+                                  title="Delete Program"
+                                >
+                                  <i className="bi bi-trash3"></i>
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -2549,7 +2701,6 @@ const Dashboard = () => {
                   </table>
                 </div>
 
-                {/* Mobile: Programs Card List */}
                 <div className="d-block d-md-none p-3">
                   {programsList.length > 0 ? (
                     <div className="d-flex flex-column gap-3">
@@ -2580,7 +2731,7 @@ const Dashboard = () => {
                                   {prog.isActive ? (
                                     <span className="badge bg-success bg-opacity-10 text-success border border-success" style={{ fontSize: '0.65rem' }}>Active</span>
                                   ) : (
-                                    <span className="badge bg-secondary bg-opacity-10 text-secondary border border-secondary" style={{ fontSize: '0.65rem' }}>Disabled</span>
+                                    <span className="badge bg-warning bg-opacity-15 text-warning-emphasis border border-warning" style={{ fontSize: '0.65rem' }}>Historical</span>
                                   )}
                                 </div>
                                 <span className="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-2 py-0.5 rounded-pill mb-1" style={{ fontSize: '0.68rem' }}>
@@ -2595,7 +2746,7 @@ const Dashboard = () => {
 
                             <div className="d-flex flex-wrap gap-1.5 align-items-center mb-3">
                               {prog.defaultTesdaCert && prog.defaultTesdaCert !== 'None' && (
-                                <span className="badge bg-primary text-white rounded-pill px-2 py-0.5" style={{ fontSize: '0.68rem' }}>
+                                <span className="badge text-white rounded-pill px-2 py-0.5" style={{ backgroundColor: '#881337', fontSize: '0.68rem' }}>
                                   <i className="bi bi-award me-1"></i>{prog.defaultTesdaCert}
                                 </span>
                               )}
@@ -2612,39 +2763,31 @@ const Dashboard = () => {
                                   <i className="bi bi-mortarboard me-1 text-success"></i>{prog.whatToExpect.length} skills
                                 </span>
                               )}
+                              {prog.enrolledCount > 0 && (
+                                <span className="badge bg-light text-dark border px-2 py-0.5" style={{ fontSize: '0.68rem' }}>
+                                  <i className="bi bi-people me-1 text-danger"></i>{prog.enrolledCount} records
+                                </span>
+                              )}
                             </div>
 
-                            <button
-                              onClick={() => {
-                                setIsEditingProgram(prog);
-                                const progExpect = Array.isArray(prog.whatToExpect) ? prog.whatToExpect : [];
-                                const progOutcomes = Array.isArray(prog.careerOutcomes) ? prog.careerOutcomes : [];
-                                setProgramForm({
-                                  name: prog.name,
-                                  defaultTesdaCert: prog.defaultTesdaCert || '',
-                                  brief: prog.brief || '',
-                                  details: prog.details || '',
-                                  icon: prog.icon || 'bi-book-half',
-                                  infographic: primaryImg,
-                                  images: progImgs,
-                                  imagesText: progImgs.join('\n'),
-                                  category: prog.category || 'services',
-                                  categoryLabel: prog.categoryLabel || 'Business & Services',
-                                  workshopType: prog.workshopType || '',
-                                  trainingDuration: prog.trainingDuration || '',
-                                  whatToExpect: progExpect,
-                                  whatToExpectText: progExpect.join('\n'),
-                                  careerOutcomes: progOutcomes,
-                                  careerOutcomesText: progOutcomes.join(', '),
-                                  isActive: prog.isActive !== undefined ? prog.isActive : true
-                                });
-                                setShowProgramModal(true);
-                              }}
-                              className="btn btn-outline-primary btn-sm w-100 rounded-pill py-2 fw-semibold"
-                              style={{ fontSize: '0.8rem' }}
-                            >
-                              <i className="bi bi-pencil-square me-2"></i>Edit &amp; Manage Poster
-                            </button>
+                            <div className="d-flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openEditProgramModal(prog)}
+                                className="btn btn-outline-primary btn-sm flex-grow-1 rounded-pill py-2 fw-semibold"
+                                style={{ fontSize: '0.8rem' }}
+                              >
+                                <i className="bi bi-pencil-square me-2"></i>Edit &amp; Manage Poster
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteProgramTarget(prog)}
+                                className="btn btn-outline-danger btn-sm rounded-pill px-3 py-2 fw-semibold"
+                                title="Delete Program"
+                              >
+                                <i className="bi bi-trash3"></i>
+                              </button>
+                            </div>
                           </div>
                         );
                       })}
@@ -2659,7 +2802,6 @@ const Dashboard = () => {
             </div>
           )}
 
-          {/* TAB 5: INSTITUTIONAL VERIFICATION QUEUE */}
           {activeTab === 'approvals' && (
             <div className="tab-pane fade show active" role="tabpanel">
               <div className="card glass-card shadow-sm p-4 rounded-4 mb-4">
@@ -2697,7 +2839,6 @@ const Dashboard = () => {
                   </div>
                 ) : (
                   <>
-                    {/* Desktop: Verification Queue Table */}
                     <div className="table-responsive d-none d-md-block">
                       <table className="table table-hover align-middle mb-0">
                         <thead className="table-light text-secondary small text-uppercase">
@@ -2817,7 +2958,6 @@ const Dashboard = () => {
                       </table>
                     </div>
 
-                    {/* Mobile: Verification Queue Cards */}
                     <div className="d-block d-md-none mt-2">
                       {/* Select All Bar */}
                       <div className="d-flex align-items-center justify-content-between p-2.5 mb-3 bg-light rounded-3 border">
@@ -2952,7 +3092,6 @@ const Dashboard = () => {
         </div>
       </div>
 
-      
       {/* Dynamic Model Retraining Modal (MLOps) */}
       {showRetrainModal && (
         <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)', zIndex: 1060 }} data-bs-backdrop="static">
@@ -3041,7 +3180,6 @@ const Dashboard = () => {
             className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
             style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
           >
-            {/* Modal Header */}
             <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
               <div className="d-flex align-items-center gap-2.5">
                 <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
@@ -3060,7 +3198,6 @@ const Dashboard = () => {
               ></button>
             </div>
 
-            {/* Modal Form */}
             <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
               {changePasswordError && (
                 <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
@@ -3300,7 +3437,6 @@ const Dashboard = () => {
               </div>
               <form onSubmit={handleSaveProgram}>
                 <div className="modal-body py-4">
-                  {/* Immersion Multi-Image Carousel & Poster Gallery Section */}
                   {(() => {
                     const currentImgs = typeof programForm.imagesText === 'string'
                       ? programForm.imagesText.split('\n').map(s => s.trim()).filter(Boolean)
@@ -3448,7 +3584,6 @@ const Dashboard = () => {
                     </div>
                   </div>
 
-                  {/* Domain Category, Workshop Facility, and Training Duration */}
                   <div className="row g-3 mt-1">
                     <div className="col-md-4">
                       <label className="form-label fw-bold text-secondary mb-1">Domain Category</label>
@@ -3517,7 +3652,6 @@ const Dashboard = () => {
                     <textarea className="form-control" rows="3" required value={programForm.details} onChange={e => setProgramForm({ ...programForm, details: e.target.value })} placeholder="E.g., Master core programming languages..." />
                   </div>
 
-                  {/* Hands-on Competencies ("What You Master & Practice") */}
                   <div className="mt-3">
                     <label className="form-label fw-bold text-secondary d-flex justify-content-between align-items-center mb-1">
                       <span>Hands-on Competencies &amp; Practice ("What You Master")</span>
@@ -3536,22 +3670,21 @@ const Dashboard = () => {
                   </div>
 
                   {/* Target Career Pathways */}
-                  <div className="mt-3">
-                    <label className="form-label fw-bold text-secondary d-flex justify-content-between align-items-center mb-1">
-                      <span>Target Career Pathways (Alumni Employment Outcomes)</span>
-                      <small className="text-muted fw-normal">Comma-separated</small>
-                    </label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      value={programForm.careerOutcomesText || ''}
-                      onChange={e => setProgramForm({ ...programForm, careerOutcomesText: e.target.value })}
-                      placeholder="E.g., Junior Web Developer, QA Specialist, Database Administrator, Tech Support Specialist"
-                    />
-                    <div className="form-text small text-muted">
-                      Renders as career tags inside the program inspection modal.
-                    </div>
-                  </div>
+                  <CareerPathwaysPicker
+                    programName={programForm.name}
+                    value={
+                      Array.isArray(programForm.careerOutcomes)
+                        ? programForm.careerOutcomes
+                        : (typeof programForm.careerOutcomesText === 'string'
+                            ? programForm.careerOutcomesText.split(',').map(s => s.trim()).filter(Boolean)
+                            : [])
+                    }
+                    onChange={(nextCareers) => setProgramForm(prev => ({
+                      ...prev,
+                      careerOutcomes: nextCareers,
+                      careerOutcomesText: nextCareers.join(', ')
+                    }))}
+                  />
 
                   <div className="mt-3">
                     <label className="form-label fw-bold text-dark d-block mb-1">Program Status</label>
@@ -3672,7 +3805,6 @@ const Dashboard = () => {
         </div>
       )}
 
-      {/* Selected Career History Modal */}
       {selectedCareerAlumni && (
         <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
           <div className="modal-dialog modal-dialog-centered modal-lg mx-2 mx-sm-auto" onClick={(e) => e.stopPropagation()}>
@@ -3713,7 +3845,6 @@ const Dashboard = () => {
                   </div>
                 </div>
 
-                {/* Desktop: History Table */}
                 <div className="table-responsive rounded border mb-2 d-none d-md-block">
                   <table className="table table-striped table-hover align-middle mb-0">
                     <thead className="table-light">
@@ -3762,7 +3893,6 @@ const Dashboard = () => {
                   </table>
                 </div>
 
-                {/* Mobile: Career History Cards */}
                 <div className="d-block d-md-none mb-3">
                   <div className="d-flex flex-column gap-2.5">
                     {selectedCareerAlumni.employmentHistory && selectedCareerAlumni.employmentHistory.length > 0 ? (
@@ -3811,193 +3941,6 @@ const Dashboard = () => {
                 <button type="button" className="btn btn-secondary btn-sm px-4 fw-medium" onClick={() => setSelectedCareerAlumni(null)}>Close</button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Administrator Change Password Modal */}
-      {showChangePasswordModal && (
-        <div
-          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
-          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
-        >
-          <div
-            className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
-            style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
-          >
-            {/* Modal Header */}
-            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
-              <div className="d-flex align-items-center gap-2.5">
-                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
-                  <i className="bi bi-shield-lock-fill text-warning fs-5"></i>
-                </div>
-                <div>
-                  <h5 className="modal-title fw-bold m-0 text-white">Change Admin Password</h5>
-                  <p className="text-white-50 small m-0" style={{ fontSize: '0.78rem' }}>Updating credentials for: <strong>{adminUser}</strong></p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn-close btn-close-white"
-                onClick={() => setShowChangePasswordModal(false)}
-                aria-label="Close"
-              ></button>
-            </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
-              {changePasswordError && (
-                <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
-                  <i className="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                  <span>{changePasswordError}</span>
-                </div>
-              )}
-
-              {/* Current Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">Current Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-key-fill"></i></span>
-                  <input
-                    type={showCurrentPass ? 'text' : 'password'}
-                    className="form-control"
-                    placeholder="Enter current password"
-                    required
-                    value={changePasswordForm.currentPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowCurrentPass(!showCurrentPass)}
-                    tabIndex={-1}
-                    title={showCurrentPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showCurrentPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-              </div>
-
-              {/* New Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">New Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-lock-fill"></i></span>
-                  <input
-                    type={showNewPass ? 'text' : 'password'}
-                    className="form-control"
-                    placeholder="Min 8 chars, 1 uppercase & 1 number"
-                    required
-                    value={changePasswordForm.newPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowNewPass(!showNewPass)}
-                    tabIndex={-1}
-                    title={showNewPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showNewPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-
-                {/* Password Criteria Checklist */}
-                <div className="bg-light p-2 rounded-3 border mt-2 small">
-                  <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.74rem' }}>
-                    <span className={changePasswordForm.newPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${changePasswordForm.newPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
-                    </span>
-                    <span className={/[A-Z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[A-Z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
-                    </span>
-                    <span className={/[a-z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[a-z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
-                    </span>
-                    <span className={/[0-9]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[0-9]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Confirm New Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">Confirm New Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-shield-lock-fill"></i></span>
-                  <input
-                    type={showConfirmPass ? 'text' : 'password'}
-                    className={`form-control ${
-                      changePasswordForm.confirmPassword
-                        ? changePasswordForm.newPassword === changePasswordForm.confirmPassword
-                          ? 'is-valid'
-                          : 'is-invalid'
-                        : ''
-                    }`}
-                    placeholder="Re-enter new password"
-                    required
-                    value={changePasswordForm.confirmPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowConfirmPass(!showConfirmPass)}
-                    tabIndex={-1}
-                    title={showConfirmPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showConfirmPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-              </div>
-
-              {/* Real-time Match Indicator */}
-              {changePasswordForm.confirmPassword && (
-                <div className="mb-3">
-                  {changePasswordForm.newPassword === changePasswordForm.confirmPassword ? (
-                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#065f46', fontSize: '0.8rem' }}>
-                      <i className="bi bi-check-circle-fill text-success"></i>
-                      <span className="fw-semibold">Passwords match! Ready to update.</span>
-                    </div>
-                  ) : (
-                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#991b1b', fontSize: '0.8rem' }}>
-                      <i className="bi bi-x-circle-fill text-danger"></i>
-                      <span>Passwords do not match yet.</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Actions */}
-              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
-                <button
-                  type="button"
-                  className="btn btn-secondary px-3"
-                  onClick={() => setShowChangePasswordModal(false)}
-                  disabled={changePasswordLoading}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-danger px-4 fw-bold d-inline-flex align-items-center gap-1.5"
-                  disabled={changePasswordLoading}
-                >
-                  {changePasswordLoading ? (
-                    <>
-                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                      <span>Updating...</span>
-                    </>
-                  ) : (
-                    <>
-                      <i className="bi bi-check-circle-fill"></i>
-                      <span>Update Password</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
@@ -4073,193 +4016,6 @@ const Dashboard = () => {
         </div>
       )}
 
-      {/* Administrator Change Password Modal */}
-      {showChangePasswordModal && (
-        <div
-          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
-          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
-        >
-          <div
-            className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
-            style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
-          >
-            {/* Modal Header */}
-            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
-              <div className="d-flex align-items-center gap-2.5">
-                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
-                  <i className="bi bi-shield-lock-fill text-warning fs-5"></i>
-                </div>
-                <div>
-                  <h5 className="modal-title fw-bold m-0 text-white">Change Admin Password</h5>
-                  <p className="text-white-50 small m-0" style={{ fontSize: '0.78rem' }}>Updating credentials for: <strong>{adminUser}</strong></p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn-close btn-close-white"
-                onClick={() => setShowChangePasswordModal(false)}
-                aria-label="Close"
-              ></button>
-            </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
-              {changePasswordError && (
-                <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
-                  <i className="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                  <span>{changePasswordError}</span>
-                </div>
-              )}
-
-              {/* Current Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">Current Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-key-fill"></i></span>
-                  <input
-                    type={showCurrentPass ? 'text' : 'password'}
-                    className="form-control"
-                    placeholder="Enter current password"
-                    required
-                    value={changePasswordForm.currentPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowCurrentPass(!showCurrentPass)}
-                    tabIndex={-1}
-                    title={showCurrentPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showCurrentPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-              </div>
-
-              {/* New Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">New Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-lock-fill"></i></span>
-                  <input
-                    type={showNewPass ? 'text' : 'password'}
-                    className="form-control"
-                    placeholder="Min 8 chars, 1 uppercase & 1 number"
-                    required
-                    value={changePasswordForm.newPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowNewPass(!showNewPass)}
-                    tabIndex={-1}
-                    title={showNewPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showNewPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-
-                {/* Password Criteria Checklist */}
-                <div className="bg-light p-2 rounded-3 border mt-2 small">
-                  <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.74rem' }}>
-                    <span className={changePasswordForm.newPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${changePasswordForm.newPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
-                    </span>
-                    <span className={/[A-Z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[A-Z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
-                    </span>
-                    <span className={/[a-z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[a-z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
-                    </span>
-                    <span className={/[0-9]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[0-9]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Confirm New Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">Confirm New Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-shield-lock-fill"></i></span>
-                  <input
-                    type={showConfirmPass ? 'text' : 'password'}
-                    className={`form-control ${
-                      changePasswordForm.confirmPassword
-                        ? changePasswordForm.newPassword === changePasswordForm.confirmPassword
-                          ? 'is-valid'
-                          : 'is-invalid'
-                        : ''
-                    }`}
-                    placeholder="Re-enter new password"
-                    required
-                    value={changePasswordForm.confirmPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowConfirmPass(!showConfirmPass)}
-                    tabIndex={-1}
-                    title={showConfirmPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showConfirmPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-              </div>
-
-              {/* Real-time Match Indicator */}
-              {changePasswordForm.confirmPassword && (
-                <div className="mb-3">
-                  {changePasswordForm.newPassword === changePasswordForm.confirmPassword ? (
-                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#065f46', fontSize: '0.8rem' }}>
-                      <i className="bi bi-check-circle-fill text-success"></i>
-                      <span className="fw-semibold">Passwords match! Ready to update.</span>
-                    </div>
-                  ) : (
-                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#991b1b', fontSize: '0.8rem' }}>
-                      <i className="bi bi-x-circle-fill text-danger"></i>
-                      <span>Passwords do not match yet.</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Actions */}
-              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
-                <button
-                  type="button"
-                  className="btn btn-secondary px-3"
-                  onClick={() => setShowChangePasswordModal(false)}
-                  disabled={changePasswordLoading}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-danger px-4 fw-bold d-inline-flex align-items-center gap-1.5"
-                  disabled={changePasswordLoading}
-                >
-                  {changePasswordLoading ? (
-                    <>
-                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                      <span>Updating...</span>
-                    </>
-                  ) : (
-                    <>
-                      <i className="bi bi-check-circle-fill"></i>
-                      <span>Update Password</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* Reject Registration Modal */}
       {rejectModalAlumni && (
         <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} data-bs-backdrop="static" data-bs-keyboard="false">
@@ -4302,193 +4058,6 @@ const Dashboard = () => {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Administrator Change Password Modal */}
-      {showChangePasswordModal && (
-        <div
-          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
-          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
-        >
-          <div
-            className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
-            style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
-          >
-            {/* Modal Header */}
-            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
-              <div className="d-flex align-items-center gap-2.5">
-                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
-                  <i className="bi bi-shield-lock-fill text-warning fs-5"></i>
-                </div>
-                <div>
-                  <h5 className="modal-title fw-bold m-0 text-white">Change Admin Password</h5>
-                  <p className="text-white-50 small m-0" style={{ fontSize: '0.78rem' }}>Updating credentials for: <strong>{adminUser}</strong></p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn-close btn-close-white"
-                onClick={() => setShowChangePasswordModal(false)}
-                aria-label="Close"
-              ></button>
-            </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
-              {changePasswordError && (
-                <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
-                  <i className="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                  <span>{changePasswordError}</span>
-                </div>
-              )}
-
-              {/* Current Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">Current Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-key-fill"></i></span>
-                  <input
-                    type={showCurrentPass ? 'text' : 'password'}
-                    className="form-control"
-                    placeholder="Enter current password"
-                    required
-                    value={changePasswordForm.currentPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowCurrentPass(!showCurrentPass)}
-                    tabIndex={-1}
-                    title={showCurrentPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showCurrentPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-              </div>
-
-              {/* New Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">New Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-lock-fill"></i></span>
-                  <input
-                    type={showNewPass ? 'text' : 'password'}
-                    className="form-control"
-                    placeholder="Min 8 chars, 1 uppercase & 1 number"
-                    required
-                    value={changePasswordForm.newPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowNewPass(!showNewPass)}
-                    tabIndex={-1}
-                    title={showNewPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showNewPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-
-                {/* Password Criteria Checklist */}
-                <div className="bg-light p-2 rounded-3 border mt-2 small">
-                  <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.74rem' }}>
-                    <span className={changePasswordForm.newPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${changePasswordForm.newPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
-                    </span>
-                    <span className={/[A-Z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[A-Z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
-                    </span>
-                    <span className={/[a-z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[a-z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
-                    </span>
-                    <span className={/[0-9]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[0-9]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Confirm New Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">Confirm New Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-shield-lock-fill"></i></span>
-                  <input
-                    type={showConfirmPass ? 'text' : 'password'}
-                    className={`form-control ${
-                      changePasswordForm.confirmPassword
-                        ? changePasswordForm.newPassword === changePasswordForm.confirmPassword
-                          ? 'is-valid'
-                          : 'is-invalid'
-                        : ''
-                    }`}
-                    placeholder="Re-enter new password"
-                    required
-                    value={changePasswordForm.confirmPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowConfirmPass(!showConfirmPass)}
-                    tabIndex={-1}
-                    title={showConfirmPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showConfirmPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-              </div>
-
-              {/* Real-time Match Indicator */}
-              {changePasswordForm.confirmPassword && (
-                <div className="mb-3">
-                  {changePasswordForm.newPassword === changePasswordForm.confirmPassword ? (
-                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#065f46', fontSize: '0.8rem' }}>
-                      <i className="bi bi-check-circle-fill text-success"></i>
-                      <span className="fw-semibold">Passwords match! Ready to update.</span>
-                    </div>
-                  ) : (
-                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#991b1b', fontSize: '0.8rem' }}>
-                      <i className="bi bi-x-circle-fill text-danger"></i>
-                      <span>Passwords do not match yet.</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Actions */}
-              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
-                <button
-                  type="button"
-                  className="btn btn-secondary px-3"
-                  onClick={() => setShowChangePasswordModal(false)}
-                  disabled={changePasswordLoading}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-danger px-4 fw-bold d-inline-flex align-items-center gap-1.5"
-                  disabled={changePasswordLoading}
-                >
-                  {changePasswordLoading ? (
-                    <>
-                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                      <span>Updating...</span>
-                    </>
-                  ) : (
-                    <>
-                      <i className="bi bi-check-circle-fill"></i>
-                      <span>Update Password</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
@@ -4644,7 +4213,6 @@ const Dashboard = () => {
             className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
             style={{ maxWidth: '960px', width: '100%', maxHeight: '88vh' }}
           >
-            {/* Modal Header */}
             <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)' }}>
               <div className="d-flex align-items-center gap-3">
                 <div className="rounded-circle bg-white bg-opacity-10 p-2 d-flex align-items-center justify-content-center" style={{ width: '42px', height: '42px' }}>
@@ -4662,7 +4230,6 @@ const Dashboard = () => {
               ></button>
             </div>
 
-            {/* Modal Body */}
             <div className="p-4 overflow-auto flex-grow-1">
               {auditLoading ? (
                 <div className="text-center py-5">
@@ -4677,7 +4244,6 @@ const Dashboard = () => {
                 </div>
               ) : (
                 <>
-                  {/* Desktop: Audit Logs Table */}
                   <div className="table-responsive d-none d-md-block">
                     <table className="table table-hover align-middle mb-0 text-nowrap" style={{ fontSize: '0.85rem' }}>
                       <thead className="table-light text-secondary">
@@ -4734,7 +4300,6 @@ const Dashboard = () => {
                     </table>
                   </div>
 
-                  {/* Mobile: Audit Logs Cards */}
                   <div className="d-block d-md-none">
                     <div className="d-flex flex-column gap-2.5">
                       {auditLogs.map((log) => {
@@ -4780,7 +4345,6 @@ const Dashboard = () => {
               )}
             </div>
 
-            {/* Modal Footer with Pagination */}
             <div className="p-3 bg-light border-top d-flex justify-content-between align-items-center">
               <div className="small text-muted">
                 Page <strong>{auditPage}</strong> of <strong>{auditTotalPages || 1}</strong>
@@ -4815,379 +4379,372 @@ const Dashboard = () => {
         </div>
       )}
 
-      {/* Administrator Change Password Modal */}
-      {showChangePasswordModal && (
+      {/* --- DELETE PROGRAM CONFIRMATION MODAL --- */}
+      {deleteProgramTarget && (
         <div
           className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
-          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
+          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.72)', backdropFilter: 'blur(6px)' }}
         >
-          <div
-            className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
-            style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
-          >
-            {/* Modal Header */}
-            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
-              <div className="d-flex align-items-center gap-2.5">
-                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
-                  <i className="bi bi-shield-lock-fill text-warning fs-5"></i>
+          <div className="bg-white rounded-4 shadow-lg overflow-hidden animate-fade-up" style={{ maxWidth: '500px', width: '100%' }}>
+            <div className="p-4 border-bottom d-flex align-items-center justify-content-between bg-danger bg-opacity-10">
+              <div className="d-flex align-items-center gap-3">
+                <div className="rounded-circle bg-danger text-white d-flex align-items-center justify-content-center" style={{ width: '40px', height: '40px' }}>
+                  <i className="bi bi-trash3-fill fs-5"></i>
                 </div>
                 <div>
-                  <h5 className="modal-title fw-bold m-0 text-white">Change Admin Password</h5>
-                  <p className="text-white-50 small m-0" style={{ fontSize: '0.78rem' }}>Updating credentials for: <strong>{adminUser}</strong></p>
+                  <h5 className="fw-bold text-dark m-0">Delete Program Entry</h5>
+                  <small className="text-muted">Remove from Programs Offered catalog</small>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-close"
+                disabled={deletingProgram}
+                onClick={() => setDeleteProgramTarget(null)}
+              ></button>
+            </div>
+            <div className="p-4">
+              <p className="text-dark mb-3">
+                Are you sure you want to delete <strong>{deleteProgramTarget.name}</strong>?
+              </p>
+              <div className="d-flex flex-wrap gap-2 mb-3">
+                <span className={`badge ${deleteProgramTarget.isActive ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle'}`}>
+                  {deleteProgramTarget.isActive ? 'Active Program' : 'Historical / Archived Program'}
+                </span>
+                {deleteProgramTarget.enrolledCount > 0 && (
+                  <span className="badge bg-light text-dark border">
+                    {deleteProgramTarget.enrolledCount} linked graduate record(s)
+                  </span>
+                )}
+              </div>
+              {deleteProgramTarget.enrolledCount > 0 ? (
+                <div className="alert alert-warning small mb-0">
+                  <i className="bi bi-shield-check me-2"></i>
+                  Existing graduate tracer records ({deleteProgramTarget.enrolledCount}) will <strong>not</strong> be deleted; they remain preserved as historical data in Registration Metrics, Impact Diagnostics, and Leaderboard.
+                </div>
+              ) : (
+                <p className="text-muted small mb-0">
+                  This removes the curriculum entry and its poster configuration from Programs Offered.
+                </p>
+              )}
+            </div>
+            <div className="p-3 bg-light border-top d-flex justify-content-end gap-2">
+              <button
+                type="button"
+                className="btn btn-outline-secondary fw-semibold px-4"
+                disabled={deletingProgram}
+                onClick={() => setDeleteProgramTarget(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger fw-bold px-4 d-inline-flex align-items-center gap-2"
+                disabled={deletingProgram}
+                onClick={handleConfirmDeleteProgram}
+              >
+                {deletingProgram ? (
+                  <>
+                    <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <i className="bi bi-trash3-fill"></i>
+                    <span>Delete Program</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- EXCEL IMPORT UNKNOWN PROGRAM RESOLUTION MODAL --- */}
+      {unknownImportPrompt && (
+        <div
+          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
+          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.78)', backdropFilter: 'blur(6px)' }}
+        >
+          <div
+            className="bg-white rounded-4 shadow-lg overflow-hidden animate-fade-up d-flex flex-column"
+            style={{ maxWidth: '820px', width: '100%', maxHeight: '90vh' }}
+          >
+            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #7f1d1d 0%, #991b1b 100%)' }}>
+              <div className="d-flex align-items-center gap-3">
+                <div className="rounded-circle bg-white bg-opacity-15 d-flex align-items-center justify-content-center" style={{ width: '44px', height: '44px' }}>
+                  <i className="bi bi-exclamation-triangle-fill text-warning fs-5"></i>
+                </div>
+                <div>
+                  <h5 className="fw-bold m-0 text-white">Unrecognized Program(s) Detected in Excel</h5>
+                  <small className="text-white-50">
+                    {unknownImportPrompt.file?.name} &bull; Action required before committing records
+                  </small>
                 </div>
               </div>
               <button
                 type="button"
                 className="btn-close btn-close-white"
-                onClick={() => setShowChangePasswordModal(false)}
-                aria-label="Close"
+                onClick={() => setUnknownImportPrompt(null)}
               ></button>
             </div>
 
-            {/* Modal Form */}
-            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
-              {changePasswordError && (
-                <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
-                  <i className="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                  <span>{changePasswordError}</span>
-                </div>
-              )}
-
-              {/* Current Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">Current Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-key-fill"></i></span>
-                  <input
-                    type={showCurrentPass ? 'text' : 'password'}
-                    className="form-control"
-                    placeholder="Enter current password"
-                    required
-                    value={changePasswordForm.currentPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowCurrentPass(!showCurrentPass)}
-                    tabIndex={-1}
-                    title={showCurrentPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showCurrentPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-              </div>
-
-              {/* New Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">New Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-lock-fill"></i></span>
-                  <input
-                    type={showNewPass ? 'text' : 'password'}
-                    className="form-control"
-                    placeholder="Min 8 chars, 1 uppercase and 1 number"
-                    required
-                    value={changePasswordForm.newPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowNewPass(!showNewPass)}
-                    tabIndex={-1}
-                    title={showNewPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showNewPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-
-                {/* Password Criteria Checklist */}
-                <div className="bg-light p-2 rounded-3 border mt-2 small">
-                  <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.74rem' }}>
-                    <span className={changePasswordForm.newPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${changePasswordForm.newPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
-                    </span>
-                    <span className={/[A-Z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[A-Z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
-                    </span>
-                    <span className={/[a-z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[a-z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
-                    </span>
-                    <span className={/[0-9]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[0-9]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
-                    </span>
+            <form onSubmit={handleSubmitUnknownProgramResolution} className="d-flex flex-column overflow-hidden flex-grow-1">
+              <div className="p-4 overflow-auto flex-grow-1">
+                <div className="alert alert-warning border-warning-subtle d-flex gap-3 align-items-start mb-3">
+                  <i className="bi bi-archive-fill fs-4 text-warning-emphasis flex-shrink-0 mt-0.5"></i>
+                  <div className="small">
+                    <div className="fw-bold text-dark mb-1">Protect Historical Graduate Data Before Import</div>
+                    <div>
+                      The spreadsheet contains <strong>{unknownImportPrompt.unknownPrograms?.length || 0} unrecognized program(s)</strong> affecting{' '}
+                      <strong>{unknownImportPrompt.unknownRowsCount || 0} row(s)</strong> (alongside {unknownImportPrompt.knownRowsCount || 0} known row(s)).
+                      You can archive them as <strong>Historical Programs</strong> (recommended &mdash; keeps them readable in Metrics, Impact Diagnostics, and Leaderboard without showing in active enrollment), map them to an existing track, or explicitly discard them.
+                    </div>
                   </div>
                 </div>
+
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+                  <span className="small fw-bold text-secondary text-uppercase">Quick Batch Decision</span>
+                  <div className="d-flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-success fw-semibold"
+                      onClick={() => {
+                        const updated = {};
+                        (unknownImportPrompt.unknownPrograms || []).forEach((u) => {
+                          updated[u.key] = {
+                            ...(unknownResolutions[u.key] || {}),
+                            action: 'create_historical',
+                            targetProgramName: (unknownResolutions[u.key]?.targetProgramName || u.programName),
+                            category: unknownResolutions[u.key]?.category || 'services',
+                            defaultTesdaCert: unknownResolutions[u.key]?.defaultTesdaCert || 'None'
+                          };
+                        });
+                        setUnknownResolutions(updated);
+                        setConfirmDiscardLoss(false);
+                      }}
+                    >
+                      <i className="bi bi-archive me-1"></i>Archive All as Historical Programs
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-danger fw-semibold"
+                      onClick={() => {
+                        const updated = {};
+                        (unknownImportPrompt.unknownPrograms || []).forEach((u) => {
+                          updated[u.key] = {
+                            ...(unknownResolutions[u.key] || {}),
+                            action: 'discard'
+                          };
+                        });
+                        setUnknownResolutions(updated);
+                      }}
+                    >
+                      <i className="bi bi-trash3 me-1"></i>Discard All Unknown Rows
+                    </button>
+                  </div>
+                </div>
+
+                <div className="d-flex flex-column gap-3">
+                  {(unknownImportPrompt.unknownPrograms || []).map((u) => {
+                    const rule = unknownResolutions[u.key] || {
+                      action: 'create_historical',
+                      targetProgramName: u.programName,
+                      category: 'services',
+                      defaultTesdaCert: 'None'
+                    };
+                    const setRule = (patch) => {
+                      setUnknownResolutions((prev) => ({
+                        ...prev,
+                        [u.key]: { ...rule, ...patch }
+                      }));
+                    };
+
+                    return (
+                      <div key={u.key} className="p-3 rounded-3 border bg-light">
+                        <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                          <div>
+                            <div className="d-flex align-items-center gap-2 flex-wrap">
+                              <span className="badge bg-dark text-white px-2.5 py-1">{u.programName}</span>
+                              <span className="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                {u.rowCount} row{u.rowCount === 1 ? '' : 's'}
+                              </span>
+                            </div>
+                            {Array.isArray(u.sampleAlumni) && u.sampleAlumni.length > 0 && (
+                              <small className="text-muted d-block mt-1">
+                                Sample records: {u.sampleAlumni.join(', ')}
+                              </small>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="btn-group btn-group-sm w-100 mb-3" role="group">
+                          <button
+                            type="button"
+                            className={`btn fw-semibold ${rule.action === 'create_historical' ? 'btn-success text-white' : 'btn-outline-secondary bg-white'}`}
+                            onClick={() => setRule({ action: 'create_historical', targetProgramName: rule.targetProgramName || u.programName })}
+                          >
+                            <i className="bi bi-archive-fill me-1"></i>Create Historical Program
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn fw-semibold ${rule.action === 'map_existing' ? 'btn-primary text-white' : 'btn-outline-secondary bg-white'}`}
+                            onClick={() => setRule({
+                              action: 'map_existing',
+                              targetProgramName: unknownImportPrompt.existingPrograms?.find(p => p.name === rule.targetProgramName)?.name || (unknownImportPrompt.existingPrograms?.[0]?.name || '')
+                            })}
+                          >
+                            <i className="bi bi-link-45deg me-1"></i>Map to Existing
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn fw-semibold ${rule.action === 'discard' ? 'btn-danger text-white' : 'btn-outline-secondary bg-white'}`}
+                            onClick={() => setRule({ action: 'discard' })}
+                          >
+                            <i className="bi bi-trash3-fill me-1"></i>Discard Rows
+                          </button>
+                        </div>
+
+                        {rule.action === 'create_historical' && (
+                          <div className="row g-2 bg-white p-2.5 rounded border">
+                            <div className="col-md-5">
+                              <label className="form-label small fw-semibold text-secondary mb-1">Historical Program Name</label>
+                              <input
+                                type="text"
+                                className="form-control form-control-sm"
+                                required
+                                value={rule.targetProgramName || ''}
+                                onChange={(e) => setRule({ targetProgramName: e.target.value })}
+                                placeholder="e.g. SOP_NC"
+                              />
+                            </div>
+                            <div className="col-md-3">
+                              <label className="form-label small fw-semibold text-secondary mb-1">Category</label>
+                              <select
+                                className="form-select form-select-sm"
+                                value={rule.category || 'services'}
+                                onChange={(e) => setRule({ category: e.target.value })}
+                              >
+                                <option value="services">Business &amp; Services</option>
+                                <option value="it">IT &amp; CAD Design</option>
+                                <option value="industrial">Industrial Trades</option>
+                                <option value="automotive">Automotive &amp; Engines</option>
+                                <option value="culinary">Culinary &amp; Hospitality</option>
+                              </select>
+                            </div>
+                            <div className="col-md-4">
+                              <label className="form-label small fw-semibold text-secondary mb-1">Default TESDA Cert</label>
+                              <input
+                                type="text"
+                                className="form-control form-control-sm"
+                                value={rule.defaultTesdaCert ?? 'None'}
+                                onChange={(e) => setRule({ defaultTesdaCert: e.target.value })}
+                                placeholder="None or NC Level"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {rule.action === 'map_existing' && (
+                          <div className="bg-white p-2.5 rounded border">
+                            <label className="form-label small fw-semibold text-secondary mb-1">Select Existing Program Target</label>
+                            <select
+                              className="form-select form-select-sm"
+                              required
+                              value={rule.targetProgramName || ''}
+                              onChange={(e) => setRule({ targetProgramName: e.target.value })}
+                            >
+                              <option value="">-- Choose Existing Catalog Program --</option>
+                              {(unknownImportPrompt.existingPrograms || []).map((ep) => (
+                                <option key={ep._id || ep.name} value={ep.name}>
+                                  {ep.name}{ep.isActive === false ? ' (Historical)' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
+                        {rule.action === 'discard' && (
+                          <div className="alert alert-danger py-2 px-3 small mb-0">
+                            <i className="bi bi-exclamation-octagon-fill me-2"></i>
+                            Warning: All <strong>{u.rowCount}</strong> historical alumni row(s) under <strong>{u.programName}</strong> will be permanently discarded and omitted from the registry.
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {Object.values(unknownResolutions).some((r) => r?.action === 'discard') && (
+                  <div className="form-check mt-3 p-3 rounded-3 bg-danger bg-opacity-10 border border-danger border-opacity-25">
+                    <input
+                      className="form-check-input ms-0 me-2"
+                      type="checkbox"
+                      id="confirmDiscardHistoricalLoss"
+                      checked={confirmDiscardLoss}
+                      onChange={(e) => setConfirmDiscardLoss(e.target.checked)}
+                    />
+                    <label className="form-check-label small fw-semibold text-danger" htmlFor="confirmDiscardHistoricalLoss">
+                      I understand that discarding unrecognized rows excludes historical alumni data, and I explicitly confirm skipping them.
+                    </label>
+                  </div>
+                )}
               </div>
 
-              {/* Confirm New Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">Confirm New Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-shield-lock-fill"></i></span>
-                  <input
-                    type={showConfirmPass ? 'text' : 'password'}
-                    className={`form-control ${
-                      changePasswordForm.confirmPassword
-                        ? changePasswordForm.newPassword === changePasswordForm.confirmPassword
-                          ? 'is-valid'
-                          : 'is-invalid'
-                        : ''
-                    }`}
-                    placeholder="Re-enter new password"
-                    required
-                    value={changePasswordForm.confirmPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
-                  />
+              <div className="p-3 bg-light border-top d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2">
+                <small className="text-muted">
+                  Historical programs created here are marked <strong>Archived (isActive: false)</strong> and included across all analytics.
+                </small>
+                <div className="d-flex gap-2">
                   <button
                     type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowConfirmPass(!showConfirmPass)}
-                    tabIndex={-1}
-                    title={showConfirmPass ? 'Hide password' : 'Show password'}
+                    className="btn btn-outline-secondary fw-semibold px-4"
+                    onClick={() => setUnknownImportPrompt(null)}
                   >
-                    <i className={`bi ${showConfirmPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
+                    Cancel Import
+                  </button>
+                  <button type="submit" className="btn btn-success fw-bold px-4">
+                    <i className="bi bi-check2-circle me-2"></i>Apply &amp; Import Excel
                   </button>
                 </div>
-              </div>
-
-              {/* Real-time Match Indicator */}
-              {changePasswordForm.confirmPassword && (
-                <div className="mb-3">
-                  {changePasswordForm.newPassword === changePasswordForm.confirmPassword ? (
-                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#065f46', fontSize: '0.8rem' }}>
-                      <i className="bi bi-check-circle-fill text-success"></i>
-                      <span className="fw-semibold">Passwords match! Ready to update.</span>
-                    </div>
-                  ) : (
-                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#991b1b', fontSize: '0.8rem' }}>
-                      <i className="bi bi-x-circle-fill text-danger"></i>
-                      <span>Passwords do not match yet.</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Actions */}
-              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
-                <button
-                  type="button"
-                  className="btn btn-secondary px-3"
-                  onClick={() => setShowChangePasswordModal(false)}
-                  disabled={changePasswordLoading}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-danger px-4 fw-bold d-inline-flex align-items-center gap-1.5"
-                  disabled={changePasswordLoading}
-                >
-                  {changePasswordLoading ? (
-                    <>
-                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                      <span>Updating...</span>
-                    </>
-                  ) : (
-                    <>
-                      <i className="bi bi-check-circle-fill"></i>
-                      <span>Update Password</span>
-                    </>
-                  )}
-                </button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* Administrator Change Password Modal */}
-      {showChangePasswordModal && (
+      {/* --- EXCEL IMPORT LOADING OVERLAY --- */}
+      {importLoading && (
         <div
           className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
-          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
+          style={{ zIndex: 100000, backgroundColor: 'rgba(15, 23, 42, 0.72)', backdropFilter: 'blur(6px)' }}
+          role="status"
+          aria-live="polite"
         >
-          <div
-            className="bg-white rounded-4 shadow-2xl overflow-hidden border border-white border-opacity-20 animate-fade-up d-flex flex-column"
-            style={{ maxWidth: '500px', width: '100%', maxHeight: '90vh' }}
-          >
-            {/* Modal Header */}
-            <div className="p-4 text-white d-flex justify-content-between align-items-center" style={{ background: 'linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%)' }}>
-              <div className="d-flex align-items-center gap-2.5">
-                <div className="rounded-circle bg-white bg-opacity-20 p-2 d-flex align-items-center justify-content-center" style={{ width: '38px', height: '38px' }}>
-                  <i className="bi bi-shield-lock-fill text-warning fs-5"></i>
-                </div>
-                <div>
-                  <h5 className="modal-title fw-bold m-0 text-white">Change Admin Password</h5>
-                  <p className="text-white-50 small m-0" style={{ fontSize: '0.78rem' }}>Updating credentials for: <strong>{adminUser}</strong></p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn-close btn-close-white"
-                onClick={() => setShowChangePasswordModal(false)}
-                aria-label="Close"
-              ></button>
+          <div className="bg-white rounded-4 shadow-lg p-4 p-md-5 text-center animate-fade-up" style={{ maxWidth: '440px', width: '100%' }}>
+            <div className="mb-3 position-relative d-inline-flex align-items-center justify-content-center">
+              <div className="spinner-border text-success" style={{ width: '3.5rem', height: '3.5rem', borderWidth: '0.28em' }} aria-hidden="true"></div>
+              <i className="bi bi-file-earmark-excel-fill text-success fs-4 position-absolute"></i>
             </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleChangePasswordSubmit} className="p-4 overflow-auto custom-scroll" style={{ flex: 1 }}>
-              {changePasswordError && (
-                <div className="alert alert-danger py-2 px-3 small rounded-3 d-flex align-items-center gap-2 mb-3">
-                  <i className="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                  <span>{changePasswordError}</span>
-                </div>
-              )}
-
-              {/* Current Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">Current Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-key-fill"></i></span>
-                  <input
-                    type={showCurrentPass ? 'text' : 'password'}
-                    className="form-control"
-                    placeholder="Enter current password"
-                    required
-                    value={changePasswordForm.currentPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowCurrentPass(!showCurrentPass)}
-                    tabIndex={-1}
-                    title={showCurrentPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showCurrentPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
+            <h5 className="fw-bold text-dark mb-1">Importing Excel Workbook</h5>
+            {importFileName && (
+              <div className="badge bg-success-subtle text-success border border-success-subtle mb-2 px-3 py-1">
+                {importFileName}
               </div>
-
-              {/* New Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">New Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-lock-fill"></i></span>
-                  <input
-                    type={showNewPass ? 'text' : 'password'}
-                    className="form-control"
-                    placeholder="Min 8 chars, 1 uppercase & 1 number"
-                    required
-                    value={changePasswordForm.newPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowNewPass(!showNewPass)}
-                    tabIndex={-1}
-                    title={showNewPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showNewPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-
-                {/* Password Criteria Checklist */}
-                <div className="bg-light p-2 rounded-3 border mt-2 small">
-                  <div className="d-flex flex-wrap gap-2" style={{ fontSize: '0.74rem' }}>
-                    <span className={changePasswordForm.newPassword.length >= 8 ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${changePasswordForm.newPassword.length >= 8 ? 'check-circle-fill' : 'circle'} me-1`}></i>8+ Chars
-                    </span>
-                    <span className={/[A-Z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[A-Z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Uppercase
-                    </span>
-                    <span className={/[a-z]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[a-z]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Lowercase
-                    </span>
-                    <span className={/[0-9]/.test(changePasswordForm.newPassword) ? 'text-success fw-bold' : 'text-muted'}>
-                      <i className={`bi bi-${/[0-9]/.test(changePasswordForm.newPassword) ? 'check-circle-fill' : 'circle'} me-1`}></i>Number
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Confirm New Password */}
-              <div className="mb-3">
-                <label className="form-label fw-bold text-dark small mb-1">Confirm New Password</label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light text-secondary"><i className="bi bi-shield-lock-fill"></i></span>
-                  <input
-                    type={showConfirmPass ? 'text' : 'password'}
-                    className={`form-control ${
-                      changePasswordForm.confirmPassword
-                        ? changePasswordForm.newPassword === changePasswordForm.confirmPassword
-                          ? 'is-valid'
-                          : 'is-invalid'
-                        : ''
-                    }`}
-                    placeholder="Re-enter new password"
-                    required
-                    value={changePasswordForm.confirmPassword}
-                    onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setShowConfirmPass(!showConfirmPass)}
-                    tabIndex={-1}
-                    title={showConfirmPass ? 'Hide password' : 'Show password'}
-                  >
-                    <i className={`bi ${showConfirmPass ? 'bi-eye-slash-fill' : 'bi-eye-fill'}`}></i>
-                  </button>
-                </div>
-              </div>
-
-              {/* Real-time Match Indicator */}
-              {changePasswordForm.confirmPassword && (
-                <div className="mb-3">
-                  {changePasswordForm.newPassword === changePasswordForm.confirmPassword ? (
-                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#065f46', fontSize: '0.8rem' }}>
-                      <i className="bi bi-check-circle-fill text-success"></i>
-                      <span className="fw-semibold">Passwords match! Ready to update.</span>
-                    </div>
-                  ) : (
-                    <div className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill" style={{ backgroundColor: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#991b1b', fontSize: '0.8rem' }}>
-                      <i className="bi bi-x-circle-fill text-danger"></i>
-                      <span>Passwords do not match yet.</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Actions */}
-              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
-                <button
-                  type="button"
-                  className="btn btn-secondary px-3"
-                  onClick={() => setShowChangePasswordModal(false)}
-                  disabled={changePasswordLoading}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-danger px-4 fw-bold d-inline-flex align-items-center gap-1.5"
-                  disabled={changePasswordLoading}
-                >
-                  {changePasswordLoading ? (
-                    <>
-                      <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                      <span>Updating...</span>
-                    </>
-                  ) : (
-                    <>
-                      <i className="bi bi-check-circle-fill"></i>
-                      <span>Update Password</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
+            )}
+            <p className="text-muted small mb-2">
+              {importProgressText || 'Parsing spreadsheet rows and updating institutional metrics...'}
+            </p>
+            <div className="progress mb-2" style={{ height: '6px' }}>
+              <div className="progress-bar progress-bar-striped progress-bar-animated bg-success w-100"></div>
+            </div>
+            <small className="text-secondary" style={{ fontSize: '0.72rem' }}>
+              Please keep this window open until import verification completes.
+            </small>
           </div>
         </div>
       )}
+
     </>
   );
 };

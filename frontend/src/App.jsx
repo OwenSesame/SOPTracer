@@ -4,6 +4,7 @@ import axios from 'axios';
 import toast, { Toaster, ToastBar } from 'react-hot-toast';
 import Dashboard from './pages/Dashboard';
 import AlumniProfile from './pages/AlumniProfile';
+import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import NotFound from './pages/NotFound';
@@ -24,6 +25,22 @@ const PrivateRoute = ({ children, roleRequired }) => {
   }
 
   return children;
+};
+
+// Public landing page for guests; role-scoped home for signed-in users
+const RootRoute = () => {
+  const token = localStorage.getItem('token');
+  const role = localStorage.getItem('role');
+
+  if (!token) {
+    return <Landing />;
+  }
+
+  if (role !== 'admin') {
+    return <Navigate to="/profile" replace />;
+  }
+
+  return <Dashboard />;
 };
 
 // Custom Toast Component with a 500ms grace period so it doesn't instantly dismiss on render under an existing cursor
@@ -137,15 +154,8 @@ function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         
-        {/* Protected Admin Route */}
-        <Route 
-          path="/" 
-          element={
-            <PrivateRoute roleRequired="admin">
-              <Dashboard />
-            </PrivateRoute>
-          } 
-        />
+        {/* Public Landing Page for guests; Admin Dashboard / Alumni Profile when signed in */}
+        <Route path="/" element={<RootRoute />} />
         
         {/* Protected Alumni Route */}
         <Route 

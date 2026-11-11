@@ -9,13 +9,11 @@ const Register = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  // Verification Step States: 'form' | 'otp' | 'pending_review' | 'success'
   const [step, setStep] = useState('form');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
 
-  // OTP Verification States
   const [otpEmail, setOtpEmail] = useState('');
   const [manualEmail, setManualEmail] = useState('');
   const [isEditingEmail, setIsEditingEmail] = useState(false);
@@ -24,16 +22,13 @@ const Register = () => {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resending, setResending] = useState(false);
 
-  // Proof of Affiliation Upload States
   const [proofFile, setProofFile] = useState(null);
   const [proofPreview, setProofPreview] = useState(null);
   const fileInputRef = useRef(null);
 
-  // Password visibility toggles
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  // Form Data
   const [formData, setFormData] = useState({
     first_name: '',
     middle_name: '',
@@ -407,7 +402,6 @@ const Register = () => {
             <p className="text-muted small">Special Opportunity Program &bull; Institutional Graduate Tracer Registration</p>
           </div>
 
-          {/* STEP 1: REGISTRATION FORM WITH PROOF UPLOAD */}
           {step === 'form' && (
             <div className="card p-4 p-md-5 bg-white rounded-4 position-relative overflow-hidden" style={{ border: '1px solid #cbd5e1', boxShadow: '0 10px 30px -5px rgba(15, 23, 42, 0.08)' }}>
               <div className="position-absolute top-0 start-0 w-100" style={{ height: '5px', backgroundColor: '#991b1b' }}></div>
@@ -420,7 +414,6 @@ const Register = () => {
                   Fill in your academic profile and upload a proof of enrollment or completion. All applications undergo institutional verification by the EARIST SOP Administration.
                 </p>
 
-                {/* Notice when returning from OTP to edit details */}
                 {otpEmail && (
                   <div className="alert alert-info border-0 shadow-sm d-flex flex-wrap justify-content-between align-items-center mb-4 py-2.5 px-3 rounded-3" style={{ backgroundColor: '#eff6ff', borderLeft: '4px solid #3b82f6' }}>
                     <div className="d-flex align-items-center gap-2">
@@ -442,7 +435,6 @@ const Register = () => {
                   </div>
                 )}
 
-                {/* Section A: Personal Information */}
                 <h6 className="fw-bold text-danger text-uppercase tracking-wider small mb-3">
                   <i className="bi bi-person-badge-fill me-2"></i>Personal Identification
                 </h6>
@@ -567,7 +559,6 @@ const Register = () => {
                   </div>
                 </div>
 
-                {/* Immersive Password Match Notice */}
                 {formData.confirm_password && (
                   <div className="mb-4">
                     {formData.password === formData.confirm_password ? (
@@ -609,7 +600,6 @@ const Register = () => {
                 )}
                 {!formData.confirm_password && <div className="mb-3"></div>}
 
-                {/* Section B: SOP Academic & Proof of Affiliation */}
                 <h6 className="fw-bold text-danger text-uppercase tracking-wider small mb-3 pt-3 border-top">
                   <i className="bi bi-mortarboard-fill me-2"></i>SOP Program &amp; Proof of Affiliation
                 </h6>
@@ -661,7 +651,6 @@ const Register = () => {
                   </div>
                 </div>
 
-                {/* File Upload Box */}
                 <div className="mb-4 p-3 rounded-3" style={{ backgroundColor: '#f8fafc', border: '2px dashed #cbd5e1' }}>
                   <label className="form-label fw-bold text-dark small mb-1 d-flex align-items-center">
                     <i className="bi bi-file-earmark-check-fill text-danger me-2"></i>
@@ -701,7 +690,6 @@ const Register = () => {
                     </div>
                   )}
 
-                  {/* Image Preview Thumbnail */}
                   {proofPreview && (
                     <div className="mt-3 p-2 bg-white rounded border d-inline-block">
                       <span className="small text-muted d-block mb-1">Document Preview:</span>
@@ -720,7 +708,6 @@ const Register = () => {
                   )}
                 </div>
 
-                {/* Mandatory Data Privacy Act Disclosure Box */}
                 <div className="p-3 mb-4 rounded-3 border" style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}>
                   <h6 className="fw-bold mb-2 small text-dark d-flex align-items-center">
                     <i className="bi bi-shield-lock-fill text-primary me-2"></i> Data Privacy Notice (RA 10173)
@@ -752,7 +739,6 @@ const Register = () => {
                   </button>
                 </div>
 
-                {/* Direct shortcut to OTP verification for users returning to the portal */}
                 <div className="text-center mt-4 pt-3 border-top">
                   <span className="text-muted small">Already submitted your registration or have a 6-digit code? </span>
                   <button
@@ -777,7 +763,6 @@ const Register = () => {
             </div>
           )}
 
-          {/* STEP 2: 6-DIGIT EMAIL OTP VERIFICATION */}
           {step === 'otp' && (
             <div className="card p-4 p-md-5 bg-white rounded-4 position-relative overflow-hidden text-center" style={{ border: '1px solid #cbd5e1', boxShadow: '0 10px 30px -5px rgba(15, 23, 42, 0.08)' }}>
               <div className="position-absolute top-0 start-0 w-100" style={{ height: '5px', backgroundColor: '#991b1b' }}></div>
@@ -792,7 +777,6 @@ const Register = () => {
                 </button>
               </div>
 
-              {/* Centered Security Shield Icon Badge */}
               <div className="d-flex justify-content-center mb-3">
                 <div
                   className="rounded-circle d-flex align-items-center justify-content-center shadow-sm"
@@ -810,7 +794,6 @@ const Register = () => {
 
               <h4 className="fw-bold text-dark mb-1">Verify Your Email Address</h4>
 
-              {/* Registered Email Details or Inline Edit Field */}
               {otpEmail && !isEditingEmail ? (
                 <div className="mb-4">
                   <p className="text-muted small mb-2">
@@ -963,7 +946,6 @@ const Register = () => {
             </div>
           )}
 
-          {/* STEP 3: PENDING INSTITUTIONAL ADMIN REVIEW */}
           {step === 'pending_review' && (
             <div className="card p-4 p-md-5 bg-white rounded-4 position-relative overflow-hidden text-center" style={{ border: '1px solid #cbd5e1', boxShadow: '0 10px 30px -5px rgba(15, 23, 42, 0.08)' }}>
               <div className="position-absolute top-0 start-0 w-100" style={{ height: '5px', backgroundColor: '#f59e0b' }}></div>
@@ -1003,7 +985,6 @@ const Register = () => {
             </div>
           )}
 
-          {/* STEP 4: SUCCESS CELEBRATION (For Pre-Approved or Auto-Approved Accounts) */}
           {step === 'success' && (
             <div className="card p-4 p-md-5 bg-white rounded-4 position-relative overflow-hidden text-center" style={{ border: '1px solid #cbd5e1', boxShadow: '0 10px 30px -5px rgba(15, 23, 42, 0.08)' }}>
               <div className="position-absolute top-0 start-0 w-100" style={{ height: '5px', backgroundColor: '#10b981' }}></div>

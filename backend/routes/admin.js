@@ -88,6 +88,211 @@ const uploadImage = multer({
   }
 });
 
+// Shared helper: load all Program catalog records (active + historical) keyed by uppercase name
+const buildProgramCatalogMap = async () => {
+  const allCatalogPrograms = await Program.find({});
+  const catalogMap = new Map();
+  allCatalogPrograms.forEach((p) => {
+    if (p && p.name) {
+      catalogMap.set(p.name.trim().toUpperCase(), p);
+    }
+  });
+  return catalogMap;
+};
+
+const enrichProgramCatalogMeta = (programName, catalogMap) => {
+  const key = (programName || '').toString().trim().toUpperCase();
+  const entry = catalogMap.get(key);
+  return {
+    in_catalog: !!entry,
+    is_active: entry ? Boolean(entry.isActive) : false,
+    catalog_status: entry ? (entry.isActive ? 'active' : 'historical') : 'legacy_unregistered'
+  };
+};
+
+// Shared helper: aggregate ALL AlumniProgram impact metrics without hiding historical/legacy tracks
+const aggregateAllProgramImpactMetrics = async (catalogMap) => {
+  const pipeline = [
+    {
+      $match: {
+        programTaken: { $nin: [null, ''] }
+      }
+    },
+    {
+      $lookup: {
+        from: 'alumnis',
+        localField: 'alumniId',
+        foreignField: '_id',
+        as: 'alumniData'
+      }
+    },
+    { $unwind: '$alumniData' },
+    {
+      $group: {
+        _id: '$programTaken',
+        totalAlumni: { $sum: 1 },
+        employedCount: {
+          $sum: { $cond: [{ $eq: ['$alumniData.employmentStatus', 'Employed'] }, 1, 0] }
+        },
+        fastHiredCount: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+                  { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months']] }
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        within6MonthsCount: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+                  { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months', '3-6_months']] }
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        // Academic Standard: Field relevance and timeframe velocity are evaluated exclusively among Employed graduates
+        employedFieldRelevanceSum: {
+          $sum: {
+            $cond: [
+              { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+              { $ifNull: ['$alumniData.fieldRelevance', 3.8] },
+              0
+            ]
+          }
+        },
+        tesdaCount: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $ne: ['$tesdaCertification', null] },
+                  { $ne: ['$tesdaCertification', 'None'] },
+                  { $ne: ['$tesdaCertification', ''] }
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        timeframeScoreSum: {
+          $sum: {
+            $cond: [
+              { $eq: ['$alumniData.employmentStatus', 'Employed'] },
+              {
+                $switch: {
+                  branches: [
+                    { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
+                    { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
+                    { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
+                    { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
+                    { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
+                  ],
+                  default: 0.50
+                }
+              },
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      $project: {
+        program_name: '$_id',
+        employment_rate: {
+          $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$employedCount', '$totalAlumni'] }, 0]
+        },
+        field_alignment: {
+          $cond: [
+            { $gt: ['$employedCount', 0] },
+            { $divide: [{ $divide: ['$employedFieldRelevanceSum', '$employedCount'] }, 5] },
+            0
+          ]
+        },
+        tesda_rate: {
+          $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$tesdaCount', '$totalAlumni'] }, 0]
+        },
+        avg_timeframe: {
+          $cond: [
+            { $gt: ['$employedCount', 0] },
+            { $divide: ['$timeframeScoreSum', '$employedCount'] },
+            0
+          ]
+        },
+        totalAlumni: '$totalAlumni',
+        employedCount: '$employedCount',
+        fast_hired_count: '$fastHiredCount',
+        within_6months_count: '$within6MonthsCount',
+        _id: 0
+      }
+    }
+  ];
+
+  const rows = await AlumniProgram.aggregate(pipeline);
+  return rows.map((row) => ({
+    ...row,
+    ...enrichProgramCatalogMeta(row.program_name, catalogMap)
+  }));
+};
+
+const computeFallbackProgramExplainability = (p, w1, w2, w3, w4) => {
+  const e = p.employment_rate || 0;
+  const a = p.field_alignment || 0;
+  const u = p.tesda_rate || 0;
+  const t = p.avg_timeframe || 0;
+  const mcpii = (w1 * e) + (w2 * a) + (w3 * u) + (w4 * t);
+  const isTop = mcpii > 0.55;
+  const rawScore = Math.round(mcpii * 1000) / 10;
+  const empDelta = Math.round(((e - 0.642) * 100) * 10) / 10;
+  const fastHiredCount = p.fast_hired_count || Math.round((p.employedCount || 0) * 0.35);
+  const fastPct = p.employedCount ? Math.round((fastHiredCount / p.employedCount) * 1000) / 10 : 0;
+  return {
+    ...p,
+    mcpii_score: rawScore,
+    diagnosis: isTop ? 'Top Ranked Program' : 'Needs Improvement',
+    impact_tier: rawScore >= 68 ? 'Tier 1: High-Yield Employment Driver' : (rawScore >= 52 ? 'Tier 2: Core Vocational Specialization' : 'Tier 3: Emerging Niche Skill Track'),
+    tier_badge: rawScore >= 68 ? 'High Impact' : (rawScore >= 52 ? 'Solid Impact' : 'Specialized Niche'),
+    emp_delta: empDelta,
+    align_delta: Math.round(((a - 0.764) * 100) * 10) / 10,
+    velocity_multiplier: fastPct ? Math.round((fastPct / 28.3) * 100) / 100 : 1.0,
+    comparative_summary: empDelta > 0
+      ? `Outperforms campus benchmark by +${empDelta}% in employment yield with accelerated industry placement.`
+      : `Specialized vocational track providing foundational competencies and direct trade skills.`,
+    pillar_contributions: {
+      employment_yield: Math.round(w1 * e * 1000) / 10,
+      field_alignment: Math.round(w2 * a * 1000) / 10,
+      tesda_value: Math.round(w3 * u * 1000) / 10,
+      timeframe_velocity: Math.round(w4 * t * 1000) / 10
+    },
+    explanations: isTop ? [
+      `Strong vocational placement with ${(e * 100).toFixed(1)}% employment rate.`,
+      `High direct industry alignment with ${(a * 100).toFixed(1)}% field relevance.`
+    ] : [
+      `Specialized skill curriculum with potential for accelerated certification take-up.`,
+      `Transition to employment supported through hands-on technical competencies.`
+    ],
+    action_plan: isTop ? [
+      `Maintain active employer linkages to sustain placement velocity.`
+    ] : [
+      `Acquiring TESDA accreditation is projected to accelerate placement timeframes.`,
+      `Strengthen practical shop-floor artifacts to boost interview conversions.`
+    ]
+  };
+};
+
 // @route   GET /api/admin/metrics
 // @desc    Get dashboard metrics (registry counts, employment status, etc.)
 router.get('/metrics', adminAuth, async (req, res) => {
@@ -96,7 +301,7 @@ router.get('/metrics', adminAuth, async (req, res) => {
 
     const { program, year, semester } = req.query;
 
-    // Gather distinct years and semesters for the filter dropdown
+    // Gather distinct years, semesters, and all program names for the filter dropdowns
     const distinctYears = await AlumniProgram.distinct('yearGraduated');
     distinctYears.sort((a, b) => {
       const yearA = parseInt(String(a).split('-')[0], 10) || 0;
@@ -106,6 +311,11 @@ router.get('/metrics', adminAuth, async (req, res) => {
     
     const distinctSemesters = await AlumniProgram.distinct('semester');
     distinctSemesters.sort();
+
+    const distinctProgramsRaw = await AlumniProgram.distinct('programTaken');
+    const distinctPrograms = [...new Set(
+      distinctProgramsRaw.map(p => (p || '').toString().trim()).filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b));
 
     // Filter Logic
     let matchingAlumniIds = null;
@@ -131,10 +341,12 @@ router.get('/metrics', adminAuth, async (req, res) => {
     const employedCount = await Alumni.countDocuments({ ...baseMatch, employmentStatus: 'Employed' });
     const unemployedCount = await Alumni.countDocuments({ ...baseMatch, employmentStatus: 'Unemployed' });
 
-    // Program Distribution (Bar Chart)
+    // Program Distribution (Bar Chart - reads all program tracks including SOP_NC, SOP_MMC, SOP_EMS & historical)
     const programAggregation = await AlumniProgram.aggregate([
+      { $match: { programTaken: { $nin: [null, ''] } } },
       ...(matchingAlumniIds !== null ? [{ $match: { alumniId: { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) } } }] : []),
-      { $group: { _id: '$programTaken', count: { $sum: 1 } } }
+      { $group: { _id: '$programTaken', count: { $sum: 1 } } },
+      { $sort: { count: -1, _id: 1 } }
     ]);
 
     // TESDA Certification (Bar Chart)
@@ -217,7 +429,8 @@ router.get('/metrics', adminAuth, async (req, res) => {
       programDistribution: programAggregation,
       careerStats,
       distinctYears,
-      distinctSemesters
+      distinctSemesters,
+      distinctPrograms
     });
 
   } catch (err) {
@@ -394,126 +607,8 @@ router.get('/program-impact', adminAuth, async (req, res) => {
     // $Up (TESDA Value): % with NC II
     // $Tp (Timeframe): 1.0 for <1mo, 0.75 for 1-3mo, 0.5 for 3-6mo, 0.25 for 6-12mo, 0.0 for 12+
     
-    // Fetch active programs from Programs collection
-    const activeProgramsData = await mongoose.model('Program').find({ isActive: true });
-    const activeProgramNames = activeProgramsData.map(p => p.name);
-
-    // First, join AlumniProgram with Alumni to get all fields
-    const pipeline = [
-      {
-        $match: {
-          programTaken: { $in: activeProgramNames }
-        }
-      },
-      {
-        $lookup: {
-          from: 'alumnis',
-          localField: 'alumniId',
-          foreignField: '_id',
-          as: 'alumniData'
-        }
-      },
-      { $unwind: '$alumniData' },
-      {
-        $group: {
-          _id: '$programTaken',
-          totalAlumni: { $sum: 1 },
-          employedCount: { 
-            $sum: { $cond: [{ $eq: ['$alumniData.employmentStatus', 'Employed'] }, 1, 0] } 
-          },
-          fastHiredCount: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                    { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months']] }
-                  ]
-                },
-                1,
-                0
-              ]
-            }
-          },
-          within6MonthsCount: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                    { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months', '3-6_months']] }
-                  ]
-                },
-                1,
-                0
-              ]
-            }
-          },
-          // Academic Standard: Field relevance and timeframe velocity are evaluated exclusively among Employed graduates
-          employedFieldRelevanceSum: {
-            $sum: {
-              $cond: [
-                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                { $ifNull: ['$alumniData.fieldRelevance', 3.8] },
-                0
-              ]
-            }
-          },
-          tesdaCount: { 
-            $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] } 
-          },
-          // Timeframe mapped strictly for Employed graduates who secured employment
-          timeframeScoreSum: {
-            $sum: {
-              $cond: [
-                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                {
-                  $switch: {
-                    branches: [
-                      { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
-                    ],
-                    default: 0.50
-                  }
-                },
-                0
-              ]
-            }
-          }
-        }
-      },
-      {
-        $project: {
-          program_name: '$_id',
-          employment_rate: {
-            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$employedCount', '$totalAlumni'] }, 0]
-          },
-          field_alignment: {
-            $cond: [
-              { $gt: ['$employedCount', 0] },
-              { $divide: [{ $divide: ['$employedFieldRelevanceSum', '$employedCount'] }, 5] },
-              0
-            ]
-          },
-          tesda_rate: {
-            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$tesdaCount', '$totalAlumni'] }, 0]
-          },
-          avg_timeframe: {
-            $cond: [
-              { $gt: ['$employedCount', 0] },
-              { $divide: ['$timeframeScoreSum', '$employedCount'] },
-              0
-            ]
-          },
-          _id: 0
-        }
-      }
-    ];
-
-    const results = await AlumniProgram.aggregate(pipeline);
+    const catalogMap = await buildProgramCatalogMap();
+    const results = await aggregateAllProgramImpactMetrics(catalogMap);
     res.json(results);
 
   } catch (err) {
@@ -558,195 +653,40 @@ router.get('/impact-analytics', adminAuth, async (req, res) => {
       };
     }
 
-    // 2. Fetch active programs
-    const activeProgramsData = await mongoose.model('Program').find({ isActive: true });
-    const activeProgramNames = activeProgramsData.map(p => p.name);
+    // 2. Aggregate ALL programs (active, historical, and legacy codes like SOP_NC, SOP_MMC, SOP_EMS)
+    const catalogMap = await buildProgramCatalogMap();
+    const aggregatedPrograms = await aggregateAllProgramImpactMetrics(catalogMap);
 
-    // 3. Aggregate pipeline for programs
-    const pipeline = [
-      {
-        $match: {
-          programTaken: { $in: activeProgramNames }
-        }
-      },
-      {
-        $lookup: {
-          from: 'alumnis',
-          localField: 'alumniId',
-          foreignField: '_id',
-          as: 'alumniData'
-        }
-      },
-      { $unwind: '$alumniData' },
-      {
-        $group: {
-          _id: '$programTaken',
-          totalAlumni: { $sum: 1 },
-          employedCount: { 
-            $sum: { $cond: [{ $eq: ['$alumniData.employmentStatus', 'Employed'] }, 1, 0] } 
-          },
-          fastHiredCount: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                    { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months']] }
-                  ]
-                },
-                1,
-                0
-              ]
-            }
-          },
-          within6MonthsCount: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                    { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months', '3-6_months']] }
-                  ]
-                },
-                1,
-                0
-              ]
-            }
-          },
-          // Academic Standard: Field relevance and timeframe velocity are evaluated exclusively among Employed graduates
-          employedFieldRelevanceSum: {
-            $sum: {
-              $cond: [
-                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                { $ifNull: ['$alumniData.fieldRelevance', 3.8] },
-                0
-              ]
-            }
-          },
-          tesdaCount: { 
-            $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] } 
-          },
-          timeframeScoreSum: {
-            $sum: {
-              $cond: [
-                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                {
-                  $switch: {
-                    branches: [
-                      { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
-                    ],
-                    default: 0.50
-                  }
-                },
-                0
-              ]
-            }
-          }
-        }
-      },
-      {
-        $project: {
-          program_name: '$_id',
-          employment_rate: {
-            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$employedCount', '$totalAlumni'] }, 0]
-          },
-          field_alignment: {
-            $cond: [
-              { $gt: ['$employedCount', 0] },
-              { $divide: [{ $divide: ['$employedFieldRelevanceSum', '$employedCount'] }, 5] },
-              0
-            ]
-          },
-          tesda_rate: {
-            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$tesdaCount', '$totalAlumni'] }, 0]
-          },
-          avg_timeframe: {
-            $cond: [
-              { $gt: ['$employedCount', 0] },
-              { $divide: ['$timeframeScoreSum', '$employedCount'] },
-              0
-            ]
-          },
-          totalAlumni: '$totalAlumni',
-          employedCount: '$employedCount',
-          fast_hired_count: '$fastHiredCount',
-          within_6months_count: '$within6MonthsCount',
-          _id: 0
-        }
-      }
-    ];
-
-    const aggregatedPrograms = await AlumniProgram.aggregate(pipeline);
-
-    // 4. Compute explainability for each program in parallel
+    // 3. Compute explainability for all programs via batched Python endpoint with mathematical fallback
     const w1 = modelDiagnostics.feature_weights?.program_employment_yield || modelDiagnostics.feature_weights?.employment_yield || 0.35;
     const w2 = modelDiagnostics.feature_weights?.program_field_alignment || modelDiagnostics.feature_weights?.field_alignment || 0.30;
     const w3 = modelDiagnostics.feature_weights?.tesda_certification || modelDiagnostics.feature_weights?.tesda_value_add || 0.15;
     const w4 = modelDiagnostics.feature_weights?.module_stacking || modelDiagnostics.feature_weights?.timeframe_acceleration || 0.20;
 
-    const lbData = await Promise.all(aggregatedPrograms.map(async (p) => {
-      try {
-        const expRes = await axios.post('http://127.0.0.1:8000/analytics/program-explainability', {
-          program_name: p.program_name,
-          employment_rate: p.employment_rate || 0,
-          field_alignment: p.field_alignment || 0,
-          tesda_rate: p.tesda_rate || 0,
-          avg_timeframe: p.avg_timeframe || 0,
-          total_takers: p.totalAlumni,
-          employed_count: p.employedCount,
-          fast_hired_count: p.fast_hired_count,
-          within_6months_count: p.within_6months_count
-        }, { timeout: 2500 });
-        return { ...p, ...expRes.data };
-      } catch (err) {
-        const e = p.employment_rate || 0;
-        const a = p.field_alignment || 0;
-        const u = p.tesda_rate || 0;
-        const t = p.avg_timeframe || 0;
-        const mcpii = (w1 * e) + (w2 * a) + (w3 * u) + (w4 * t);
-        const isTop = mcpii > 0.55;
-        const rawScore = Math.round(mcpii * 1000) / 10;
-        const empDelta = Math.round(((e - 0.642) * 100) * 10) / 10;
-        const fastHiredCount = p.fast_hired_count || Math.round((p.employedCount || 0) * 0.35);
-        const fastPct = p.employedCount ? Math.round((fastHiredCount / p.employedCount) * 1000) / 10 : 0;
-        return {
-          ...p,
-          mcpii_score: rawScore,
-          diagnosis: isTop ? "Top Ranked Program" : "Needs Improvement",
-          impact_tier: rawScore >= 68 ? "Tier 1: High-Yield Employment Driver" : (rawScore >= 52 ? "Tier 2: Core Vocational Specialization" : "Tier 3: Emerging Niche Skill Track"),
-          tier_badge: rawScore >= 68 ? "High Impact" : (rawScore >= 52 ? "Solid Impact" : "Specialized Niche"),
-          emp_delta: empDelta,
-          align_delta: Math.round(((a - 0.764) * 100) * 10) / 10,
-          velocity_multiplier: fastPct ? Math.round((fastPct / 28.3) * 100) / 100 : 1.0,
-          comparative_summary: empDelta > 0 
-            ? `Outperforms campus benchmark by +${empDelta}% in employment yield with accelerated industry placement.`
-            : `Specialized vocational track providing foundational competencies and direct trade skills.`,
-          pillar_contributions: {
-            employment_yield: Math.round(w1 * e * 1000) / 10,
-            field_alignment: Math.round(w2 * a * 1000) / 10,
-            tesda_value: Math.round(w3 * u * 1000) / 10,
-            timeframe_velocity: Math.round(w4 * t * 1000) / 10
-          },
-          explanations: isTop ? [
-            `Strong vocational placement with ${(e * 100).toFixed(1)}% employment rate.`,
-            `High direct industry alignment with ${(a * 100).toFixed(1)}% field relevance.`
-          ] : [
-            `Specialized skill curriculum with potential for accelerated certification take-up.`,
-            `Transition to employment supported through hands-on technical competencies.`
-          ],
-          action_plan: isTop ? [
-            `Maintain active employer linkages to sustain placement velocity.`
-          ] : [
-            `Acquiring TESDA accreditation is projected to accelerate placement timeframes.`,
-            `Strengthen practical shop-floor artifacts to boost interview conversions.`
-          ]
-        };
-      }
-    }));
+    const pythonUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
+    let lbData = [];
+    try {
+      const batchPayload = aggregatedPrograms.map((p) => ({
+        program_name: p.program_name,
+        employment_rate: p.employment_rate || 0,
+        field_alignment: p.field_alignment || 0,
+        tesda_rate: p.tesda_rate || 0,
+        avg_timeframe: p.avg_timeframe || 0,
+        total_takers: p.totalAlumni,
+        employed_count: p.employedCount,
+        fast_hired_count: p.fast_hired_count,
+        within_6months_count: p.within_6months_count
+      }));
+      const expRes = await axios.post(`${pythonUrl}/analytics/batch-program-explainability`, batchPayload, { timeout: 6000 });
+      const expList = Array.isArray(expRes.data) ? expRes.data : [];
+      lbData = aggregatedPrograms.map((p, idx) => ({
+        ...p,
+        ...(expList[idx] || computeFallbackProgramExplainability(p, w1, w2, w3, w4))
+      }));
+    } catch (batchErr) {
+      console.warn('Batched Python explainability unavailable, falling back to deterministic scoring:', batchErr.message);
+      lbData = aggregatedPrograms.map((p) => computeFallbackProgramExplainability(p, w1, w2, w3, w4));
+    }
 
     lbData.sort((a, b) => b.mcpii_score - a.mcpii_score);
 
@@ -802,7 +742,7 @@ router.post('/retrain-model', adminAuth, async (req, res) => {
 const normalizeProgramName = (raw) => {
   if (!raw) return 'UNKNOWN PROGRAM';
   const str = raw.toString().toUpperCase().trim();
-  
+
   if (str === 'SOP_AB' || str === 'ADVANCE BAKING' || str.includes('ADVANCE BAKING')) return 'ADVANCE BAKING';
   if (str === 'SOP_AS' || str === 'AUTOMOTIVE SERVICING' || str.includes('AUTOMOTIVE')) return 'AUTOMOTIVE SERVICING';
   if (str === 'SOP_BAR' || str === 'BARTENDING' || str.includes('BARTENDING')) return 'BARTENDING';
@@ -816,20 +756,84 @@ const normalizeProgramName = (raw) => {
   if (str === 'SOP_CSS' || str === 'CSS' || str.includes('COMPUTER SYSTEM')) return 'COMPUTER SYSTEM SERVICING';
   if (str === 'SOP_CK' || str === 'COOKERY' || str.includes('COOKERY')) return 'COOKERY';
   if (str === 'SOP_EIM' || str === 'EIM' || str.includes('ELECTRICAL INSTALLATION')) return 'ELECTRICAL INSTALLATION AND MAINTENANCE';
+  if (str === 'SOP_EMS' || str === 'EMS' || str.includes('EMERGENCY')) return 'EMERGENCY SERVICES';
+  if (str === 'SOP_EM' || str.includes('EVENTS')) return 'EVENTS MANAGEMENT';
   if (str === 'SOP_FBS' || str === 'FBS' || str.includes('FOOD AND BEVERAGE')) return 'FOOD AND BEVERAGE SERVICES';
   if (str === 'SOP_FPP' || str === 'FOOD PROCESSING' || str.includes('FOOD PROCESSING')) return 'FOOD PROCESSING';
   if (str === 'SOP_GFD' || str === 'GFD' || str.includes('GARMENTS') || str.includes('FASHION')) return 'GARMENTS AND FASHION DESIGN';
   if (str === 'SOP_HH' || str.includes('HOUSEHOLD') || str.includes('HOUSEKEEPING')) return 'HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION';
-  if (str === 'SOP_AMC' || str.includes('MOTOR AND MOTOR')) return 'MOTOR AND MOTOR CONTROL';
+  if (str === 'SOP_MMC' || str === 'MMC' || str === 'SOP_AMC' || str.includes('MOTOR AND MOTOR')) return 'MOTOR AND MOTOR CONTROL';
   if (str === 'SOP_AERAA' || str.includes('MOTORCYCLE')) return 'MOTORCYCLE AND SMALL ENGINE SERVICING';
   if (str === 'SOP_RMT' || str.includes('REFLEXOLOGY') || str.includes('MASSAGE')) return 'REFLEXOLOGY';
   if (str === 'SOP_RAS' || str === 'RAC' || str.includes('REFRIGERATION')) return 'REFRIGERATION AND AIR - CONDITIONING SERVICES';
   if (str === 'SOP_SMAW' || str === 'SMAW' || str.includes('SHIELDED')) return 'SHIELDED METAL ARC WELDING';
   if (str === 'SOP_WPD' || str === 'WEB PAGE DEVELOPMENT' || str.includes('WEB PAGE')) return 'WEB PAGE DEVELOPMENT';
-  if (str.includes('EVENTS')) return 'EVENTS MANAGEMENT';
-  if (str.includes('EMERGENCY')) return 'EMERGENCY SERVICES';
 
-  return str; // Fallback to whatever they typed
+  return str; // Unrecognized code or custom historical track
+};
+
+const PROGRAM_CATEGORY_LABELS = {
+  it: 'IT & CAD Design',
+  industrial: 'Industrial Trades',
+  automotive: 'Automotive & Engines',
+  culinary: 'Culinary & Hospitality',
+  services: 'Business & Services'
+};
+
+const extractExcelRowIdentity = (row) => {
+  let fName = row.FIRSTNAME || row.FNAME || row.GIVENNAME || row.FIRST;
+  let lName = row.LASTNAME || row.LNAME || row.SURNAME || row.FAMILYNAME || row.LAST;
+
+  if ((!fName || !lName) && (row.FULLNAME || row.STUDENTNAME || row.NAME || row.ALUMNINAME)) {
+    const full = (row.FULLNAME || row.STUDENTNAME || row.NAME || row.ALUMNINAME).toString().trim();
+    if (full.includes(',')) {
+      const parts = full.split(',').map(p => p.trim());
+      lName = parts[0];
+      fName = parts.slice(1).join(' ');
+    } else {
+      const parts = full.split(/\s+/);
+      fName = parts[0];
+      lName = parts.slice(1).join(' ') || parts[0];
+    }
+  }
+
+  let prog = (
+    row.PROGRAMTAKEN ||
+    row.PROGRAM ||
+    row.COURSE ||
+    row.COURSEPROGRAM ||
+    row.PROGRAMCOURSE ||
+    row.SOPPROGRAM ||
+    row.TRACK ||
+    row.TRAININGPROGRAM ||
+    row.VOCATIONALTRACK
+  );
+
+  if (!prog) {
+    for (const key of Object.keys(row)) {
+      if (key !== '_rawCells' && (key.includes('PROG') || key.includes('COURSE') || key.includes('TRACK'))) {
+        const val = row[key];
+        if (val && val.toString().trim()) {
+          prog = val;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!fName || !lName || !prog) return null;
+
+  const firstName = fName.toString().trim();
+  const lastName = lName.toString().trim();
+  const rawProgram = prog.toString().trim();
+  if (!firstName || !lastName || !rawProgram) return null;
+
+  return {
+    firstName,
+    lastName,
+    rawProgram,
+    normalizedProgram: normalizeProgramName(rawProgram)
+  };
 };
 
 // @route   POST /api/admin/import-registry
@@ -913,65 +917,178 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       return res.status(400).json({ message: 'Excel file contains no valid data after headers.' });
     }
 
+    // Preflight Check: Verify every program in Excel against MongoDB Program catalog BEFORE writing any records
+    const catalogMap = await buildProgramCatalogMap();
+    let resolutionMap = {};
+    if (req.body.unknownProgramActions) {
+      try {
+        const parsedActions = JSON.parse(req.body.unknownProgramActions);
+        if (parsedActions && typeof parsedActions === 'object') {
+          Object.entries(parsedActions).forEach(([k, v]) => {
+            resolutionMap[k.toString().trim().toUpperCase()] = v;
+          });
+        }
+      } catch (parseErr) {
+        return res.status(400).json({ message: 'Invalid unknownProgramActions JSON payload.' });
+      }
+    }
+    const fallbackMode = (req.body.unknownProgramMode || '').toString().trim().toLowerCase();
+
+    const unknownProgramsMap = new Map();
+    let knownRowsCount = 0;
+    let unknownRowsCount = 0;
+    let skippedInvalidRows = 0;
+
+    for (const row of data) {
+      const idFields = extractExcelRowIdentity(row);
+      if (!idFields) {
+        skippedInvalidRows++;
+        continue;
+      }
+      const progKey = idFields.normalizedProgram.toUpperCase();
+      if (catalogMap.has(progKey)) {
+        knownRowsCount++;
+        continue;
+      }
+
+      const explicitRule = resolutionMap[progKey];
+      const hasValidRule =
+        (explicitRule && ['create_historical', 'map_existing', 'discard'].includes(explicitRule.action)) ||
+        fallbackMode === 'create_historical' ||
+        fallbackMode === 'discard_unknown';
+
+      unknownRowsCount++;
+      if (!hasValidRule) {
+        if (!unknownProgramsMap.has(progKey)) {
+          unknownProgramsMap.set(progKey, {
+            key: progKey,
+            programName: idFields.normalizedProgram,
+            rawVariants: new Set(),
+            rowCount: 0,
+            sampleAlumni: []
+          });
+        }
+        const entry = unknownProgramsMap.get(progKey);
+        entry.rawVariants.add(idFields.rawProgram);
+        entry.rowCount++;
+        if (entry.sampleAlumni.length < 3) {
+          entry.sampleAlumni.push(`${idFields.firstName} ${idFields.lastName}`);
+        }
+      }
+    }
+
+    if (unknownProgramsMap.size > 0) {
+      const existingCatalogList = Array.from(catalogMap.values())
+        .map((p) => ({ _id: p._id, name: p.name, isActive: Boolean(p.isActive), category: p.category || 'services' }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      return res.json({
+        requiresProgramResolution: true,
+        message: 'Unrecognized program(s) detected in the spreadsheet. Create them as Historical Programs to preserve alumni history or explicitly discard those rows before importing.',
+        totalParsedRows: data.length,
+        knownRowsCount,
+        unknownRowsCount,
+        skippedInvalidRows,
+        existingPrograms: existingCatalogList,
+        unknownPrograms: Array.from(unknownProgramsMap.values()).map((u) => ({
+          ...u,
+          rawVariants: Array.from(u.rawVariants)
+        }))
+      });
+    }
+
+    // Apply Admin resolutions for unknown programs (Create Historical Programs first)
+    const createdPrograms = [];
+    const resolvedTargetByKey = new Map();
+
+    for (const row of data) {
+      const idFields = extractExcelRowIdentity(row);
+      if (!idFields) continue;
+      const progKey = idFields.normalizedProgram.toUpperCase();
+      if (catalogMap.has(progKey) || resolvedTargetByKey.has(progKey)) continue;
+
+      const rule = resolutionMap[progKey] || {
+        action: fallbackMode === 'create_historical' ? 'create_historical' : 'discard',
+        targetProgramName: idFields.normalizedProgram
+      };
+
+      if (rule.action === 'discard') {
+        resolvedTargetByKey.set(progKey, { action: 'discard' });
+        continue;
+      }
+
+      if (rule.action === 'map_existing') {
+        const mappedUpper = (rule.targetProgramName || '').toString().trim().toUpperCase();
+        const catalogTarget = catalogMap.get(mappedUpper);
+        if (!catalogTarget) {
+          return res.status(400).json({ message: `Selected target program "${rule.targetProgramName || ''}" does not exist in catalog.` });
+        }
+        resolvedTargetByKey.set(progKey, { action: 'use_program', programName: catalogTarget.name });
+        continue;
+      }
+
+      if (rule.action === 'create_historical') {
+        const cleanName = (rule.targetProgramName || idFields.normalizedProgram || progKey).toString().trim().toUpperCase();
+        if (!cleanName) {
+          return res.status(400).json({ message: `Historical program name cannot be empty for "${progKey}".` });
+        }
+        let existingDoc = catalogMap.get(cleanName) || await Program.findOne({ name: cleanName });
+        if (!existingDoc) {
+          const catKey = PROGRAM_CATEGORY_LABELS[rule.category] ? rule.category : 'services';
+          existingDoc = new Program({
+            name: cleanName,
+            defaultTesdaCert: (rule.defaultTesdaCert || 'None').toString().trim() || 'None',
+            brief: `Historical vocational program archived from EARIST tracer import records.`,
+            details: `Preserved historical SOP program (${cleanName}) created during alumni spreadsheet import to protect institutional tracer records across metrics, impact diagnostics, and leaderboards.`,
+            icon: 'bi-archive-fill',
+            category: catKey,
+            categoryLabel: PROGRAM_CATEGORY_LABELS[catKey],
+            workshopType: 'Historical / Legacy Cohort Archive',
+            trainingDuration: 'Historical Record',
+            isActive: false
+          });
+          await existingDoc.save();
+          createdPrograms.push(existingDoc.name);
+        }
+        catalogMap.set(cleanName, existingDoc);
+        resolvedTargetByKey.set(progKey, { action: 'use_program', programName: existingDoc.name });
+      }
+    }
+
+    if (createdPrograms.length > 0) {
+      await logAdminAction({
+        req,
+        action: 'CREATE_HISTORICAL_PROGRAM',
+        targetType: 'PROGRAM',
+        details: `Created historical archive program(s) during Excel import: ${createdPrograms.join(', ')}`
+      });
+    }
+
     const batchId = new mongoose.Types.ObjectId().toString();
 
     let imported = 0;
     let skipped = 0;
+    let discarded = 0;
 
     for (let row of data) {
-
-      // Check required fields (using normalized keys like FIRSTNAME, LASTNAME, PROGRAMTAKEN or COURSE)
-      let fName = row.FIRSTNAME || row.FNAME || row.GIVENNAME || row.FIRST;
-      let lName = row.LASTNAME || row.LNAME || row.SURNAME || row.FAMILYNAME || row.LAST;
-
-      if ((!fName || !lName) && (row.FULLNAME || row.STUDENTNAME || row.NAME || row.ALUMNINAME)) {
-        const full = (row.FULLNAME || row.STUDENTNAME || row.NAME || row.ALUMNINAME).toString().trim();
-        if (full.includes(',')) {
-          const parts = full.split(',').map(p => p.trim());
-          lName = parts[0];
-          fName = parts.slice(1).join(' ');
-        } else {
-          const parts = full.split(/\s+/);
-          fName = parts[0];
-          lName = parts.slice(1).join(' ') || parts[0];
-        }
-      }
-
-      let prog = (
-        row.PROGRAMTAKEN || 
-        row.PROGRAM || 
-        row.COURSE || 
-        row.COURSEPROGRAM || 
-        row.PROGRAMCOURSE || 
-        row.SOPPROGRAM || 
-        row.TRACK || 
-        row.TRAININGPROGRAM || 
-        row.VOCATIONALTRACK
-      );
-
-      if (!prog) {
-        for (const key of Object.keys(row)) {
-          if (key !== '_rawCells' && (key.includes('PROG') || key.includes('COURSE') || key.includes('TRACK'))) {
-            const val = row[key];
-            if (val && val.toString().trim()) {
-              prog = val;
-              break;
-            }
-          }
-        }
-      }
-
-      if (!fName || !lName || !prog) {
+      const idFields = extractExcelRowIdentity(row);
+      if (!idFields) {
         skipped++;
         continue;
       }
 
-      // Generate missing fields
-      const firstName = fName.toString().trim();
-      const lastName = lName.toString().trim();
-      const rawProgram = prog.toString().trim();
-      
-      const normalizedProgram = normalizeProgramName(rawProgram);
+      const { firstName, lastName } = idFields;
+      const progKey = idFields.normalizedProgram.toUpperCase();
+      let normalizedProgram = catalogMap.get(progKey)?.name || idFields.normalizedProgram;
+
+      if (resolvedTargetByKey.has(progKey)) {
+        const resolution = resolvedTargetByKey.get(progKey);
+        if (resolution.action === 'discard') {
+          discarded++;
+          continue;
+        }
+        normalizedProgram = resolution.programName;
+      }
       const middleName = (row.MIDDLENAME || row.MIDDLEINITIAL || row.MI || row.MN) 
         ? (row.MIDDLENAME || row.MIDDLEINITIAL || row.MI || row.MN).toString().trim() 
         : '';
@@ -1134,7 +1251,8 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       };
       let tesdaCertification = row.TESDACERTIFICATION ? row.TESDACERTIFICATION.toString().trim() : '';
       if (!tesdaCertification || tesdaCertification === 'None' || tesdaCertification === 'N/A' || tesdaCertification.toLowerCase() === 'null') {
-        tesdaCertification = programCertMap[normalizedProgram] || 'None';
+        const catalogCert = catalogMap.get(normalizedProgram.toUpperCase())?.defaultTesdaCert;
+        tesdaCertification = (catalogCert && catalogCert !== 'None') ? catalogCert : (programCertMap[normalizedProgram] || 'None');
       }
       // Legitimate Registrar Data Ingestion (Zero Synthetic Fabrication)
       // Extracts real survey columns if present; defaults strictly to 'Unemployed' / 'N/A' when unrecorded
@@ -1246,15 +1364,23 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       imported++;
     }
 
+    const finalBatchId = imported > 0 ? batchId : null;
     await logAdminAction({
       req,
       action: 'IMPORT_EXCEL',
       targetType: 'ALUMNI',
-      targetId: batchId,
-      details: `Excel batch import: ${imported} records imported, ${skipped} skipped. (Batch ID: ${batchId})`
+      targetId: finalBatchId,
+      details: `Excel batch import: ${imported} records imported, ${skipped} skipped, ${discarded} discarded${createdPrograms.length > 0 ? `, created historical program(s): ${createdPrograms.join(', ')}` : ''}. (Batch ID: ${finalBatchId || 'NONE'})`
     });
 
-    res.json({ message: 'Import successful', imported, skipped, batchId });
+    res.json({
+      message: imported > 0 ? 'Import successful' : 'Import processed with no new records added.',
+      imported,
+      skipped,
+      discarded,
+      createdPrograms,
+      batchId: finalBatchId
+    });
   } catch (err) {
     console.error('Import Error:', err.message, err.stack);
     res.status(500).json({ message: err.message || 'Server Error' });
@@ -1390,14 +1516,27 @@ router.delete('/announcements/:id', adminAuth, async (req, res) => {
   }
 });
 
-// ==========================================
-// PROGRAM MANAGEMENT (WITH REPLACEABLE PICTURE)
-// ==========================================
+// Program Management
 
 router.get('/programs', adminAuth, async (req, res) => {
   try {
-    const programs = await Program.find().sort({ name: 1 });
-    res.json(programs);
+    const [programs, counts] = await Promise.all([
+      Program.find().sort({ name: 1 }).lean(),
+      AlumniProgram.aggregate([
+        { $match: { programTaken: { $nin: [null, ''] } } },
+        { $group: { _id: '$programTaken', count: { $sum: 1 } } }
+      ])
+    ]);
+    const countMap = new Map();
+    counts.forEach((c) => {
+      const key = (c._id || '').toString().trim().toUpperCase();
+      countMap.set(key, (countMap.get(key) || 0) + (c.count || 0));
+    });
+    const enrichedPrograms = programs.map((prog) => ({
+      ...prog,
+      enrolledCount: countMap.get((prog.name || '').toString().trim().toUpperCase()) || 0
+    }));
+    res.json(enrichedPrograms);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Server Error' });
@@ -1408,6 +1547,13 @@ router.post('/programs', adminAuth, async (req, res) => {
   try {
     const newProgram = new Program(req.body);
     await newProgram.save();
+    await logAdminAction({
+      req,
+      action: 'CREATE_PROGRAM',
+      targetType: 'PROGRAM',
+      targetId: newProgram._id,
+      details: `Created program catalog entry "${newProgram.name}" (Active: ${Boolean(newProgram.isActive)})`
+    });
     res.json(newProgram);
   } catch (err) {
     console.error(err);
@@ -1418,6 +1564,16 @@ router.post('/programs', adminAuth, async (req, res) => {
 router.put('/programs/:id', adminAuth, async (req, res) => {
   try {
     const updated = await Program.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    if (!updated) {
+      return res.status(404).json({ message: 'Program not found' });
+    }
+    await logAdminAction({
+      req,
+      action: 'UPDATE_PROGRAM',
+      targetType: 'PROGRAM',
+      targetId: updated._id,
+      details: `Updated program catalog entry "${updated.name}" (Active: ${Boolean(updated.isActive)})`
+    });
     res.json(updated);
   } catch (err) {
     console.error(err);
@@ -1425,9 +1581,46 @@ router.put('/programs/:id', adminAuth, async (req, res) => {
   }
 });
 
-// ==========================================
-// REGISTRY EDITING (QOL UPDATE)
-// ==========================================
+// @route   DELETE /api/admin/programs/:id
+// @desc    Delete a program from Programs Offered catalog (preserves historical AlumniProgram records)
+router.delete('/programs/:id', adminAuth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+    const program = await Program.findById(req.params.id);
+    if (!program) {
+      return res.status(404).json({ message: 'Program not found' });
+    }
+
+    const escapedName = program.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const historicalCount = await AlumniProgram.countDocuments({
+      programTaken: { $regex: new RegExp(`^${escapedName}$`, 'i') }
+    });
+
+    await Program.findByIdAndDelete(req.params.id);
+
+    await logAdminAction({
+      req,
+      action: 'DELETE_PROGRAM',
+      targetType: 'PROGRAM',
+      targetId: req.params.id,
+      details: `Deleted program "${program.name}" from Programs Offered catalog (${historicalCount} historical graduate tracer record(s) preserved).`
+    });
+
+    res.json({
+      success: true,
+      message: `Program "${program.name}" deleted from catalog.`,
+      deletedProgram: program,
+      preservedAlumniRecords: historicalCount
+    });
+  } catch (err) {
+    console.error('Error deleting program:', err);
+    res.status(500).json({ message: 'Error deleting program' });
+  }
+});
+
+// Registry Editing
 
 router.put('/registry/:id', adminAuth, async (req, res) => {
   try {
@@ -1452,9 +1645,7 @@ router.put('/registry/program/:id', adminAuth, async (req, res) => {
   }
 });
 
-// ==========================================
-// INSTITUTIONAL REGISTRATION APPROVAL QUEUE
-// ==========================================
+// Registration Approval Queue
 
 // @route   GET /api/admin/pending-registrations
 // @desc    Get all alumni registrations awaiting verification & proof approval
