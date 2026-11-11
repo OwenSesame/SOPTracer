@@ -51,6 +51,8 @@ backend/uploads/*
 !backend/uploads/default-banner.png
 
 # Development/Debug Scripts (should not be in production)
+/scratch/
+*.bak
 backend/scratch_test.js
 backend/test_import.js
 backend/test_status.js
