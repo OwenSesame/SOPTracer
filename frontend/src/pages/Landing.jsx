@@ -174,6 +174,18 @@ const Landing = () => {
         if (isEnteringPortal) return;
         setMobileMenuOpen(false);
 
+        const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+        const role = typeof window !== 'undefined' ? localStorage.getItem('role') : null;
+
+        if (token && role === 'admin') {
+            navigate('/admin');
+            return;
+        }
+        if (token && role === 'alumni') {
+            navigate('/profile');
+            return;
+        }
+
         const prefersReducedMotion = typeof window !== 'undefined'
             && window.matchMedia
             && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -435,15 +447,45 @@ const Landing = () => {
                             {displayPrograms.length} Programs
                         </button>
 
-                        <button
-                            type="button"
-                            onClick={handleGoToLogin}
-                            className="btn btn-gold-preview fw-bold rounded-pill d-inline-flex align-items-center gap-2 shadow-sm"
-                            style={{ fontSize: '12px', padding: '8px 16px', letterSpacing: '0.02em', whiteSpace: 'nowrap' }}
-                        >
-                            <span>Sign In Portal</span>
-                            <LogIn size={14} strokeWidth={2.3} />
-                        </button>
+                        {(() => {
+                            const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+                            const role = typeof window !== 'undefined' ? localStorage.getItem('role') : null;
+                            if (token && role === 'admin') {
+                                return (
+                                    <Link
+                                        to="/admin"
+                                        className="btn btn-gold-preview fw-bold rounded-pill d-inline-flex align-items-center gap-2 shadow-sm text-decoration-none"
+                                        style={{ fontSize: '12px', padding: '8px 16px', letterSpacing: '0.02em', whiteSpace: 'nowrap' }}
+                                    >
+                                        <span>Admin Console</span>
+                                        <i className="bi bi-shield-lock-fill"></i>
+                                    </Link>
+                                );
+                            }
+                            if (token && role === 'alumni') {
+                                return (
+                                    <Link
+                                        to="/profile"
+                                        className="btn btn-gold-preview fw-bold rounded-pill d-inline-flex align-items-center gap-2 shadow-sm text-decoration-none"
+                                        style={{ fontSize: '12px', padding: '8px 16px', letterSpacing: '0.02em', whiteSpace: 'nowrap' }}
+                                    >
+                                        <span>My Profile</span>
+                                        <LogIn size={14} strokeWidth={2.3} />
+                                    </Link>
+                                );
+                            }
+                            return (
+                                <button
+                                    type="button"
+                                    onClick={handleGoToLogin}
+                                    className="btn btn-gold-preview fw-bold rounded-pill d-inline-flex align-items-center gap-2 shadow-sm"
+                                    style={{ fontSize: '12px', padding: '8px 16px', letterSpacing: '0.02em', whiteSpace: 'nowrap' }}
+                                >
+                                    <span>Sign In Portal</span>
+                                    <LogIn size={14} strokeWidth={2.3} />
+                                </button>
+                            );
+                        })()}
                     </nav>
                 </div>
             </header>
@@ -567,6 +609,15 @@ const Landing = () => {
                                 style={{ fontSize: '12px', padding: '8px 16px' }}
                             >
                                 Register Alumni Profile
+                            </Link>
+                            <Link
+                                to="/admin"
+                                className="btn btn-outline-warning rounded-pill fw-semibold d-inline-flex align-items-center gap-1.5"
+                                style={{ fontSize: '12px', padding: '8px 16px' }}
+                                title="Restricted to authorized administrators"
+                            >
+                                <i className="bi bi-shield-lock-fill"></i>
+                                <span>Admin Portal</span>
                             </Link>
                         </div>
                     </div>

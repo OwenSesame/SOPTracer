@@ -6,10 +6,16 @@ import { toast } from 'react-hot-toast';
 import { API_BASE_URL } from '../utils/api';
 import ArchitecturalLinesSvg from '../components/landing/ArchitecturalLinesSvg';
 
-const Login = () => {
+const Login = ({ isAdminMode: propIsAdminMode = false }) => {
     const navigate = useNavigate();
     const location = useLocation();
     const fromLanding = Boolean(location.state?.fromLanding);
+
+    const isAdminMode = Boolean(
+        propIsAdminMode ||
+        location.pathname.startsWith('/admin') ||
+        new URLSearchParams(location.search).get('admin') === '1'
+    );
 
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
@@ -178,8 +184,11 @@ const Login = () => {
             });
 
             if (res.data.role === 'admin') {
-                navigate('/');
+                navigate('/admin');
             } else {
+                if (isAdminMode) {
+                    toast('Signed in as Alumni. Redirecting to your Alumni Profile workspace...', { icon: 'ℹ️' });
+                }
                 navigate('/profile');
             }
         } catch (err) {
@@ -283,29 +292,31 @@ const Login = () => {
                 {/* Calm Center Institutional Stage */}
                 <div className="position-relative z-1 login-middle-stage">
                     <p className="fw-semibold text-uppercase mb-0 login-eyebrow">
-                        EARIST &bull; City Government of Manila
+                        {isAdminMode ? 'EARIST • Institutional Administration' : 'EARIST • City Government of Manila'}
                     </p>
 
                     <h1 className="font-editorial fw-bold text-white preview-login-h1">
-                        Special Opportunity Program Portal
+                        {isAdminMode ? 'SOPTracer Executive Management' : 'Special Opportunity Program Portal'}
                     </h1>
 
                     <p className="mb-0 login-stage-desc">
-                        Dedicated workspace for SOP graduates to update tracer outcomes, track TESDA certifications, and build ATS-ready resumes.
+                        {isAdminMode
+                            ? 'Restricted management console for institutional personnel to oversee vocational curriculum, Excel batch migrations, and verified alumni registry records.'
+                            : 'Dedicated workspace for SOP graduates to update tracer outcomes, track TESDA certifications, and build ATS-ready resumes.'}
                     </p>
 
                     <div className="d-none d-lg-flex flex-column login-stage-bullets">
                         <div className="d-flex align-items-center" style={{ gap: '10px' }}>
                             <span className="rounded-circle flex-shrink-0" style={{ width: '6px', height: '6px', backgroundColor: '#eab308' }} />
-                            <span>TESDA National Certificate Verification</span>
+                            <span>{isAdminMode ? 'RA 10173 Institutional Audit Logging' : 'TESDA National Certificate Verification'}</span>
                         </div>
                         <div className="d-flex align-items-center" style={{ gap: '10px' }}>
                             <span className="rounded-circle flex-shrink-0" style={{ width: '6px', height: '6px', backgroundColor: '#eab308' }} />
-                            <span>Graduate Employment &amp; Alignment Telemetry</span>
+                            <span>{isAdminMode ? 'MCPII Algorithm & Dynamic ML Analytics' : 'Graduate Employment & Alignment Telemetry'}</span>
                         </div>
                         <div className="d-flex align-items-center" style={{ gap: '10px' }}>
                             <span className="rounded-circle flex-shrink-0" style={{ width: '6px', height: '6px', backgroundColor: '#eab308' }} />
-                            <span>Role-Based Alumni &amp; Admin Access</span>
+                            <span>{isAdminMode ? 'Role-Based Executive Clearance' : 'Role-Based Alumni & Admin Access'}</span>
                         </div>
                     </div>
                 </div>
@@ -322,12 +333,29 @@ const Login = () => {
             >
                 <div className={`login-form-card ${fromLanding ? 'portal-card-settle' : 'hero-stagger-1'}`}>
                     <div>
-                        <h2 className="font-editorial fw-bold text-dark preview-login-h2">
-                            Welcome Back
-                        </h2>
-                        <p className="mb-0 login-form-subtitle">
-                            Sign in to manage your institutional track records and ATS resume.
-                        </p>
+                        {isAdminMode ? (
+                            <>
+                                <div className="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 px-2.5 py-1 rounded-pill mb-2 d-inline-flex align-items-center gap-1.5 small fw-bold">
+                                    <i className="bi bi-shield-lock-fill"></i>
+                                    <span>Administrator Security Clearance</span>
+                                </div>
+                                <h2 className="font-editorial fw-bold text-dark preview-login-h2">
+                                    Admin Console
+                                </h2>
+                                <p className="mb-0 login-form-subtitle">
+                                    Sign in with authorized administrator credentials to manage registry and analytics.
+                                </p>
+                            </>
+                        ) : (
+                            <>
+                                <h2 className="font-editorial fw-bold text-dark preview-login-h2">
+                                    Welcome Back
+                                </h2>
+                                <p className="mb-0 login-form-subtitle">
+                                    Sign in to manage your institutional track records and ATS resume.
+                                </p>
+                            </>
+                        )}
                     </div>
 
                     {error && (
@@ -422,10 +450,31 @@ const Login = () => {
                     </form>
 
                     <div className="border-top text-center login-form-footer">
-                        Don&apos;t have an account?{' '}
-                        <Link to="/register" className="fw-bold text-decoration-none d-inline-block" style={{ color: '#991b1b' }}>
-                            Register your Alumni Profile
-                        </Link>
+                        {isAdminMode ? (
+                            <div className="d-flex flex-column gap-2">
+                                <span className="small text-muted">
+                                    <i className="bi bi-shield-check text-success me-1"></i> Authorized Administrative Session
+                                </span>
+                                <Link to="/login" className="fw-semibold text-decoration-none small text-secondary">
+                                    <i className="bi bi-arrow-left me-1"></i> Return to Alumni Portal Sign In
+                                </Link>
+                            </div>
+                        ) : (
+                            <div className="d-flex flex-column gap-2">
+                                <div>
+                                    Don&apos;t have an account?{' '}
+                                    <Link to="/register" className="fw-bold text-decoration-none d-inline-block" style={{ color: '#991b1b' }}>
+                                        Register your Alumni Profile
+                                    </Link>
+                                </div>
+                                <div className="pt-2 border-top border-light">
+                                    <Link to="/admin/login" className="text-muted small text-decoration-none d-inline-flex align-items-center gap-1.5" title="Access Administrative Console">
+                                        <i className="bi bi-shield-lock-fill text-danger"></i>
+                                        <span>Administrator Access Portal</span>
+                                    </Link>
+                                </div>
+                            </div>
+                        )}
                     </div>
                 </div>
             </main>

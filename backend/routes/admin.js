@@ -6,6 +6,7 @@ const Alumni = require('../models/Alumni');
 const AlumniProgram = require('../models/AlumniProgram');
 const Announcement = require('../models/Announcement');
 const Program = require('../models/Program');
+const ProgramAlias = require('../models/ProgramAlias');
 const AuditLog = require('../models/AuditLog');
 const mongoose = require('mongoose');
 const multer = require('multer');
@@ -17,7 +18,7 @@ const { sendApprovalEmail, sendRejectionEmail } = require('../utils/mailer');
 
 const logAdminAction = async ({ req, action, targetType, targetId, details }) => {
   try {
-    const ip = req ? (req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown') : 'unknown';
+    const ip = req ? (req.headers?.['x-forwarded-for'] || req.socket?.remoteAddress || req.ip || 'unknown') : 'unknown';
     await AuditLog.create({
       adminId: req?.user?.id || null,
       adminUsername: req?.user?.username || 'admin',
@@ -98,6 +99,18 @@ const buildProgramCatalogMap = async () => {
     }
   });
   return catalogMap;
+};
+
+// Shared helper: load all persistent Program Alias mappings keyed by uppercase alias
+const buildSavedAliasMap = async () => {
+  const aliases = await ProgramAlias.find({}).lean();
+  const aliasMap = new Map();
+  aliases.forEach((a) => {
+    if (a && a.alias && a.targetProgramName) {
+      aliasMap.set(a.alias.trim().toUpperCase(), a.targetProgramName.trim().toUpperCase());
+    }
+  });
+  return aliasMap;
 };
 
 const enrichProgramCatalogMeta = (programName, catalogMap) => {
@@ -341,7 +354,7 @@ router.get('/metrics', adminAuth, async (req, res) => {
     const employedCount = await Alumni.countDocuments({ ...baseMatch, employmentStatus: 'Employed' });
     const unemployedCount = await Alumni.countDocuments({ ...baseMatch, employmentStatus: 'Unemployed' });
 
-    // Program Distribution (Bar Chart - reads all program tracks including SOP_NC, SOP_MMC, SOP_EMS & historical)
+    // Program Distribution (Bar Chart - reads all recorded program tracks & historical cohorts)
     const programAggregation = await AlumniProgram.aggregate([
       { $match: { programTaken: { $nin: [null, ''] } } },
       ...(matchingAlumniIds !== null ? [{ $match: { alumniId: { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) } } }] : []),
@@ -552,6 +565,179 @@ router.get('/registry', adminAuth, async (req, res) => {
   }
 });
 
+// @route   GET /api/admin/export-registry
+// @desc    Export filtered alumni registry & executive tracer accreditation summary as .xlsx or .csv
+router.get('/export-registry', adminAuth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+
+    const { program, year, semester, employmentStatus, search, format = 'xlsx' } = req.query;
+
+    const pipeline = [
+      { $match: { approvalStatus: 'approved' } },
+      {
+        $lookup: {
+          from: 'alumniprograms',
+          localField: '_id',
+          foreignField: 'alumniId',
+          as: 'programs'
+        }
+      },
+      {
+        $project: {
+          password: 0,
+          otpCode: 0,
+          otpExpires: 0,
+          otpAttempts: 0,
+          otpLastSent: 0,
+          __v: 0
+        }
+      },
+      { $sort: { registrationDate: -1 } }
+    ];
+
+    let alumniList = await Alumni.aggregate(pipeline);
+
+    if (program && program !== 'All Programs') {
+      alumniList = alumniList.filter(a =>
+        a.programs && a.programs.some(p => (p.programTaken || '').trim().toUpperCase() === program.trim().toUpperCase())
+      );
+    }
+    if (year && year !== 'All Years') {
+      alumniList = alumniList.filter(a =>
+        a.programs && a.programs.some(p => p.yearGraduated === year)
+      );
+    }
+    if (semester && semester !== 'All Semesters') {
+      alumniList = alumniList.filter(a =>
+        a.programs && a.programs.some(p => p.semester === semester)
+      );
+    }
+    if (employmentStatus && employmentStatus !== 'All Status') {
+      alumniList = alumniList.filter(a => a.employmentStatus === employmentStatus);
+    }
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      alumniList = alumniList.filter(a =>
+        `${a.firstName || ''} ${a.lastName || ''}`.toLowerCase().includes(q) ||
+        (a.studentNumber || '').toLowerCase().includes(q) ||
+        (a.email || '').toLowerCase().includes(q)
+      );
+    }
+
+    // Build Sheet 1: Alumni Registry Rows
+    const registryRows = alumniList.map((alumni) => {
+      const primaryProg = (alumni.programs && alumni.programs[0]) || {};
+      const allProgs = (alumni.programs || []).map(p => p.programTaken).filter(Boolean).join('; ');
+      const allCerts = (alumni.programs || [])
+        .map(p => p.tesdaCertification)
+        .filter(c => c && c !== 'None' && c !== 'N/A')
+        .join('; ') || alumni.tesdaCertification || 'None';
+
+      return {
+        'Student Number': alumni.studentNumber || 'N/A',
+        'Last Name': alumni.lastName || '',
+        'First Name': alumni.firstName || '',
+        'Middle Name': alumni.middleName || '',
+        'Primary Program': primaryProg.programTaken || alumni.programTaken || 'N/A',
+        'All Enrolled Programs': allProgs || 'N/A',
+        'Graduation Year': primaryProg.yearGraduated || alumni.yearGraduated || 'N/A',
+        'Semester': primaryProg.semester || 'N/A',
+        'Employment Status': alumni.employmentStatus || 'Unemployed',
+        'Current Job Title': alumni.jobTitle || 'N/A',
+        'Company / Employer': alumni.companyName || 'N/A',
+        'Employment Stage': alumni.employmentStage || 'N/A',
+        'Employment Type': alumni.employmentType || 'N/A',
+        'Timeframe to First Job': alumni.timeframeToJob || 'N/A',
+        'Field Alignment (1-5)': alumni.fieldRelevance ? Number(alumni.fieldRelevance) : 0,
+        'Salary Range': alumni.salaryRange || 'N/A',
+        'Job Stability': alumni.jobStability || 'N/A',
+        'TESDA Certifications': allCerts,
+        'Email Address': alumni.email || 'N/A',
+        'Contact Number': alumni.contactNumber || 'N/A',
+        'Registration Date': alumni.registrationDate ? new Date(alumni.registrationDate).toLocaleDateString('en-US') : 'N/A'
+      };
+    });
+
+    // Build Sheet 2: Executive Tracer Summary
+    const totalCount = alumniList.length;
+    const employedCount = alumniList.filter(a => a.employmentStatus === 'Employed').length;
+    const unemployedCount = totalCount - employedCount;
+    const employmentYield = totalCount > 0 ? Number(((employedCount / totalCount) * 100).toFixed(2)) : 0;
+
+    const alignedList = alumniList.filter(a => a.employmentStatus === 'Employed' && a.fieldRelevance);
+    const avgFieldAlignment = alignedList.length > 0
+      ? Number((alignedList.reduce((sum, a) => sum + Number(a.fieldRelevance || 0), 0) / alignedList.length).toFixed(2))
+      : 0;
+
+    const tesdaCount = alumniList.filter(a =>
+      (a.programs && a.programs.some(p => p.tesdaCertification && p.tesdaCertification !== 'None' && p.tesdaCertification !== 'N/A')) ||
+      (a.tesdaCertification && a.tesdaCertification !== 'None' && a.tesdaCertification !== 'N/A')
+    ).length;
+    const tesdaYield = totalCount > 0 ? Number(((tesdaCount / totalCount) * 100).toFixed(2)) : 0;
+
+    const fastHiredCount = alumniList.filter(a =>
+      a.employmentStatus === 'Employed' && ['<1_month', '1-3_months'].includes(a.timeframeToJob)
+    ).length;
+
+    const summaryRows = [
+      { 'Metric Category': 'Accreditation Metric', 'Value': '', 'Notes': 'Special Opportunity Program (SOP) Institutional Telemetry' },
+      { 'Metric Category': 'Report Generation Date', 'Value': new Date().toLocaleString(), 'Notes': 'Official system extract' },
+      { 'Metric Category': 'Applied Filters', 'Value': `Program: ${program || 'All'} | Year: ${year || 'All'} | Status: ${employmentStatus || 'All'}`, 'Notes': 'Scope of exported tracer data' },
+      { 'Metric Category': 'Total Evaluated Graduates', 'Value': totalCount, 'Notes': 'Approved alumni records in selected cohort' },
+      { 'Metric Category': 'Employed Graduates', 'Value': employedCount, 'Notes': 'Gainfully employed alumni' },
+      { 'Metric Category': 'Unemployed Graduates', 'Value': unemployedCount, 'Notes': 'Job seeking or unplaced alumni' },
+      { 'Metric Category': 'Institutional Employment Yield (Ep)', 'Value': `${employmentYield}%`, 'Notes': 'Target benchmark: >= 70.0%' },
+      { 'Metric Category': 'Average Field Alignment Rating (Ap)', 'Value': `${avgFieldAlignment} / 5.0`, 'Notes': 'Relevance of employment to SOP vocational training' },
+      { 'Metric Category': 'TESDA Certified Graduates (Up)', 'Value': `${tesdaCount} (${tesdaYield}%)`, 'Notes': 'Graduates holding valid National Certificates (NC I / NC II / TM I)' },
+      { 'Metric Category': 'Rapid Placement (<3 Months)', 'Value': `${fastHiredCount} graduates`, 'Notes': 'High-velocity market absorption rate' }
+    ];
+
+    const wb = xlsx.utils.book_new();
+
+    const wsRegistry = xlsx.utils.json_to_sheet(registryRows.length > 0 ? registryRows : [{ 'Notice': 'No alumni match selected filters.' }]);
+    wsRegistry['!cols'] = [
+      { wch: 16 }, { wch: 18 }, { wch: 18 }, { wch: 14 }, { wch: 32 }, { wch: 34 },
+      { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 24 }, { wch: 24 }, { wch: 16 },
+      { wch: 16 }, { wch: 20 }, { wch: 22 }, { wch: 16 }, { wch: 16 }, { wch: 26 },
+      { wch: 28 }, { wch: 16 }, { wch: 16 }
+    ];
+    xlsx.utils.book_append_sheet(wb, wsRegistry, 'Alumni Registry');
+
+    const wsSummary = xlsx.utils.json_to_sheet(summaryRows);
+    wsSummary['!cols'] = [{ wch: 36 }, { wch: 24 }, { wch: 60 }];
+    xlsx.utils.book_append_sheet(wb, wsSummary, 'Accreditation Summary');
+
+    const fileTimestamp = new Date().toISOString().slice(0, 10);
+    const safeFormat = (format || 'xlsx').toString().toLowerCase();
+
+    await logAdminAction({
+      req,
+      action: 'EXPORT_REPORT',
+      targetType: 'SYSTEM',
+      details: `Exported alumni registry report (${totalCount} records, format: ${safeFormat})`
+    });
+
+    if (safeFormat === 'csv') {
+      const csvData = xlsx.utils.sheet_to_csv(wsRegistry);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="EARIST_SOP_Registry_${fileTimestamp}.csv"`);
+      return res.status(200).send(csvData);
+    }
+
+    const excelBuffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="EARIST_SOP_Registry_${fileTimestamp}.xlsx"`);
+    return res.status(200).send(excelBuffer);
+
+  } catch (err) {
+    console.error('Error exporting registry:', err);
+    res.status(500).json({ message: 'Server error generating registry export' });
+  }
+});
+
 // @route   DELETE /api/admin/alumni/:id
 // @desc    Delete an alumni and their programs
 router.delete('/alumni/:id', adminAuth, async (req, res) => {
@@ -590,6 +776,56 @@ router.delete('/alumni/:id', adminAuth, async (req, res) => {
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');
+  }
+});
+
+// @route   PUT /api/admin/alumni/:id/reset-password
+// @desc    Admin manually resets an alumni password (forced change on next login)
+router.put('/alumni/:id/reset-password', adminAuth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+
+    const alumni = await Alumni.findById(req.params.id);
+    if (!alumni) {
+      return res.status(404).json({ message: 'Alumni record not found' });
+    }
+
+    const crypto = require('crypto');
+    let plainPassword = (req.body.newPassword || '').trim();
+    if (!plainPassword) {
+      // Generate an 8-character clean alphanumeric temporary password
+      plainPassword = 'SOP-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+    }
+
+    if (plainPassword.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters long.' });
+    }
+
+    const salt = await bcrypt.genSalt(12);
+    alumni.password = await bcrypt.hash(plainPassword, salt);
+    alumni.requiresPasswordChange = true;
+    await alumni.save();
+
+    await logAdminAction({
+      req,
+      action: 'RESET_ALUMNI_PASSWORD',
+      targetType: 'ALUMNI',
+      targetId: alumni._id.toString(),
+      details: `Admin reset password for alumni: ${alumni.firstName} ${alumni.lastName} (${alumni.username || alumni.email})`
+    });
+
+    res.json({
+      success: true,
+      message: `Password successfully reset for ${alumni.firstName} ${alumni.lastName}.`,
+      temporaryPassword: plainPassword,
+      username: alumni.username,
+      email: alumni.email
+    });
+  } catch (err) {
+    console.error('Error resetting alumni password:', err);
+    res.status(500).json({ message: 'Server error resetting alumni password' });
   }
 });
 
@@ -653,7 +889,7 @@ router.get('/impact-analytics', adminAuth, async (req, res) => {
       };
     }
 
-    // 2. Aggregate ALL programs (active, historical, and legacy codes like SOP_NC, SOP_MMC, SOP_EMS)
+    // 2. Aggregate ALL programs (active, historical, and uncataloged legacy cohorts)
     const catalogMap = await buildProgramCatalogMap();
     const aggregatedPrograms = await aggregateAllProgramImpactMetrics(catalogMap);
 
@@ -756,13 +992,13 @@ const normalizeProgramName = (raw) => {
   if (str === 'SOP_CSS' || str === 'CSS' || str.includes('COMPUTER SYSTEM')) return 'COMPUTER SYSTEM SERVICING';
   if (str === 'SOP_CK' || str === 'COOKERY' || str.includes('COOKERY')) return 'COOKERY';
   if (str === 'SOP_EIM' || str === 'EIM' || str.includes('ELECTRICAL INSTALLATION')) return 'ELECTRICAL INSTALLATION AND MAINTENANCE';
-  if (str === 'SOP_EMS' || str === 'EMS' || str.includes('EMERGENCY')) return 'EMERGENCY SERVICES';
+  if (str === 'EMERGENCY SERVICES' || str.includes('EMERGENCY SERVICES')) return 'EMERGENCY SERVICES';
   if (str === 'SOP_EM' || str.includes('EVENTS')) return 'EVENTS MANAGEMENT';
   if (str === 'SOP_FBS' || str === 'FBS' || str.includes('FOOD AND BEVERAGE')) return 'FOOD AND BEVERAGE SERVICES';
   if (str === 'SOP_FPP' || str === 'FOOD PROCESSING' || str.includes('FOOD PROCESSING')) return 'FOOD PROCESSING';
   if (str === 'SOP_GFD' || str === 'GFD' || str.includes('GARMENTS') || str.includes('FASHION')) return 'GARMENTS AND FASHION DESIGN';
   if (str === 'SOP_HH' || str.includes('HOUSEHOLD') || str.includes('HOUSEKEEPING')) return 'HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION';
-  if (str === 'SOP_MMC' || str === 'MMC' || str === 'SOP_AMC' || str.includes('MOTOR AND MOTOR')) return 'MOTOR AND MOTOR CONTROL';
+  if (str === 'MOTOR AND MOTOR CONTROL' || str.includes('MOTOR AND MOTOR CONTROL')) return 'MOTOR AND MOTOR CONTROL';
   if (str === 'SOP_AERAA' || str.includes('MOTORCYCLE')) return 'MOTORCYCLE AND SMALL ENGINE SERVICING';
   if (str === 'SOP_RMT' || str.includes('REFLEXOLOGY') || str.includes('MASSAGE')) return 'REFLEXOLOGY';
   if (str === 'SOP_RAS' || str === 'RAC' || str.includes('REFRIGERATION')) return 'REFRIGERATION AND AIR - CONDITIONING SERVICES';
@@ -918,7 +1154,10 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
     }
 
     // Preflight Check: Verify every program in Excel against MongoDB Program catalog BEFORE writing any records
-    const catalogMap = await buildProgramCatalogMap();
+    const [catalogMap, savedAliasMap] = await Promise.all([
+      buildProgramCatalogMap(),
+      buildSavedAliasMap()
+    ]);
     let resolutionMap = {};
     if (req.body.unknownProgramActions) {
       try {
@@ -945,7 +1184,13 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
         skippedInvalidRows++;
         continue;
       }
-      const progKey = idFields.normalizedProgram.toUpperCase();
+      let progKey = idFields.normalizedProgram.toUpperCase();
+      const rawKey = (idFields.rawProgram || '').toString().trim().toUpperCase();
+      if (savedAliasMap.has(rawKey)) {
+        progKey = savedAliasMap.get(rawKey);
+      } else if (savedAliasMap.has(progKey)) {
+        progKey = savedAliasMap.get(progKey);
+      }
       if (catalogMap.has(progKey)) {
         knownRowsCount++;
         continue;
@@ -1024,6 +1269,31 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
           return res.status(400).json({ message: `Selected target program "${rule.targetProgramName || ''}" does not exist in catalog.` });
         }
         resolvedTargetByKey.set(progKey, { action: 'use_program', programName: catalogTarget.name });
+
+        // Feature 4: Persistent Rulebook / Saved Alias Dictionary
+        if (rule.rememberAlias) {
+          try {
+            await ProgramAlias.findOneAndUpdate(
+              { alias: progKey },
+              {
+                alias: progKey,
+                targetProgramName: catalogTarget.name,
+                addedBy: req.user.id,
+                addedByUsername: req.user.username || 'admin',
+                notes: `Auto-saved from Excel import preflight by ${req.user.username || 'admin'}`
+              },
+              { upsert: true, new: true }
+            );
+            await logAdminAction({
+              req,
+              action: 'CREATE_PROGRAM_ALIAS',
+              targetType: 'PROGRAM',
+              details: `Saved persistent program alias: "${progKey}" -> "${catalogTarget.name}"`
+            });
+          } catch (aliasErr) {
+            console.error('Failed to save persistent alias:', aliasErr.message);
+          }
+        }
         continue;
       }
 
@@ -1079,7 +1349,16 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
 
       const { firstName, lastName } = idFields;
       const progKey = idFields.normalizedProgram.toUpperCase();
+      const rawKey = (idFields.rawProgram || '').toString().trim().toUpperCase();
       let normalizedProgram = catalogMap.get(progKey)?.name || idFields.normalizedProgram;
+
+      if (savedAliasMap.has(rawKey)) {
+        const aliasTarget = savedAliasMap.get(rawKey);
+        normalizedProgram = catalogMap.get(aliasTarget)?.name || aliasTarget;
+      } else if (savedAliasMap.has(progKey)) {
+        const aliasTarget = savedAliasMap.get(progKey);
+        normalizedProgram = catalogMap.get(aliasTarget)?.name || aliasTarget;
+      }
 
       if (resolvedTargetByKey.has(progKey)) {
         const resolution = resolvedTargetByKey.get(progKey);
@@ -1620,6 +1899,91 @@ router.delete('/programs/:id', adminAuth, async (req, res) => {
   }
 });
 
+// @route   GET /api/admin/program-aliases
+// @desc    Get all registered program import aliases
+router.get('/program-aliases', adminAuth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+    const aliases = await ProgramAlias.find().sort({ createdAt: -1 });
+    res.json(aliases);
+  } catch (err) {
+    console.error('Error fetching program aliases:', err);
+    res.status(500).json({ message: 'Error fetching program aliases' });
+  }
+});
+
+// @route   POST /api/admin/program-aliases
+// @desc    Add or update a program alias
+router.post('/program-aliases', adminAuth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+    const { alias, targetProgramName, notes } = req.body;
+    if (!alias || !alias.trim() || !targetProgramName || !targetProgramName.trim()) {
+      return res.status(400).json({ message: 'Both alias and canonical target program name are required.' });
+    }
+
+    const cleanAlias = alias.trim().toUpperCase();
+    const cleanTarget = targetProgramName.trim();
+
+    const saved = await ProgramAlias.findOneAndUpdate(
+      { alias: cleanAlias },
+      {
+        alias: cleanAlias,
+        targetProgramName: cleanTarget,
+        notes: notes ? notes.trim() : '',
+        addedBy: req.user._id || null,
+        addedByUsername: req.user.username || 'admin',
+        createdAt: new Date()
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    await logAdminAction({
+      req,
+      action: 'CREATE_PROGRAM_ALIAS',
+      targetType: 'PROGRAM',
+      details: `Saved persistent program alias: "${cleanAlias}" -> "${cleanTarget}"`
+    });
+
+    res.json({ success: true, alias: saved });
+  } catch (err) {
+    console.error('Error saving program alias:', err);
+    res.status(500).json({ message: 'Error saving program alias' });
+  }
+});
+
+// @route   DELETE /api/admin/program-aliases/:id
+// @desc    Delete a registered program alias
+router.delete('/program-aliases/:id', adminAuth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin only.' });
+    }
+    const aliasDoc = await ProgramAlias.findById(req.params.id);
+    if (!aliasDoc) {
+      return res.status(404).json({ message: 'Program alias not found' });
+    }
+
+    await ProgramAlias.findByIdAndDelete(req.params.id);
+
+    await logAdminAction({
+      req,
+      action: 'DELETE_PROGRAM_ALIAS',
+      targetType: 'PROGRAM',
+      details: `Deleted program alias: "${aliasDoc.alias}" -> "${aliasDoc.targetProgramName}"`
+    });
+
+    res.json({ success: true, message: `Program alias "${aliasDoc.alias}" removed.` });
+  } catch (err) {
+    console.error('Error deleting program alias:', err);
+    res.status(500).json({ message: 'Error deleting program alias' });
+  }
+});
+
 // Registry Editing
 
 router.put('/registry/:id', adminAuth, async (req, res) => {
@@ -1854,24 +2218,66 @@ router.post('/bulk-delete', adminAuth, async (req, res) => {
 });
 
 // @route   GET /api/admin/audit-logs
-// @desc    Retrieve chronological audit trail of all administrative actions
+// @desc    Retrieve chronological audit trail of all administrative actions with action filter, search, and date range
 router.get('/audit-logs', adminAuth, async (req, res) => {
   try {
     const page = parseInt(req.query.page || '1', 10);
     const limit = parseInt(req.query.limit || '50', 10);
     const skip = (page - 1) * limit;
 
-    const total = await AuditLog.countDocuments();
-    const logs = await AuditLog.find()
-      .sort({ timestamp: -1 })
-      .skip(skip)
-      .limit(limit);
+    const filter = {};
+
+    // 1. Action filter
+    if (req.query.action && req.query.action !== 'ALL') {
+      filter.action = req.query.action.trim();
+    }
+
+    // 2. Keyword Search (adminUsername, details, ipAddress, targetType)
+    if (req.query.search && req.query.search.trim()) {
+      const s = req.query.search.trim();
+      const regex = new RegExp(s.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&'), 'i');
+      filter.$or = [
+        { adminUsername: regex },
+        { details: regex },
+        { targetType: regex },
+        { ipAddress: regex }
+      ];
+    }
+
+    // 3. Date Range filter
+    if (req.query.startDate || req.query.endDate) {
+      filter.timestamp = {};
+      if (req.query.startDate) {
+        const start = new Date(req.query.startDate);
+        if (!isNaN(start.getTime())) filter.timestamp.$gte = start;
+      }
+      if (req.query.endDate) {
+        const end = new Date(req.query.endDate);
+        if (!isNaN(end.getTime())) {
+          end.setHours(23, 59, 59, 999);
+          filter.timestamp.$lte = end;
+        }
+      }
+      if (Object.keys(filter.timestamp).length === 0) {
+        delete filter.timestamp;
+      }
+    }
+
+    const [total, logs, distinctActions] = await Promise.all([
+      AuditLog.countDocuments(filter),
+      AuditLog.find(filter)
+        .sort({ timestamp: -1 })
+        .skip(skip)
+        .limit(limit),
+      AuditLog.distinct('action')
+    ]);
 
     res.json({
       total,
       page,
-      totalPages: Math.ceil(total / limit),
-      logs
+      totalPages: Math.ceil(total / limit) || 1,
+      logs,
+      distinctActions: (distinctActions || []).sort()
     });
   } catch (err) {
     console.error('Error fetching audit logs:', err);

@@ -218,7 +218,8 @@ const AlumniProfile = () => {
     const onBeforePrint = () => {
       toast.dismiss();
       savedTitle = document.title;
-      document.title = '';
+      const candidateName = `${profile?.firstName || ''}_${profile?.lastName || ''}`.trim().replace(/\s+/g, '_') || 'Alumni';
+      document.title = `${candidateName}_ATS_Resume`;
       setIsPrinting(true);
       document.body.classList.add('printing-resume-document');
     };
@@ -233,12 +234,13 @@ const AlumniProfile = () => {
       window.removeEventListener('beforeprint', onBeforePrint);
       window.removeEventListener('afterprint', onAfterPrint);
     };
-  }, []);
+  }, [profile]);
 
   const handlePrintResume = () => {
     toast.dismiss(); // Clean up any active toast immediately
     const originalTitle = document.title;
-    document.title = ''; // Strips document title so browser header doesn't print "SOPTracer"
+    const candidateName = `${profile?.firstName || ''}_${profile?.lastName || ''}`.trim().replace(/\s+/g, '_') || 'Alumni';
+    document.title = `${candidateName}_ATS_Resume`;
     setIsPrinting(true);
     document.body.classList.add('printing-resume-document');
 
@@ -254,6 +256,86 @@ const AlumniProfile = () => {
       window.addEventListener('afterprint', cleanUp);
       setTimeout(cleanUp, 1500);
     }, 120);
+  };
+
+  const handleDownloadWordDoc = () => {
+    if (!resumeRef.current) {
+      toast.error('Resume preview not ready.');
+      return;
+    }
+    const candidateName = `${profile?.firstName || ''}_${profile?.lastName || ''}`.trim().replace(/\s+/g, '_') || 'Alumni';
+    const contentHtml = resumeRef.current.innerHTML;
+
+    const fullDocHtml = `<!DOCTYPE html>
+<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+<head>
+  <meta charset='utf-8'>
+  <title>${candidateName} ATS Resume</title>
+  <style>
+    @page Section1 {
+      size: 595.3pt 841.9pt; /* A4 */
+      margin: 1.0in 1.0in 1.0in 1.0in;
+      mso-header-margin: 0.5in;
+      mso-footer-margin: 0.5in;
+      mso-paper-source: 0;
+    }
+    div.Section1 {
+      page: Section1;
+    }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 11pt;
+      line-height: 1.35;
+      color: #0f172a;
+    }
+    h1, h2, h3, h4, h5 {
+      color: #0f172a;
+      margin: 6pt 0 2pt 0;
+    }
+    h2 {
+      font-size: 13pt;
+      border-bottom: 1.5pt solid #0f172a;
+      padding-bottom: 2pt;
+      text-transform: uppercase;
+      letter-spacing: 0.5pt;
+    }
+    p {
+      margin: 2pt 0 4pt 0;
+    }
+    a {
+      color: #1d4ed8;
+      text-decoration: underline;
+    }
+    ul {
+      margin: 2pt 0 6pt 16pt;
+      padding-left: 0;
+    }
+    li {
+      margin-bottom: 2pt;
+    }
+    .resume-entry {
+      margin-bottom: 6pt;
+      page-break-inside: avoid;
+    }
+  </style>
+</head>
+<body>
+  <div class="Section1">
+    ${contentHtml}
+  </div>
+</body>
+</html>`;
+
+    const blob = new Blob(['\uFEFF' + fullDocHtml], { type: 'application/msword;charset=utf-8' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${candidateName}_ATS_Resume.doc`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
+    toast.success('Word resume (.doc) generated and downloaded!');
   };
 
   const insertExperienceBlock = () => {
@@ -1264,6 +1346,20 @@ const AlumniProfile = () => {
                         </button>
                       </div>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toast.dismiss();
+                        setShowResumeModal(true);
+                      }}
+                      className="btn btn-outline-danger btn-sm w-100 fw-bold mt-3 py-2 rounded-3 d-flex align-items-center justify-content-center gap-2 shadow-sm"
+                      style={{ fontSize: '0.82rem' }}
+                      title="Open ATS-Ready Resume Builder & Download as PDF / Word"
+                    >
+                      <i className="bi bi-file-earmark-person-fill fs-6"></i>
+                      <span>Download ATS-Ready Resume</span>
+                    </button>
                   </div>
 
                   <div className="card glass-card animate-fade-up shadow-sm p-4 bg-white mb-4">
@@ -3569,11 +3665,24 @@ const AlumniProfile = () => {
 
                       <button
                         type="button"
+                        onClick={handleDownloadWordDoc}
+                        className="btn btn-sm btn-primary fw-bold shadow d-flex align-items-center gap-1.5 px-3"
+                        title="Download ATS Resume as Editable Word Document (.doc)"
+                      >
+                        <i className="bi bi-file-earmark-word-fill"></i>
+                        <span className="d-none d-sm-inline">Download Word</span>
+                        <span className="d-inline d-sm-none">.DOC</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={handlePrintResume}
-                        className="btn btn-sm btn-danger fw-bold shadow d-flex align-items-center gap-1 px-3"
+                        className="btn btn-sm btn-danger fw-bold shadow d-flex align-items-center gap-1.5 px-3"
                         title="Print or Save as Pristine A4 PDF"
                       >
-                        <i className="bi bi-printer-fill me-2"></i> Download PDF
+                        <i className="bi bi-file-earmark-pdf-fill"></i>
+                        <span className="d-none d-sm-inline">Download PDF</span>
+                        <span className="d-inline d-sm-none">PDF</span>
                       </button>
                     </div>
                   </div>

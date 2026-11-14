@@ -377,6 +377,24 @@ const Register = () => {
       <div className="container">
         <div className="registration-wrapper" style={{ maxWidth: '780px', margin: '0 auto' }}>
 
+          {/* Top Return to Institutional Overview Navigation */}
+          <div className="d-flex align-items-center justify-content-between mb-4">
+            <Link
+              to="/"
+              className="btn btn-sm btn-outline-secondary rounded-pill fw-semibold d-inline-flex align-items-center gap-2 px-3 py-1.5 shadow-sm bg-white"
+              style={{ borderColor: '#cbd5e1', color: '#334155' }}
+            >
+              <i className="bi bi-arrow-left"></i>
+              <span>Institutional Overview</span>
+            </Link>
+            <Link
+              to="/login"
+              className="small fw-semibold text-decoration-none text-muted"
+            >
+              Already registered? <span className="text-danger">Sign In &rarr;</span>
+            </Link>
+          </div>
+
           {error && (
             <div className="alert alert-danger alert-dismissible fade show shadow-sm mb-4" role="alert">
               <i className="bi bi-exclamation-triangle-fill me-2"></i>

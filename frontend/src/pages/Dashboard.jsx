@@ -69,6 +69,18 @@ const Dashboard = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingAlumni, setEditingAlumni] = useState(null);
 
+  // Registry Export State (Feature 1)
+  const [exportingRegistry, setExportingRegistry] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+
+  // Program Aliases State (Feature 4)
+  const [programAliases, setProgramAliases] = useState([]);
+  const [showAliasModal, setShowAliasModal] = useState(false);
+  const [aliasForm, setAliasForm] = useState({ alias: '', targetProgramName: '', notes: '' });
+  const [aliasSearch, setAliasSearch] = useState('');
+  const [savingAlias, setSavingAlias] = useState(false);
+  const [deletingAliasId, setDeletingAliasId] = useState(null);
+
   // Programs State (with Replaceable Picture & Complete Immersion Fields)
   const [programsList, setProgramsList] = useState([]);
   const [showProgramModal, setShowProgramModal] = useState(false);
@@ -119,22 +131,69 @@ const Dashboard = () => {
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditPage, setAuditPage] = useState(1);
   const [auditTotalPages, setAuditTotalPages] = useState(1);
+  const [auditTotalCount, setAuditTotalCount] = useState(0);
+  const [auditActionFilter, setAuditActionFilter] = useState('ALL');
+  const [auditSearchQuery, setAuditSearchQuery] = useState('');
+  const [auditStartDate, setAuditStartDate] = useState('');
+  const [auditEndDate, setAuditEndDate] = useState('');
+  const [auditDistinctActions, setAuditDistinctActions] = useState([]);
 
-  const fetchAuditLogs = async (page = 1) => {
+  // Admin Manual Password Reset for Alumni
+  const [resetPasswordTarget, setResetPasswordTarget] = useState(null);
+  const [resetPasswordCustom, setResetPasswordCustom] = useState('');
+  const [resetPasswordLoading, setResetPasswordLoading] = useState(false);
+  const [resetPasswordResult, setResetPasswordResult] = useState(null);
+  const [copiedResetPass, setCopiedResetPass] = useState(false);
+
+  const fetchAuditLogs = async (page = 1, customFilters = {}) => {
     try {
       setAuditLoading(true);
       const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/api/admin/audit-logs?page=${page}&limit=20`, {
+      const action = customFilters.action !== undefined ? customFilters.action : auditActionFilter;
+      const search = customFilters.search !== undefined ? customFilters.search : auditSearchQuery;
+      const startDate = customFilters.startDate !== undefined ? customFilters.startDate : auditStartDate;
+      const endDate = customFilters.endDate !== undefined ? customFilters.endDate : auditEndDate;
+
+      const params = new URLSearchParams({ page: String(page), limit: '20' });
+      if (action && action !== 'ALL') params.append('action', action);
+      if (search && search.trim()) params.append('search', search.trim());
+      if (startDate) params.append('startDate', startDate);
+      if (endDate) params.append('endDate', endDate);
+
+      const res = await axios.get(`${API_BASE_URL}/api/admin/audit-logs?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setAuditLogs(res.data.logs || []);
       setAuditPage(res.data.page || 1);
       setAuditTotalPages(res.data.totalPages || 1);
+      setAuditTotalCount(res.data.total || 0);
+      if (res.data.distinctActions) setAuditDistinctActions(res.data.distinctActions);
     } catch (err) {
       console.error('Error fetching audit logs:', err);
       toast.error('Failed to load administrative audit logs');
     } finally {
       setAuditLoading(false);
+    }
+  };
+
+  const handleAdminResetPassword = async () => {
+    if (!resetPasswordTarget) return;
+    try {
+      setResetPasswordLoading(true);
+      const token = localStorage.getItem('token');
+      const res = await axios.put(
+        `${API_BASE_URL}/api/admin/alumni/${resetPasswordTarget._id}/reset-password`,
+        { newPassword: resetPasswordCustom.trim() || undefined },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setResetPasswordResult(res.data);
+      toast.success(res.data.message || 'Password successfully reset!');
+      fetchAuditLogs(1);
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Failed to reset alumni password';
+      toast.error(msg);
+    } finally {
+      setResetPasswordLoading(false);
     }
   };
 
@@ -429,6 +488,7 @@ const Dashboard = () => {
         setProgramsList(progRes.data);
         setEmployedHistoryList(empHistoryRes.data);
         fetchPendingRegistrations();
+        fetchProgramAliases();
 
       } catch (err) {
         console.error(err);
@@ -479,7 +539,7 @@ const Dashboard = () => {
 
   const handleLogout = () => {
     localStorage.clear();
-    navigate('/login');
+    navigate('/admin/login');
   };
 
   const handleDeleteAlumni = async (id) => {
@@ -1043,69 +1103,138 @@ const Dashboard = () => {
     return true;
   });
 
-  const exportToCSV = () => {
+  // Feature 1: Export Filtered Registry & Accreditation Summary to Excel (.xlsx) / CSV
+  const handleExportRegistry = async (format = 'xlsx') => {
     if (filteredRegistry.length === 0) {
-      toast.error("No data to export.");
+      toast.error("No data to export matching current filters.");
       return;
     }
 
-    const headers = ["First Name", "Last Name", "Email", "Student Number", "Employment Status", "Employment Form", "Employment Stage", "Programs Completed", "TESDA Certifications", "Year Graduated"];
-    const csvRows = [];
-    csvRows.push(headers.join(","));
+    try {
+      setExportingRegistry(true);
+      const token = localStorage.getItem('token');
+      const params = new URLSearchParams();
+      params.append('format', format);
+      if (filterProgram) params.append('program', filterProgram);
+      if (filterYear) params.append('year', filterYear);
+      if (filterStatus) params.append('employmentStatus', filterStatus);
+      if (filterSearch) params.append('search', filterSearch);
 
-    // Neutralize CSV Formula Injection (CWE-1236 / OWASP A03)
-    const escapeCSV = (val) => {
-      let str = (val ?? '').toString().replace(/"/g, '""');
-      if (/^[=+@-|\t\r]/.test(str)) {
-        str = "'" + str;
-      }
-      return `"${str}"`;
-    };
+      const res = await axios.get(`${API_BASE_URL}/api/admin/export-registry?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        responseType: 'blob'
+      });
 
-    filteredRegistry.forEach(alumni => {
-      const programsCompleted = alumni.programs?.map(p => p.programTaken).join("; ") || "N/A";
-      const tesdaCerts = alumni.programs?.map(p => p.tesdaCertification).filter(c => c && c !== 'None').join("; ") || "N/A";
-      const yearsGrad = alumni.programs?.map(p => p.yearGraduated).join("; ") || "N/A";
+      const dateStr = new Date().toISOString().split('T')[0];
+      const filename = `SOPTracer_Registry_${dateStr}.${format}`;
+      const blob = new Blob([res.data], {
+        type: format === 'xlsx'
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'text/csv;charset=utf-8;'
+      });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
 
-      const row = [
-        escapeCSV(alumni.firstName),
-        escapeCSV(alumni.lastName),
-        escapeCSV(alumni.email),
-        escapeCSV(alumni.studentNumber),
-        escapeCSV(alumni.employmentStatus),
-        escapeCSV(alumni.employmentForm),
-        escapeCSV(alumni.employmentStage),
-        escapeCSV(programsCompleted),
-        escapeCSV(tesdaCerts),
-        escapeCSV(yearsGrad)
-      ];
-      csvRows.push(row.join(","));
-    });
+      toast.success(
+        format === 'xlsx'
+          ? `Accreditation-Ready Excel report downloaded (${filteredRegistry.length} records)`
+          : `Filtered Registry CSV downloaded (${filteredRegistry.length} records)`
+      );
+    } catch (err) {
+      console.error('Export error:', err);
+      toast.error('Failed to export registry report.');
+    } finally {
+      setExportingRegistry(false);
+      setShowExportMenu(false);
+    }
+  };
 
-    const csvData = csvRows.join("\n");
-    // UTF-8 BOM (\uFEFF) ensures Excel renders accented Filipino characters without garbled symbols
-    const blob = new Blob(["\uFEFF" + csvData], { type: "text/csv;charset=utf-8;" });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.setAttribute("hidden", "");
-    a.setAttribute("href", url);
-    a.setAttribute("download", `SOPTracer_Export_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+  // Feature 4: Program Alias Dictionary Management
+  const fetchProgramAliases = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.get(`${API_BASE_URL}/api/admin/program-aliases`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setProgramAliases(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error('Error fetching program aliases:', err);
+    }
+  };
+
+  const handleSaveAlias = async (e) => {
+    e.preventDefault();
+    if (!aliasForm.alias.trim() || !aliasForm.targetProgramName.trim()) {
+      toast.error('Both alias and canonical target program are required.');
+      return;
+    }
+
+    try {
+      setSavingAlias(true);
+      const token = localStorage.getItem('token');
+      const res = await axios.post(`${API_BASE_URL}/api/admin/program-aliases`, aliasForm, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      toast.success(`Alias "${res.data.alias?.alias || aliasForm.alias.toUpperCase()}" saved!`);
+      setAliasForm({ alias: '', targetProgramName: '', notes: '' });
+      await fetchProgramAliases();
+      fetchAuditLogs(1);
+    } catch (err) {
+      console.error('Error saving alias:', err);
+      toast.error(err.response?.data?.message || 'Error saving alias rule.');
+    } finally {
+      setSavingAlias(false);
+    }
+  };
+
+  const handleDeleteAlias = async (aliasId) => {
+    if (!window.confirm('Delete this alias rule? Future Excel imports with this acronym will require manual mapping.')) {
+      return;
+    }
+
+    try {
+      setDeletingAliasId(aliasId);
+      const token = localStorage.getItem('token');
+      await axios.delete(`${API_BASE_URL}/api/admin/program-aliases/${aliasId}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      toast.success('Alias rule deleted successfully.');
+      await fetchProgramAliases();
+      fetchAuditLogs(1);
+    } catch (err) {
+      console.error('Error deleting alias:', err);
+      toast.error('Error deleting alias rule.');
+    } finally {
+      setDeletingAliasId(null);
+    }
   };
 
   return (
     <>
       <nav className="navbar navbar-expand-lg navbar-dark bg-crimson-header shadow-sm py-2 py-sm-3">
         <div className="container-fluid px-3 px-sm-4">
-          <Link className="navbar-brand fw-bold d-flex align-items-center gap-2 text-truncate" to="/" style={{ minWidth: 0 }}>
+          <Link className="navbar-brand fw-bold d-flex align-items-center gap-2 text-truncate" to="/admin" style={{ minWidth: 0 }}>
             <img src="/img/earist.png" alt="earist-logo" style={{ height: '34px', width: 'auto' }} className="d-inline-block align-top flex-shrink-0" />
             <img src="/img/sop.png" alt="sop-logo" style={{ height: '34px', width: 'auto' }} className="d-inline-block align-top flex-shrink-0 me-1" />
             <span className="d-none d-sm-inline">EARIST - SOP Alumni Tracker</span>
             <span className="d-inline d-sm-none fs-6">SOPTracer Admin</span>
           </Link>
           <div className="d-flex align-items-center gap-2 flex-shrink-0">
+            <Link
+              to="/"
+              className="btn btn-outline-light btn-sm fw-bold px-2.5 px-sm-3 d-flex align-items-center gap-1"
+              title="View public institutional landing page"
+            >
+              <i className="bi bi-globe2"></i>
+              <span className="d-none d-sm-inline">Public Site</span>
+            </Link>
             <button
               type="button"
               onClick={() => { setShowAuditModal(true); fetchAuditLogs(1); }}
@@ -2089,9 +2218,64 @@ const Dashboard = () => {
                         <i className="bi bi-arrow-counterclockwise me-2"></i>Undo
                       </button>
                     )}
-                    <button type="button" onClick={exportToCSV} className="btn btn-sm btn-outline-primary flex-fill fw-semibold" title="Export Filtered Data to CSV">
-                      <i className="bi bi-file-earmark-arrow-down-fill me-2"></i>Export
-                    </button>
+                    <div className="btn-group flex-fill position-relative">
+                      <button
+                        type="button"
+                        onClick={() => handleExportRegistry('xlsx')}
+                        disabled={exportingRegistry}
+                        className="btn btn-sm btn-outline-primary fw-semibold d-inline-flex align-items-center justify-content-center"
+                        title="Download Dual-Sheet Excel Report with Accreditation Summary"
+                      >
+                        {exportingRegistry ? (
+                          <>
+                            <span className="spinner-border spinner-border-sm me-1.5" role="status" aria-hidden="true"></span>
+                            <span>Exporting...</span>
+                          </>
+                        ) : (
+                          <>
+                            <i className="bi bi-file-earmark-excel-fill me-1.5 text-success"></i>
+                            <span>Export</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-primary dropdown-toggle dropdown-toggle-split px-2"
+                        onClick={() => setShowExportMenu(!showExportMenu)}
+                        title="Choose export format (.xlsx or .csv)"
+                      ></button>
+                      {showExportMenu && (
+                        <div
+                          className="dropdown-menu dropdown-menu-end show shadow-lg border-0 py-2 mt-1 position-absolute"
+                          style={{ zIndex: 1050, minWidth: '220px', right: 0, top: '100%' }}
+                        >
+                          <button
+                            type="button"
+                            className="dropdown-item d-flex align-items-center gap-2 py-2"
+                            onClick={() => handleExportRegistry('xlsx')}
+                            disabled={exportingRegistry}
+                          >
+                            <i className="bi bi-file-earmark-spreadsheet-fill text-success fs-5"></i>
+                            <div>
+                              <div className="fw-semibold">Excel Workbook (.xlsx)</div>
+                              <small className="text-muted d-block" style={{ fontSize: '0.72rem' }}>Registry + Accreditation Summary</small>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            className="dropdown-item d-flex align-items-center gap-2 py-2"
+                            onClick={() => handleExportRegistry('csv')}
+                            disabled={exportingRegistry}
+                          >
+                            <i className="bi bi-filetype-csv text-primary fs-5"></i>
+                            <div>
+                              <div className="fw-semibold">Comma-Separated (.csv)</div>
+                              <small className="text-muted d-block" style={{ fontSize: '0.72rem' }}>Filtered Registry rows only</small>
+                            </div>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     <button type="button" onClick={resetFilters} className="btn btn-sm btn-outline-secondary flex-fill" title="Reset Filters"><i className="bi bi-arrow-repeat"></i></button>
                   </div>
                 </form>
@@ -2257,6 +2441,20 @@ const Dashboard = () => {
                                         setEditingAlumni(alumni);
                                         setShowEditModal(true);
                                       }} className="btn btn-outline-primary btn-sm p-1 border-0 hover-bg-light" title="Edit record"><i className="bi bi-pencil"></i></button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setResetPasswordTarget(alumni);
+                                          setResetPasswordCustom('');
+                                          setResetPasswordResult(null);
+                                          setCopiedResetPass(false);
+                                        }}
+                                        className="btn btn-sm p-1 border-0 hover-bg-light"
+                                        style={{ color: '#7f1d1d' }}
+                                        title="Manually reset password"
+                                      >
+                                        <i className="bi bi-key-fill"></i>
+                                      </button>
                                       <button onClick={() => handleDeleteAlumni(alumni._id)} className="btn btn-outline-danger btn-sm p-1 border-0 hover-bg-light" title="Delete record"><i className="bi bi-trash"></i></button>
                                     </div>
                                   )}
@@ -2427,7 +2625,21 @@ const Dashboard = () => {
                                     style={{ fontSize: '0.75rem' }}
                                     title="Edit record"
                                   >
-                                    <i className="bi bi-pencil me-2"></i>Edit
+                                    <i className="bi bi-pencil me-1"></i>Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setResetPasswordTarget(alumni);
+                                      setResetPasswordCustom('');
+                                      setResetPasswordResult(null);
+                                      setCopiedResetPass(false);
+                                    }}
+                                    className="btn btn-sm px-2.5 py-1 rounded-pill fw-semibold"
+                                    style={{ fontSize: '0.75rem', color: '#7f1d1d', borderColor: '#7f1d1d', backgroundColor: 'rgba(127, 29, 29, 0.05)' }}
+                                    title="Reset password manually"
+                                  >
+                                    <i className="bi bi-key-fill me-1"></i>Reset Pass
                                   </button>
                                   <button
                                     onClick={() => handleDeleteAlumni(alumni._id)}
@@ -2435,7 +2647,7 @@ const Dashboard = () => {
                                     style={{ fontSize: '0.75rem' }}
                                     title="Delete record"
                                   >
-                                    <i className="bi bi-trash me-2"></i>Delete
+                                    <i className="bi bi-trash me-1"></i>Delete
                                   </button>
                                 </div>
                               )}
@@ -2551,7 +2763,22 @@ const Dashboard = () => {
                   <h4 className="fw-bold m-0 text-dark">Programs Offered</h4>
                   <p className="text-muted small mb-0">Manage vocational curriculum tracks, replace infographic posters, and update training syllabus.</p>
                 </div>
-                <div>
+                <div className="d-flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-outline-primary fw-bold px-3.5 py-2 rounded-pill shadow-sm d-inline-flex align-items-center"
+                    onClick={() => {
+                      fetchProgramAliases();
+                      setShowAliasModal(true);
+                    }}
+                    title="Manage persistent program acronyms & abbreviations for Excel import"
+                  >
+                    <i className="bi bi-bookmark-check-fill me-2"></i>
+                    <span>Alias Dictionary</span>
+                    {programAliases.length > 0 && (
+                      <span className="badge bg-primary text-white ms-2 rounded-pill px-2">{programAliases.length}</span>
+                    )}
+                  </button>
                   <button
                     className="btn btn-primary fw-bold px-4 rounded-pill shadow-sm"
                     onClick={() => {
@@ -4230,6 +4457,104 @@ const Dashboard = () => {
               ></button>
             </div>
 
+            {/* --- AUDIT LOG SEARCH & FILTER TOOLBAR --- */}
+            <div className="px-4 py-3 bg-light border-bottom">
+              <div className="row g-2 align-items-center">
+                <div className="col-12 col-md-4">
+                  <div className="input-group input-group-sm">
+                    <span className="input-group-text bg-white border-end-0 text-muted"><i className="bi bi-search"></i></span>
+                    <input
+                      type="text"
+                      className="form-control border-start-0"
+                      placeholder="Search admin, details, IP..."
+                      value={auditSearchQuery}
+                      onChange={(e) => setAuditSearchQuery(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') fetchAuditLogs(1); }}
+                    />
+                  </div>
+                </div>
+
+                <div className="col-6 col-md-3">
+                  <select
+                    className="form-select form-select-sm"
+                    value={auditActionFilter}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAuditActionFilter(val);
+                      fetchAuditLogs(1, { action: val });
+                    }}
+                  >
+                    <option value="ALL">All Actions ({auditDistinctActions.length})</option>
+                    {auditDistinctActions.map((act) => (
+                      <option key={act} value={act}>{act.replace(/_/g, ' ')}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="col-6 col-md-2">
+                  <input
+                    type="date"
+                    className="form-control form-control-sm"
+                    value={auditStartDate}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAuditStartDate(val);
+                      fetchAuditLogs(1, { startDate: val });
+                    }}
+                    title="From Date"
+                  />
+                </div>
+
+                <div className="col-6 col-md-2">
+                  <input
+                    type="date"
+                    className="form-control form-control-sm"
+                    value={auditEndDate}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAuditEndDate(val);
+                      fetchAuditLogs(1, { endDate: val });
+                    }}
+                    title="To Date"
+                  />
+                </div>
+
+                <div className="col-6 col-md-1 d-flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => fetchAuditLogs(1)}
+                    className="btn btn-sm btn-primary flex-grow-1"
+                    title="Refresh / Search"
+                  >
+                    <i className="bi bi-arrow-clockwise"></i>
+                  </button>
+                  {(auditActionFilter !== 'ALL' || auditSearchQuery || auditStartDate || auditEndDate) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuditActionFilter('ALL');
+                        setAuditSearchQuery('');
+                        setAuditStartDate('');
+                        setAuditEndDate('');
+                        fetchAuditLogs(1, { action: 'ALL', search: '', startDate: '', endDate: '' });
+                      }}
+                      className="btn btn-sm btn-outline-secondary"
+                      title="Clear filters"
+                    >
+                      <i className="bi bi-x-lg"></i>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {(auditActionFilter !== 'ALL' || auditSearchQuery || auditStartDate || auditEndDate) && (
+                <div className="mt-2 small text-primary d-flex align-items-center gap-2">
+                  <i className="bi bi-funnel-fill"></i>
+                  <span>Active filter: <strong>{auditTotalCount}</strong> matching record(s)</span>
+                </div>
+              )}
+            </div>
+
             <div className="p-4 overflow-auto flex-grow-1">
               {auditLoading ? (
                 <div className="text-center py-5">
@@ -4374,6 +4699,207 @@ const Dashboard = () => {
                   Close
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- PROGRAM ALIAS DICTIONARY MODAL (Feature 4) --- */}
+      {showAliasModal && (
+        <div
+          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
+          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.72)', backdropFilter: 'blur(6px)' }}
+          onClick={() => setShowAliasModal(false)}
+        >
+          <div
+            className="bg-white rounded-4 shadow-lg overflow-hidden animate-fade-up d-flex flex-column"
+            style={{ maxWidth: '850px', width: '100%', maxHeight: '90vh' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-3.5 px-4 border-bottom d-flex align-items-center justify-content-between bg-dark text-white">
+              <div className="d-flex align-items-center gap-2.5">
+                <div className="rounded-3 bg-primary bg-opacity-25 p-2 text-primary d-flex align-items-center justify-content-center">
+                  <i className="bi bi-bookmark-check-fill fs-5 text-white"></i>
+                </div>
+                <div>
+                  <h5 className="fw-bold m-0 text-white">Program Alias Dictionary</h5>
+                  <small className="text-white-50">
+                    Automated Acronym Rulebook &bull; {programAliases.length} saved mapping(s)
+                  </small>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-close btn-close-white"
+                onClick={() => setShowAliasModal(false)}
+              ></button>
+            </div>
+
+            <div className="p-4 overflow-auto flex-grow-1">
+              {/* Form to Register New Alias */}
+              <div className="card border rounded-3 p-3 mb-4 bg-light bg-opacity-50 shadow-sm">
+                <div className="fw-bold text-dark small mb-2 d-flex align-items-center gap-1.5">
+                  <i className="bi bi-plus-circle-fill text-primary"></i>
+                  <span>Register Persistent Alias Rule</span>
+                </div>
+                <form onSubmit={handleSaveAlias} className="row g-2 align-items-end">
+                  <div className="col-md-3">
+                    <label className="form-label small fw-semibold text-secondary mb-1">Acronym / Alias</label>
+                    <input
+                      type="text"
+                      className="form-control form-control-sm text-uppercase fw-semibold"
+                      placeholder="e.g. CP, RAC-NC2"
+                      value={aliasForm.alias}
+                      onChange={(e) => setAliasForm({ ...aliasForm, alias: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="col-md-5">
+                    <label className="form-label small fw-semibold text-secondary mb-1">Canonical Program Target</label>
+                    <select
+                      className="form-select form-select-sm"
+                      value={aliasForm.targetProgramName}
+                      onChange={(e) => setAliasForm({ ...aliasForm, targetProgramName: e.target.value })}
+                      required
+                    >
+                      <option value="">-- Choose Canonical Target --</option>
+                      {programsList.map((p) => (
+                        <option key={p._id || p.name} value={p.name}>
+                          {p.name}{p.isActive === false ? ' (Historical)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col-md-4">
+                    <label className="form-label small fw-semibold text-secondary mb-1">Notes / Origin</label>
+                    <div className="d-flex gap-1.5">
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        placeholder="e.g. Legacy Excel code"
+                        value={aliasForm.notes}
+                        onChange={(e) => setAliasForm({ ...aliasForm, notes: e.target.value })}
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingAlias}
+                        className="btn btn-sm btn-primary fw-bold text-nowrap px-3"
+                      >
+                        {savingAlias ? (
+                          <span className="spinner-border spinner-border-sm" role="status"></span>
+                        ) : (
+                          <>
+                            <i className="bi bi-save me-1"></i>Save
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+
+              {/* Search & Filter Toolbar */}
+              <div className="d-flex justify-content-between align-items-center mb-3">
+                <span className="small text-muted fw-semibold">
+                  Active Alias Rules ({
+                    programAliases.filter(a =>
+                      !aliasSearch ||
+                      a.alias.toLowerCase().includes(aliasSearch.toLowerCase()) ||
+                      a.targetProgramName.toLowerCase().includes(aliasSearch.toLowerCase()) ||
+                      (a.notes || '').toLowerCase().includes(aliasSearch.toLowerCase())
+                    ).length
+                  })
+                </span>
+                <div className="input-group input-group-sm" style={{ maxWidth: '260px' }}>
+                  <span className="input-group-text bg-light text-muted"><i className="bi bi-search"></i></span>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="Search aliases..."
+                    value={aliasSearch}
+                    onChange={(e) => setAliasSearch(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Aliases Table */}
+              <div className="table-responsive rounded-3 border">
+                <table className="table table-hover align-middle mb-0 text-nowrap">
+                  <thead className="table-light small text-secondary">
+                    <tr>
+                      <th className="ps-3">Excel Acronym / Alias</th>
+                      <th>Canonical Program Target</th>
+                      <th>Notes / Added By</th>
+                      <th className="text-end pe-3">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {programAliases
+                      .filter(a =>
+                        !aliasSearch ||
+                        a.alias.toLowerCase().includes(aliasSearch.toLowerCase()) ||
+                        a.targetProgramName.toLowerCase().includes(aliasSearch.toLowerCase()) ||
+                        (a.notes || '').toLowerCase().includes(aliasSearch.toLowerCase())
+                      )
+                      .map((alias) => (
+                        <tr key={alias._id}>
+                          <td className="ps-3">
+                            <span className="badge bg-dark font-monospace px-2.5 py-1.5" style={{ fontSize: '0.8rem' }}>
+                              {alias.alias}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="d-flex align-items-center gap-2">
+                              <i className="bi bi-arrow-right text-muted small"></i>
+                              <span className="fw-semibold text-dark text-wrap" style={{ maxWidth: '300px' }}>
+                                {alias.targetProgramName}
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            <div className="small text-muted">
+                              {alias.notes ? <span>{alias.notes} &bull; </span> : null}
+                              <span className="text-secondary">{alias.addedByUsername || 'admin'}</span>
+                            </div>
+                          </td>
+                          <td className="text-end pe-3">
+                            <button
+                              type="button"
+                              className="btn btn-outline-danger btn-sm py-1 px-2.5"
+                              disabled={deletingAliasId === alias._id}
+                              onClick={() => handleDeleteAlias(alias._id)}
+                              title="Delete alias rule"
+                            >
+                              {deletingAliasId === alias._id ? (
+                                <span className="spinner-border spinner-border-sm" role="status"></span>
+                              ) : (
+                                <i className="bi bi-trash3-fill"></i>
+                              )}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    {programAliases.length === 0 && (
+                      <tr>
+                        <td colSpan="4" className="text-center py-4 text-muted small">
+                          <i className="bi bi-journal-text fs-4 d-block mb-1 text-muted"></i>
+                          No persistent aliases registered yet. Add one above or check "Remember this mapping" during Excel import.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="p-3 border-top bg-light d-flex justify-content-end">
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary px-4 fw-semibold"
+                onClick={() => setShowAliasModal(false)}
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>
@@ -4661,6 +5187,19 @@ const Dashboard = () => {
                                 </option>
                               ))}
                             </select>
+                            <div className="form-check mt-2 pt-2 border-top">
+                              <input
+                                className="form-check-input"
+                                type="checkbox"
+                                id={`remember-alias-${u.key}`}
+                                checked={Boolean(rule.rememberAlias)}
+                                onChange={(e) => setRule({ rememberAlias: e.target.checked })}
+                              />
+                              <label className="form-check-label small text-muted user-select-none cursor-pointer" htmlFor={`remember-alias-${u.key}`}>
+                                <i className="bi bi-bookmark-check-fill text-primary me-1"></i>
+                                Remember this mapping in <strong>Alias Dictionary</strong> for future Excel imports
+                              </label>
+                            </div>
                           </div>
                         )}
 
@@ -4741,6 +5280,169 @@ const Dashboard = () => {
             <small className="text-secondary" style={{ fontSize: '0.72rem' }}>
               Please keep this window open until import verification completes.
             </small>
+          </div>
+        </div>
+      )}
+
+      {/* --- ADMIN MANUAL PASSWORD RESET MODAL --- */}
+      {resetPasswordTarget && (
+        <div
+          className="position-fixed top-0 start-0 w-100 h-100 p-3 d-flex align-items-center justify-content-center"
+          style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}
+        >
+          <div className="bg-white rounded-4 shadow-2xl overflow-hidden animate-fade-up" style={{ maxWidth: '520px', width: '100%' }}>
+            <div className="p-4 border-bottom d-flex align-items-center justify-content-between" style={{ backgroundColor: 'rgba(127, 29, 29, 0.08)' }}>
+              <div className="d-flex align-items-center gap-3">
+                <div className="rounded-circle text-white d-flex align-items-center justify-content-center" style={{ width: '42px', height: '42px', backgroundColor: '#7f1d1d' }}>
+                  <i className="bi bi-key-fill fs-5"></i>
+                </div>
+                <div>
+                  <h5 className="fw-bold m-0 text-dark">Reset Account Password</h5>
+                  <small className="text-muted">Manual administrative override for simulated or locked accounts</small>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-close"
+                onClick={() => {
+                  setResetPasswordTarget(null);
+                  setResetPasswordResult(null);
+                }}
+              ></button>
+            </div>
+
+            <div className="p-4">
+              <div className="p-3 rounded-3 bg-light border mb-3">
+                <div className="d-flex justify-content-between align-items-center mb-1">
+                  <span className="small text-muted">Target User:</span>
+                  <span className="fw-bold text-dark">{resetPasswordTarget.firstName} {resetPasswordTarget.lastName}</span>
+                </div>
+                <div className="d-flex justify-content-between align-items-center mb-1">
+                  <span className="small text-muted">Username:</span>
+                  <span className="font-monospace text-primary fw-semibold">{resetPasswordTarget.username || 'N/A'}</span>
+                </div>
+                <div className="d-flex justify-content-between align-items-center">
+                  <span className="small text-muted">Email:</span>
+                  <span className="small text-secondary">{resetPasswordTarget.email || 'N/A'}</span>
+                </div>
+              </div>
+
+              {!resetPasswordResult ? (
+                <div>
+                  <div className="mb-3">
+                    <label className="form-label small fw-bold text-secondary">
+                      Custom New Password <span className="text-muted fw-normal">(Optional)</span>
+                    </label>
+                    <div className="input-group">
+                      <span className="input-group-text bg-white text-muted"><i className="bi bi-lock"></i></span>
+                      <input
+                        type="text"
+                        className="form-control font-monospace"
+                        placeholder="Leave empty to auto-generate password"
+                        value={resetPasswordCustom}
+                        onChange={(e) => setResetPasswordCustom(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-outline-secondary"
+                        onClick={() => {
+                          const rand = 'SOP-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+                          setResetPasswordCustom(rand);
+                        }}
+                        title="Generate random password"
+                      >
+                        <i className="bi bi-magic me-1"></i>Generate
+                      </button>
+                    </div>
+                    <small className="text-muted d-block mt-1">
+                      If left blank, the system will automatically create a secure temporary password.
+                    </small>
+                  </div>
+
+                  <div className="p-2.5 rounded-3 bg-info bg-opacity-10 border border-info border-opacity-25 small text-info-emphasis d-flex gap-2">
+                    <i className="bi bi-info-circle-fill flex-shrink-0 mt-0.5 text-info"></i>
+                    <div>
+                      The account will be marked with <strong>requiresPasswordChange: true</strong>. The user will be required to choose their own personal password upon their next login.
+                    </div>
+                  </div>
+
+                  <div className="d-flex justify-content-end gap-2 mt-4">
+                    <button
+                      type="button"
+                      className="btn btn-outline-secondary px-3"
+                      onClick={() => {
+                        setResetPasswordTarget(null);
+                        setResetPasswordResult(null);
+                      }}
+                      disabled={resetPasswordLoading}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn text-white fw-bold px-4 d-flex align-items-center gap-2 shadow-sm"
+                      style={{ backgroundColor: '#7f1d1d', borderColor: '#7f1d1d' }}
+                      onClick={handleAdminResetPassword}
+                      disabled={resetPasswordLoading}
+                    >
+                      {resetPasswordLoading ? (
+                        <>
+                          <span className="spinner-border spinner-border-sm" role="status"></span>
+                          <span>Resetting...</span>
+                        </>
+                      ) : (
+                        <>
+                          <i className="bi bi-shield-lock-fill"></i>
+                          <span>Confirm Reset</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <div className="alert alert-success d-flex align-items-center gap-2 mb-3">
+                    <i className="bi bi-check-circle-fill fs-5 text-success"></i>
+                    <div>{resetPasswordResult.message}</div>
+                  </div>
+
+                  <div className="p-3 bg-light rounded-3 border text-center my-3">
+                    <small className="text-muted d-block mb-1">New Temporary Password:</small>
+                    <div className="font-monospace fs-4 fw-bold text-danger my-1 tracking-wider user-select-all">
+                      {resetPasswordResult.temporaryPassword}
+                    </div>
+                    <small className="text-secondary">Provide this credential to the user or simulated account tester.</small>
+                  </div>
+
+                  <div className="d-flex gap-2 mt-3">
+                    <button
+                      type="button"
+                      className="btn btn-outline-dark flex-grow-1 d-flex align-items-center justify-content-center gap-2"
+                      onClick={() => {
+                        const creds = `Username: ${resetPasswordResult.username}\nPassword: ${resetPasswordResult.temporaryPassword}`;
+                        navigator.clipboard.writeText(creds);
+                        setCopiedResetPass(true);
+                        toast.success('Credentials copied to clipboard!');
+                        setTimeout(() => setCopiedResetPass(false), 2500);
+                      }}
+                    >
+                      <i className={`bi bi-${copiedResetPass ? 'check-lg text-success' : 'clipboard'}`}></i>
+                      <span>{copiedResetPass ? 'Copied!' : 'Copy Credentials'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary px-4 fw-semibold"
+                      onClick={() => {
+                        setResetPasswordTarget(null);
+                        setResetPasswordResult(null);
+                      }}
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

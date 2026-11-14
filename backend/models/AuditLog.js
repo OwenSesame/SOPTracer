@@ -21,6 +21,7 @@ const AuditLogSchema = new mongoose.Schema({
       'BULK_DELETE',
       'DELETE_ALUMNI',
       'UPDATE_ALUMNI',
+      'RESET_ALUMNI_PASSWORD',
       'IMPORT_EXCEL',
       'UNDO_IMPORT',
       'CREATE_ANNOUNCEMENT',
@@ -30,6 +31,8 @@ const AuditLogSchema = new mongoose.Schema({
       'CREATE_HISTORICAL_PROGRAM',
       'UPDATE_PROGRAM',
       'DELETE_PROGRAM',
+      'CREATE_PROGRAM_ALIAS',
+      'DELETE_PROGRAM_ALIAS',
       'EXPORT_REPORT',
       'RETRAIN_ML_MODEL'
     ]

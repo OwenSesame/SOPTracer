@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 import toast, { Toaster, ToastBar } from 'react-hot-toast';
@@ -10,37 +10,22 @@ import Register from './pages/Register';
 import NotFound from './pages/NotFound';
 
 // Simple auth guards
-const PrivateRoute = ({ children, roleRequired }) => {
+const PrivateRoute = ({ children, roleRequired, redirectTo }) => {
   const token = localStorage.getItem('token');
   const role = localStorage.getItem('role');
 
   if (!token) {
-    return <Navigate to="/login" replace />;
+    const defaultRedirect = roleRequired === 'admin' ? '/admin/login' : '/login';
+    return <Navigate to={redirectTo || defaultRedirect} replace />;
   }
 
   if (roleRequired && role !== roleRequired) {
-    // If Admin tries to access profile, send to dashboard.
-    // If Alumni tries to access dashboard, send to profile.
-    return <Navigate to={role === 'admin' ? '/' : '/profile'} replace />;
+    // If Admin tries to access profile, send to /admin.
+    // If Alumni tries to access /admin, send to /profile.
+    return <Navigate to={role === 'admin' ? '/admin' : '/profile'} replace />;
   }
 
   return children;
-};
-
-// Public landing page for guests; role-scoped home for signed-in users
-const RootRoute = () => {
-  const token = localStorage.getItem('token');
-  const role = localStorage.getItem('role');
-
-  if (!token) {
-    return <Landing />;
-  }
-
-  if (role !== 'admin') {
-    return <Navigate to="/profile" replace />;
-  }
-
-  return <Dashboard />;
 };
 
 // Custom Toast Component with a 500ms grace period so it doesn't instantly dismiss on render under an existing cursor
@@ -79,6 +64,27 @@ const DismissibleToast = ({ toastObj }) => {
 
 function App() {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // Dynamic Document Title per route
+  useEffect(() => {
+    const path = location.pathname;
+    if (path === '/') {
+      document.title = 'SOPTracer | EARIST Special Opportunity Program';
+    } else if (path === '/admin') {
+      document.title = 'Admin Console | SOPTracer';
+    } else if (path === '/admin/login') {
+      document.title = 'Executive Login | SOPTracer Admin';
+    } else if (path === '/login') {
+      document.title = 'Sign In | SOPTracer Alumni Portal';
+    } else if (path === '/profile') {
+      document.title = 'Alumni Profile & Tracer | SOPTracer';
+    } else if (path === '/register') {
+      document.title = 'Alumni Registration | SOPTracer';
+    } else {
+      document.title = 'Page Not Found | SOPTracer';
+    }
+  }, [location.pathname]);
 
   // Global Axios 401 Session Interceptor
   useEffect(() => {
@@ -87,12 +93,17 @@ function App() {
       (error) => {
         if (error.response && error.response.status === 401) {
           const hadToken = localStorage.getItem('token');
+          const currentRole = localStorage.getItem('role');
           if (hadToken && !window.location.pathname.includes('/login')) {
             localStorage.removeItem('token');
             localStorage.removeItem('role');
             localStorage.removeItem('user');
             toast.error('Your session has expired. Please sign in again.', { id: 'session-expired' });
-            navigate('/login', { replace: true });
+            if (currentRole === 'admin' || window.location.pathname.startsWith('/admin')) {
+              navigate('/admin/login', { replace: true });
+            } else {
+              navigate('/login', { replace: true });
+            }
           }
         }
         return Promise.reject(error);
@@ -151,17 +162,29 @@ function App() {
       </Toaster>
 
       <Routes>
+        {/* Public Institutional Landing Page (soptrace.ragetech.dev) */}
+        <Route path="/" element={<Landing />} />
+
+        {/* Public Authentication Routes */}
         <Route path="/login" element={<Login />} />
+        <Route path="/admin/login" element={<Login isAdminMode={true} />} />
         <Route path="/register" element={<Register />} />
         
-        {/* Public Landing Page for guests; Admin Dashboard / Alumni Profile when signed in */}
-        <Route path="/" element={<RootRoute />} />
-        
+        {/* Protected Administrator Console Route */}
+        <Route 
+          path="/admin" 
+          element={
+            <PrivateRoute roleRequired="admin" redirectTo="/admin/login">
+              <Dashboard />
+            </PrivateRoute>
+          } 
+        />
+
         {/* Protected Alumni Route */}
         <Route 
           path="/profile" 
           element={
-            <PrivateRoute roleRequired="alumni">
+            <PrivateRoute roleRequired="alumni" redirectTo="/login">
               <AlumniProfile />
             </PrivateRoute>
           } 

@@ -11,8 +11,8 @@ const fs = require('fs');
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     const dir = 'uploads/profile/' + req.user.id;
-    if (!fs.existsSync(dir)){
-        fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
     }
     cb(null, dir);
   },
@@ -20,7 +20,7 @@ const storage = multer.diskStorage({
     cb(null, 'avatar-' + Date.now() + path.extname(file.originalname));
   }
 });
-const upload = multer({ 
+const upload = multer({
   storage: storage,
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB max
   fileFilter: (req, file, cb) => {
@@ -59,15 +59,15 @@ router.get('/profile', auth, async (req, res) => {
 // @desc    Update alumni employment status or testimonial
 router.put('/profile', auth, async (req, res) => {
   try {
-    const { 
-      employment_status, 
-      employment_form, 
-      employment_stage, 
-      testimonial, 
-      timeframeToJob, 
-      salaryRange, 
-      jobStability, 
-      employmentType, 
+    const {
+      employment_status,
+      employment_form,
+      employment_stage,
+      testimonial,
+      timeframeToJob,
+      salaryRange,
+      jobStability,
+      employmentType,
       fieldRelevance,
       companyName,
       jobTitle
@@ -136,7 +136,7 @@ router.put('/profile', auth, async (req, res) => {
         }
       }
     }
-    
+
     if (testimonial !== undefined) alumni.testimonial = testimonial; // allow clearing
 
     await alumni.save();
@@ -187,16 +187,16 @@ router.post('/profile/avatar', auth, upload.single('avatar'), async (req, res) =
 // @desc    Add a new program record for the alumni
 router.post('/programs', auth, async (req, res) => {
   try {
-    const { 
-      program_name, 
-      year_graduated, 
+    const {
+      program_name,
+      year_graduated,
       semester,
-      tesda_certification, 
-      timeSpentSOP, 
-      isCompleted, 
-      attainedSkills, 
-      assessmentResult, 
-      trainingSatisfaction 
+      tesda_certification,
+      timeSpentSOP,
+      isCompleted,
+      attainedSkills,
+      assessmentResult,
+      trainingSatisfaction
     } = req.body;
 
     const newProgram = new AlumniProgram({
@@ -413,14 +413,14 @@ router.get('/analytics', auth, async (req, res) => {
   try {
     // 1. Get current alumni's programs to build their skill string
     const currentPrograms = await AlumniProgram.find({ alumniId: req.user.id });
-    
+
     // If alumni has no programs, we can't really recommend anything based on skills
     if (currentPrograms.length === 0) {
       return res.json({ prediction: null, recommendations: [] });
     }
-    
+
     const alumniSkills = currentPrograms.map(p => p.programTaken).join(' ');
-    
+
     // 2. Fetch all OTHER employed alumni and their programs from MongoDB to use as "Historical Profiles"
     const employedAlumni = await Alumni.aggregate([
       { $match: { employmentStatus: 'Employed', _id: { $ne: req.user.id } } },
@@ -433,7 +433,7 @@ router.get('/analytics', auth, async (req, res) => {
         }
       }
     ]);
-    
+
     // Create a list of text strings representing successful alumni backgrounds
     // We combine their employment form/stage with their program names to create a "profile text"
     const historicalProfiles = employedAlumni.map(alumni => {
@@ -443,7 +443,7 @@ router.get('/analytics', auth, async (req, res) => {
 
     // 3. Call Python FastAPI Microservice via Axios Proxy (with fault-tolerant fallback)
     const pythonApiUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
-    
+
     const hasTesda = currentPrograms.some(p => p.tesdaCertification && p.tesdaCertification !== 'None' && p.tesdaCertification !== 'N/A') ? 1 : 0;
     const latestProgram = currentPrograms.length > 0 ? currentPrograms[currentPrograms.length - 1].programTaken : 'SOP Program';
     const avgSatisfaction = currentPrograms.length > 0
@@ -457,14 +457,14 @@ router.get('/analytics', auth, async (req, res) => {
           alumni_skills: alumniSkills,
           historical_profiles: historicalProfiles
         }, { timeout: 3500 });
-        
+
         if (recRes.data && recRes.data.recommendations) {
           recommendations = recRes.data.recommendations.map(rec => ({
             title: rec.profile_text,
             matchScore: Math.round(rec.score * 100),
             reason: rec.reason || "Matched based on shared vocational skillset."
           }));
-          recommendations = recommendations.filter((v,i,a)=>a.findIndex(t=>(t.title === v.title))===i);
+          recommendations = recommendations.filter((v, i, a) => a.findIndex(t => (t.title === v.title)) === i);
         }
       } catch (recErr) {
         console.warn('[RECOMMENDATION WARNING] Python semantic matching service unreachable, using fallback:', recErr.message);
@@ -477,7 +477,7 @@ router.get('/analytics', auth, async (req, res) => {
         ];
       }
     }
-    
+
     // Call Predict API (Adaptive Machine Learning Inference)
     let employabilityRate = 72.5;
     let hirabilityRecommendations = [];
@@ -499,7 +499,7 @@ router.get('/analytics', auth, async (req, res) => {
       const tesdaAdd = hasTesda ? 0.167 : 0.0;
       const modAdd = Math.min((currentPrograms.length || 1) * 0.03, 0.06);
       employabilityRate = Math.round((baseYield + tesdaAdd + modAdd) * 1000) / 10;
-      
+
       if (!hasTesda) {
         hirabilityRecommendations.push({
           action: `Acquire TESDA National Certification for ${latestProgram}`,
@@ -509,7 +509,7 @@ router.get('/analytics', auth, async (req, res) => {
         });
       }
     }
-    
+
     return res.json({
       employabilityRate,
       hirabilityRecommendations,
@@ -540,8 +540,8 @@ router.get('/leaderboard', auth, async (req, res) => {
         $group: {
           _id: '$programTaken',
           totalAlumni: { $sum: 1 },
-          employedCount: { 
-            $sum: { $cond: [{ $eq: ['$alumniData.employmentStatus', 'Employed'] }, 1, 0] } 
+          employedCount: {
+            $sum: { $cond: [{ $eq: ['$alumniData.employmentStatus', 'Employed'] }, 1, 0] }
           },
           fastHiredCount: {
             $sum: {
@@ -581,8 +581,8 @@ router.get('/leaderboard', auth, async (req, res) => {
               ]
             }
           },
-          tesdaCount: { 
-            $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] } 
+          tesdaCount: {
+            $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] }
           },
           timeframeScoreSum: {
             $sum: {
@@ -695,8 +695,8 @@ router.get('/leaderboard', auth, async (req, res) => {
           tier_badge: rawScore >= 72.0 ? "High Market Velocity" : (rawScore >= 55.0 ? "Core Vocational Track" : "Specialized Pathway"),
           tier_code: rawScore >= 72.0 ? "high" : (rawScore >= 55.0 ? "core" : "specialized"),
           emp_delta: empDelta,
-          comparative_summary: empDelta > 0 
-            ? `Outperforms EARIST campus benchmark by +${empDelta}% in employment yield.` 
+          comparative_summary: empDelta > 0
+            ? `Outperforms EARIST campus benchmark by +${empDelta}% in employment yield.`
             : `Specialized vocational track aligned with technical trades.`,
           unique_aspects: "Hands-on competency training, safety protocols, and direct trade execution.",
           hiring_advantage: "Graduates demonstrate day-one tool competence.",
@@ -840,7 +840,7 @@ router.post('/career-match', auth, async (req, res) => {
       }
     }
 
-    const hasTesda = programs.some(p => p.tesdaCertification && p.tesdaCertification !== 'None' && p.tesdaCertification !== 'N/A') || 
+    const hasTesda = programs.some(p => p.tesdaCertification && p.tesdaCertification !== 'None' && p.tesdaCertification !== 'N/A') ||
       Boolean(alumni.tesdaCertification && alumni.tesdaCertification !== 'None' && alumni.tesdaCertification !== 'N/A');
 
     const alumniSkillsStr = skillsList.length > 0 ? skillsList.join(', ') : programsTaken.join(', ');
