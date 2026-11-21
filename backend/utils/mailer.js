@@ -1,68 +1,99 @@
 const nodemailer = require('nodemailer');
 
-// Build transporter if credentials exist in .env
-let transporter = null;
+let transporter;
 
-const getTransporter = () => {
+function getSmtpTransport() {
   if (transporter) return transporter;
 
-  const host = process.env.SMTP_HOST || 'smtp.gmail.com';
-  const port = parseInt(process.env.SMTP_PORT || '587', 10);
-  const secure = process.env.SMTP_SECURE === 'true' || port === 465;
-  const user = process.env.EMAIL_USER;
+  const user = process.env.EMAIL_USER?.trim();
   const pass = process.env.EMAIL_PASS;
+  const host = process.env.SMTP_HOST?.trim() || (user?.endsWith('@gmail.com') ? 'smtp.gmail.com' : '');
+  if (!host || !user || !pass) return null;
 
-  const isPlaceholder = !user || !pass || 
-    user.trim() === '' || 
-    user.includes('your_email') || 
-    user.includes('example.com') || 
-    pass.includes('your_gmail_app_password');
+  const port = Number(process.env.SMTP_PORT || 587);
+  const secure = process.env.SMTP_SECURE === 'true' || port === 465;
+  transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    requireTLS: !secure,
+    auth: { user, pass },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000
+  });
+  return transporter;
+}
 
-  if (!isPlaceholder) {
-    if (user.endsWith('@gmail.com') || (host && host.includes('gmail'))) {
-      transporter = nodemailer.createTransport({
-        service: 'gmail',
-        auth: { user, pass },
-        tls: {
-          rejectUnauthorized: false
-        }
+async function deliverMail(kind, message) {
+  if (process.env.NODE_ENV === 'development' && process.env.EMAIL_SIMULATION === 'true') {
+    return { status: 'simulated' };
+  }
+
+  const pass = process.env.EMAIL_PASS?.trim();
+  const rawFrom = process.env.EMAIL_FROM?.trim() || '"EARIST SOPTracer" <no-reply@soptrace.ragetech.dev>';
+
+  // Direct Brevo HTTPS REST API dispatch when a Brevo API key (xkeysib-...) is detected
+  // This delivers transactional emails in <500ms without SMTP socket timeouts or port blocks
+  if (pass?.startsWith('xkeysib-')) {
+    try {
+      const match = rawFrom.match(/(?:"?([^"]*)"?\s)?(?:<?(.+@[^>]+)>?)/);
+      const senderName = match?.[1] || 'EARIST SOPTracer';
+      const senderEmail = match?.[2] || 'no-reply@soptrace.ragetech.dev';
+
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': pass,
+          'content-type': 'application/json',
+          'accept': 'application/json'
+        },
+        body: JSON.stringify({
+          sender: { name: senderName, email: senderEmail },
+          to: [{ email: message.to }],
+          subject: message.subject,
+          htmlContent: message.html
+        })
       });
-    } else {
-      transporter = nodemailer.createTransport({
-        host,
-        port,
-        secure,
-        auth: { user, pass },
-        tls: {
-          rejectUnauthorized: false
-        }
-      });
+
+      if (res.ok) {
+        console.log(`[MAILER] ${kind} email delivered via Brevo API to ${message.to}`);
+        return { status: 'accepted' };
+      }
+      const errBody = await res.json().catch(() => ({}));
+      console.warn(`[MAILER] Brevo API response error (${res.status}):`, errBody.message || errBody);
+      return { status: 'failed' };
+    } catch (err) {
+      console.warn(`[MAILER] Brevo API dispatch exception:`, err.message);
+      return { status: 'failed' };
     }
   }
 
-  return transporter;
-};
+  try {
+    const smtp = getSmtpTransport();
+    const user = process.env.EMAIL_USER?.trim();
+    const host = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
+    const from = process.env.EMAIL_FROM?.trim() ||
+      (user?.endsWith('@gmail.com') && host === 'smtp.gmail.com' ? `"EARIST SOPTracer" <${user}>` : null);
+    if (!smtp || !from) {
+      console.warn(`[MAILER] ${kind} email unavailable. Check SMTP configuration.`);
+      return { status: 'failed' };
+    }
 
-const getFromAddress = () => {
-  const user = process.env.EMAIL_USER;
-  if (user && user.endsWith('@gmail.com')) {
-    return `"EARIST SOPTracer" <${user}>`;
+    const result = await smtp.sendMail({ from, ...message });
+    if (result.accepted?.length) return { status: 'accepted' };
+  } catch (error) {
+    const code = typeof error.code === 'string' && /^[A-Z0-9_]+$/.test(error.code) ? error.code : 'SMTP_ERROR';
+    console.warn(`[MAILER] ${kind} email failed (${code}).`);
+    return { status: 'failed' };
   }
-  return process.env.EMAIL_FROM || '"EARIST SOPTracer" <no-reply@soptracer.edu.ph>';
-};
 
-/**
- * Sends a 6-digit OTP email to the registered alumni.
- * Falls back to styled console logging if SMTP is not configured.
- * 
- * @param {string} toEmail - Recipient email address
- * @param {string} otpCode - 6-digit numeric verification code
- * @param {string} recipientName - First name of the recipient
- */
+  console.warn(`[MAILER] ${kind} email was not accepted by the relay.`);
+  return { status: 'failed' };
+}
+
 const sendOtpEmail = async (toEmail, otpCode, recipientName = 'Alumnus') => {
-  const mailTransporter = getTransporter();
 
-  const fromAddress = getFromAddress();
   const subject = `Your SOPTracer Verification Code: ${otpCode}`;
 
   const htmlContent = `
@@ -114,42 +145,10 @@ const sendOtpEmail = async (toEmail, otpCode, recipientName = 'Alumnus') => {
     </html>
   `;
 
-  if (mailTransporter) {
-    try {
-      const info = await mailTransporter.sendMail({
-        from: fromAddress,
-        to: toEmail,
-        subject,
-        html: htmlContent
-      });
-      console.log(`[MAILER] OTP email successfully dispatched to ${toEmail} (MessageId: ${info.messageId})`);
-      return { success: true, messageId: info.messageId };
-    } catch (err) {
-      console.error(`[MAILER ERROR] Failed to send email via SMTP to ${toEmail}:`, err.message);
-      // Fallback to console log so registration is not blocked during network/auth issues
-      logSimulatedEmail(toEmail, otpCode, recipientName);
-      return { success: false, error: err.message, fallback: true };
-    }
-  } else {
-    logSimulatedEmail(toEmail, otpCode, recipientName);
-    return { success: true, simulated: true };
-  }
-};
-
-const logSimulatedEmail = (toEmail, otpCode, recipientName) => {
-  console.log('\n================================================================');
-  console.log('📧 [SOPTRACER EMAIL DISPATCH - DEV SIMULATION]');
-  console.log(`Recipient:   ${recipientName} <${toEmail}>`);
-  console.log(`Subject:     Your SOPTracer Verification Code: ${otpCode}`);
-  console.log(`OTP Code:    >>> [ ${otpCode} ] <<<`);
-  console.log('Valid for:   10 minutes');
-  console.log('Note:        Configure EMAIL_USER and EMAIL_PASS in .env to send real emails.');
-  console.log('================================================================\n');
+  return deliverMail('verification', { to: toEmail, subject, html: htmlContent });
 };
 
 const sendApprovalEmail = async (toEmail, recipientName, username) => {
-  const mailTransporter = getTransporter();
-  const fromAddress = getFromAddress();
   const clientUrl = process.env.CLIENT_URL || 'https://soptrace.ragetech.dev';
   const subject = 'Your EARIST SOPTracer Registration Has Been Approved!';
 
@@ -198,21 +197,10 @@ const sendApprovalEmail = async (toEmail, recipientName, username) => {
     </html>
   `;
 
-  if (mailTransporter) {
-    try {
-      await mailTransporter.sendMail({ from: fromAddress, to: toEmail, subject, html: htmlContent });
-      console.log(`[MAILER] Approval email dispatched to ${toEmail}`);
-    } catch (err) {
-      console.error(`[MAILER] Failed to send approval email: ${err.message}`);
-    }
-  } else {
-    console.log(`📧 [MAILER SIMULATION] Approval notification sent to ${recipientName} <${toEmail}>`);
-  }
+  return deliverMail('approval', { to: toEmail, subject, html: htmlContent });
 };
 
 const sendRejectionEmail = async (toEmail, recipientName, reason) => {
-  const mailTransporter = getTransporter();
-  const fromAddress = getFromAddress();
   const subject = 'Update on Your EARIST SOPTracer Registration';
 
   const htmlContent = `
@@ -251,24 +239,10 @@ const sendRejectionEmail = async (toEmail, recipientName, reason) => {
     </html>
   `;
 
-  if (mailTransporter) {
-    try {
-      await mailTransporter.sendMail({ from: fromAddress, to: toEmail, subject, html: htmlContent });
-      console.log(`[MAILER] Rejection notice dispatched to ${toEmail}`);
-    } catch (err) {
-      console.error(`[MAILER] Failed to send rejection notice: ${err.message}`);
-    }
-  } else {
-    console.log(`📧 [MAILER SIMULATION] Rejection notice sent to ${recipientName} <${toEmail}>`);
-  }
+  return deliverMail('rejection', { to: toEmail, subject, html: htmlContent });
 };
 
-/**
- * Sends a 6-digit Password Reset OTP email.
- */
 const sendPasswordResetEmail = async (toEmail, otpCode, recipientName = 'Alumnus') => {
-  const mailTransporter = getTransporter();
-  const fromAddress = getFromAddress();
   const subject = `Your SOPTracer Password Reset Code: ${otpCode}`;
 
   const htmlContent = `
@@ -319,35 +293,14 @@ const sendPasswordResetEmail = async (toEmail, otpCode, recipientName = 'Alumnus
     </html>
   `;
 
-  if (mailTransporter) {
-    try {
-      const info = await mailTransporter.sendMail({
-        from: fromAddress,
-        to: toEmail,
-        subject,
-        html: htmlContent
-      });
-      console.log(`[MAILER] Password reset email dispatched to ${toEmail} (MessageId: ${info.messageId})`);
-      return { success: true, messageId: info.messageId };
-    } catch (err) {
-      console.error(`[MAILER ERROR] Failed to send reset email to ${toEmail}:`, err.message);
-      logSimulatedResetEmail(toEmail, otpCode, recipientName);
-      return { success: false, error: err.message, fallback: true };
-    }
-  } else {
-    logSimulatedResetEmail(toEmail, otpCode, recipientName);
-    return { success: true, simulated: true };
-  }
+  return deliverMail('password reset', { to: toEmail, subject, html: htmlContent });
 };
 
-const logSimulatedResetEmail = (toEmail, otpCode, recipientName) => {
-  console.log('\n================================================================');
-  console.log('🔑 [SOPTRACER PASSWORD RESET - DEV SIMULATION]');
-  console.log(`Recipient:   ${recipientName} <${toEmail}>`);
-  console.log(`Reset Code:  >>> [ ${otpCode} ] <<<`);
-  console.log('Valid for:   15 minutes');
-  console.log('================================================================\n');
-};
+const sendClaimApprovedEmail = (to) => deliverMail('account claim approval', {
+  to,
+  subject: 'Your SOPTracer imported account claim was approved',
+  html: '<p>SOP staff approved your proof and linked this email to your imported alumni record.</p><p>Open the SOPTracer alumni sign-in page, select <strong>Forgot password</strong>, and enter this email to set your password.</p>'
+});
 
-module.exports = { sendOtpEmail, sendApprovalEmail, sendRejectionEmail, sendPasswordResetEmail };
+module.exports = { sendOtpEmail, sendApprovalEmail, sendRejectionEmail, sendPasswordResetEmail, sendClaimApprovedEmail };
 

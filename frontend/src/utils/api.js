@@ -11,6 +11,7 @@ export const getApiBaseUrl = () => {
   if (import.meta.env.VITE_API_URL) {
     return import.meta.env.VITE_API_URL.replace(/\/$/, '');
   }
+  if (import.meta.env.PROD) return '';
   
   if (typeof window !== 'undefined') {
     const { protocol, hostname, port } = window.location;
@@ -26,31 +27,6 @@ export const getApiBaseUrl = () => {
 };
 
 export const API_BASE_URL = getApiBaseUrl();
-
-/**
- * Resolves the FastAPI Analytics Microservice Base URL dynamically.
- * Priority:
- * 1. Explicit environment variable: VITE_ANALYTICS_URL
- * 2. If accessing via localhost: http://localhost:8000
- * 3. If accessing via custom domain or LAN IP: dynamically matches protocol and host with port 8000
- */
-export const getAnalyticsBaseUrl = () => {
-  if (import.meta.env.VITE_ANALYTICS_URL) {
-    return import.meta.env.VITE_ANALYTICS_URL.replace(/\/$/, '');
-  }
-
-  if (typeof window !== 'undefined') {
-    const { protocol, hostname, port } = window.location;
-    if ((!port || port === '80' || port === '443') && hostname !== 'localhost' && hostname !== '127.0.0.1') {
-      return '';
-    }
-    return `${protocol}//${hostname}:8000`;
-  }
-
-  return 'http://localhost:8000';
-};
-
-export const ANALYTICS_BASE_URL = getAnalyticsBaseUrl();
 
 /**
  * Normalizes uploaded image/document paths from backend and preserves static frontend assets.
@@ -89,17 +65,7 @@ export const resolveFileUrl = (filePath) => {
 
   const base = getApiBaseUrl();
   const normalized = cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`;
-  let finalUrl = base ? `${base}${normalized}` : normalized;
-
-  // Data Privacy Act (RA 10173): Attach auth token for protected proof verification streaming
-  if (cleanPath.includes('/uploads/proofs/')) {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-    if (token && !finalUrl.includes('token=')) {
-      finalUrl += `${finalUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
-    }
-  }
-
-  return finalUrl;
+  return base ? `${base}${normalized}` : normalized;
 };
 
 // Create a pre-configured Axios client
@@ -128,7 +94,7 @@ api.interceptors.response.use(
         localStorage.removeItem('token');
         localStorage.removeItem('role');
         localStorage.removeItem('user');
-        window.location.href = '/login?expired=1';
+        window.location.href = window.location.pathname.startsWith('/admin') ? '/admin/login?expired=1' : '/login?expired=1';
       }
     }
     return Promise.reject(error);

@@ -1,6 +1,13 @@
+const { readSpreadsheetBirthday, readSpreadsheetYear, withoutSpreadsheetYear, readGraduationYear } = require('../utils/spreadsheetDates');
+const { pendingVerified, approveRegistration, rejectRegistration } = require('../services/registrationReview');
 const express = require('express');
 const router = express.Router();
-const axios = require('axios');
+const analytics = require('../utils/analyticsClient');
+const { buildProgramCatalogMap, getProgramImpactMetrics, getProgramImpactLeaderboard } = require('../services/programImpact');
+const { registryQuery, programFilters, registryPrimaryProgram } = require('../utils/registryQuery');
+const { createHash, randomBytes } = require('node:crypto');
+const ImportBatch = require('../models/ImportBatch');
+const { spreadsheetEmployment, spreadsheetCertificate } = require('../utils/spreadsheetEmployment');
 const adminAuth = require('../middleware/adminAuth');
 const Alumni = require('../models/Alumni');
 const AlumniProgram = require('../models/AlumniProgram');
@@ -61,7 +68,7 @@ const scrubAlumniDiskAssets = (alumniRecord) => {
   }
 };
 
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 const diskStorage = multer.diskStorage({
   destination: function (req, file, cb) {
@@ -89,18 +96,6 @@ const uploadImage = multer({
   }
 });
 
-// Shared helper: load all Program catalog records (active + historical) keyed by uppercase name
-const buildProgramCatalogMap = async () => {
-  const allCatalogPrograms = await Program.find({});
-  const catalogMap = new Map();
-  allCatalogPrograms.forEach((p) => {
-    if (p && p.name) {
-      catalogMap.set(p.name.trim().toUpperCase(), p);
-    }
-  });
-  return catalogMap;
-};
-
 // Shared helper: load all persistent Program Alias mappings keyed by uppercase alias
 const buildSavedAliasMap = async () => {
   const aliases = await ProgramAlias.find({}).lean();
@@ -113,199 +108,6 @@ const buildSavedAliasMap = async () => {
   return aliasMap;
 };
 
-const enrichProgramCatalogMeta = (programName, catalogMap) => {
-  const key = (programName || '').toString().trim().toUpperCase();
-  const entry = catalogMap.get(key);
-  return {
-    in_catalog: !!entry,
-    is_active: entry ? Boolean(entry.isActive) : false,
-    catalog_status: entry ? (entry.isActive ? 'active' : 'historical') : 'legacy_unregistered'
-  };
-};
-
-// Shared helper: aggregate ALL AlumniProgram impact metrics without hiding historical/legacy tracks
-const aggregateAllProgramImpactMetrics = async (catalogMap) => {
-  const pipeline = [
-    {
-      $match: {
-        programTaken: { $nin: [null, ''] }
-      }
-    },
-    {
-      $lookup: {
-        from: 'alumnis',
-        localField: 'alumniId',
-        foreignField: '_id',
-        as: 'alumniData'
-      }
-    },
-    { $unwind: '$alumniData' },
-    {
-      $group: {
-        _id: '$programTaken',
-        totalAlumni: { $sum: 1 },
-        employedCount: {
-          $sum: { $cond: [{ $eq: ['$alumniData.employmentStatus', 'Employed'] }, 1, 0] }
-        },
-        fastHiredCount: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                  { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months']] }
-                ]
-              },
-              1,
-              0
-            ]
-          }
-        },
-        within6MonthsCount: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                  { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months', '3-6_months']] }
-                ]
-              },
-              1,
-              0
-            ]
-          }
-        },
-        // Academic Standard: Field relevance and timeframe velocity are evaluated exclusively among Employed graduates
-        employedFieldRelevanceSum: {
-          $sum: {
-            $cond: [
-              { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-              { $ifNull: ['$alumniData.fieldRelevance', 3.8] },
-              0
-            ]
-          }
-        },
-        tesdaCount: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $ne: ['$tesdaCertification', null] },
-                  { $ne: ['$tesdaCertification', 'None'] },
-                  { $ne: ['$tesdaCertification', ''] }
-                ]
-              },
-              1,
-              0
-            ]
-          }
-        },
-        timeframeScoreSum: {
-          $sum: {
-            $cond: [
-              { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-              {
-                $switch: {
-                  branches: [
-                    { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
-                    { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
-                    { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
-                    { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
-                    { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
-                  ],
-                  default: 0.50
-                }
-              },
-              0
-            ]
-          }
-        }
-      }
-    },
-    {
-      $project: {
-        program_name: '$_id',
-        employment_rate: {
-          $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$employedCount', '$totalAlumni'] }, 0]
-        },
-        field_alignment: {
-          $cond: [
-            { $gt: ['$employedCount', 0] },
-            { $divide: [{ $divide: ['$employedFieldRelevanceSum', '$employedCount'] }, 5] },
-            0
-          ]
-        },
-        tesda_rate: {
-          $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$tesdaCount', '$totalAlumni'] }, 0]
-        },
-        avg_timeframe: {
-          $cond: [
-            { $gt: ['$employedCount', 0] },
-            { $divide: ['$timeframeScoreSum', '$employedCount'] },
-            0
-          ]
-        },
-        totalAlumni: '$totalAlumni',
-        employedCount: '$employedCount',
-        fast_hired_count: '$fastHiredCount',
-        within_6months_count: '$within6MonthsCount',
-        _id: 0
-      }
-    }
-  ];
-
-  const rows = await AlumniProgram.aggregate(pipeline);
-  return rows.map((row) => ({
-    ...row,
-    ...enrichProgramCatalogMeta(row.program_name, catalogMap)
-  }));
-};
-
-const computeFallbackProgramExplainability = (p, w1, w2, w3, w4) => {
-  const e = p.employment_rate || 0;
-  const a = p.field_alignment || 0;
-  const u = p.tesda_rate || 0;
-  const t = p.avg_timeframe || 0;
-  const mcpii = (w1 * e) + (w2 * a) + (w3 * u) + (w4 * t);
-  const isTop = mcpii > 0.55;
-  const rawScore = Math.round(mcpii * 1000) / 10;
-  const empDelta = Math.round(((e - 0.642) * 100) * 10) / 10;
-  const fastHiredCount = p.fast_hired_count || Math.round((p.employedCount || 0) * 0.35);
-  const fastPct = p.employedCount ? Math.round((fastHiredCount / p.employedCount) * 1000) / 10 : 0;
-  return {
-    ...p,
-    mcpii_score: rawScore,
-    diagnosis: isTop ? 'Top Ranked Program' : 'Needs Improvement',
-    impact_tier: rawScore >= 68 ? 'Tier 1: High-Yield Employment Driver' : (rawScore >= 52 ? 'Tier 2: Core Vocational Specialization' : 'Tier 3: Emerging Niche Skill Track'),
-    tier_badge: rawScore >= 68 ? 'High Impact' : (rawScore >= 52 ? 'Solid Impact' : 'Specialized Niche'),
-    emp_delta: empDelta,
-    align_delta: Math.round(((a - 0.764) * 100) * 10) / 10,
-    velocity_multiplier: fastPct ? Math.round((fastPct / 28.3) * 100) / 100 : 1.0,
-    comparative_summary: empDelta > 0
-      ? `Outperforms campus benchmark by +${empDelta}% in employment yield with accelerated industry placement.`
-      : `Specialized vocational track providing foundational competencies and direct trade skills.`,
-    pillar_contributions: {
-      employment_yield: Math.round(w1 * e * 1000) / 10,
-      field_alignment: Math.round(w2 * a * 1000) / 10,
-      tesda_value: Math.round(w3 * u * 1000) / 10,
-      timeframe_velocity: Math.round(w4 * t * 1000) / 10
-    },
-    explanations: isTop ? [
-      `Strong vocational placement with ${(e * 100).toFixed(1)}% employment rate.`,
-      `High direct industry alignment with ${(a * 100).toFixed(1)}% field relevance.`
-    ] : [
-      `Specialized skill curriculum with potential for accelerated certification take-up.`,
-      `Transition to employment supported through hands-on technical competencies.`
-    ],
-    action_plan: isTop ? [
-      `Maintain active employer linkages to sustain placement velocity.`
-    ] : [
-      `Acquiring TESDA accreditation is projected to accelerate placement timeframes.`,
-      `Strengthen practical shop-floor artifacts to boost interview conversions.`
-    ]
-  };
-};
-
 // @route   GET /api/admin/metrics
 // @desc    Get dashboard metrics (registry counts, employment status, etc.)
 router.get('/metrics', adminAuth, async (req, res) => {
@@ -315,7 +117,7 @@ router.get('/metrics', adminAuth, async (req, res) => {
     const { program, year, semester } = req.query;
 
     // Gather distinct years, semesters, and all program names for the filter dropdowns
-    const distinctYears = await AlumniProgram.distinct('yearGraduated');
+    const distinctYears = await AlumniProgram.distinct('yearGraduated', { yearGraduated: { $nin: [null, ''] } });
     distinctYears.sort((a, b) => {
       const yearA = parseInt(String(a).split('-')[0], 10) || 0;
       const yearB = parseInt(String(b).split('-')[0], 10) || 0;
@@ -353,18 +155,29 @@ router.get('/metrics', adminAuth, async (req, res) => {
     const totalAlumni = await Alumni.countDocuments(baseMatch);
     const employedCount = await Alumni.countDocuments({ ...baseMatch, employmentStatus: 'Employed' });
     const unemployedCount = await Alumni.countDocuments({ ...baseMatch, employmentStatus: 'Unemployed' });
+    const approvedProgramCohort = [
+      ...(baseMatch._id ? [{ $match: { alumniId: baseMatch._id } }] : []),
+      { $lookup: {
+        from: Alumni.collection.name,
+        localField: 'alumniId',
+        foreignField: '_id',
+        pipeline: [{ $match: { approvalStatus: 'approved' } }, { $project: { _id: 1 } }],
+        as: 'approvedAlumni'
+      } },
+      { $match: { 'approvedAlumni.0': { $exists: true } } }
+    ];
 
     // Program Distribution (Bar Chart - reads all recorded program tracks & historical cohorts)
     const programAggregation = await AlumniProgram.aggregate([
       { $match: { programTaken: { $nin: [null, ''] } } },
-      ...(matchingAlumniIds !== null ? [{ $match: { alumniId: { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) } } }] : []),
+      ...approvedProgramCohort,
       { $group: { _id: '$programTaken', count: { $sum: 1 } } },
       { $sort: { count: -1, _id: 1 } }
     ]);
 
     // TESDA Certification (Bar Chart)
     const tesdaAggregation = await AlumniProgram.aggregate([
-      ...(matchingAlumniIds !== null ? [{ $match: { alumniId: { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) } } }] : []),
+      ...approvedProgramCohort,
       {
         $group: {
           _id: null,
@@ -377,7 +190,7 @@ router.get('/metrics', adminAuth, async (req, res) => {
 
     // Graduation Timeline (Line Chart)
     const timelineAggregation = await AlumniProgram.aggregate([
-      ...(matchingAlumniIds !== null ? [{ $match: { alumniId: { $in: matchingAlumniIds.map(id => new mongoose.Types.ObjectId(id)) } } }] : []),
+      ...approvedProgramCohort,
       { $match: { yearGraduated: { $ne: null } } },
       { $group: { _id: '$yearGraduated', count: { $sum: 1 } } },
       { $sort: { _id: 1 } }
@@ -416,27 +229,28 @@ router.get('/metrics', adminAuth, async (req, res) => {
       }
     ]);
 
+    const averages = careerAggregation[0]?.averages[0];
     const careerStats = careerAggregation.length > 0 ? {
       salaryDistribution: careerAggregation[0].salaryDist.filter(s => s._id && s._id !== 'N/A'),
       sectorDistribution: careerAggregation[0].sectorDist.filter(s => s._id && s._id !== 'N/A'),
       stageDistribution: careerAggregation[0].stageDist.filter(s => s._id && s._id !== 'N/A'),
       timeframeDistribution: careerAggregation[0].timeframeDist.filter(s => s._id && s._id !== 'N/A'),
       employmentTypeDistribution: careerAggregation[0].employmentTypeDist.filter(s => s._id && s._id !== 'N/A'),
-      avgStability: careerAggregation[0].averages[0] ? Number(careerAggregation[0].averages[0].avgStability.toFixed(1)) : 3.0,
-      avgFieldRelevance: careerAggregation[0].averages[0] ? Number(careerAggregation[0].averages[0].avgFieldRelevance.toFixed(1)) : 3.0
+      avgStability: averages?.avgStability == null ? null : Number(averages.avgStability.toFixed(1)),
+      avgFieldRelevance: averages?.avgFieldRelevance == null ? null : Number(averages.avgFieldRelevance.toFixed(1))
     } : {
       salaryDistribution: [],
       sectorDistribution: [],
       stageDistribution: [],
       timeframeDistribution: [],
       employmentTypeDistribution: [],
-      avgStability: 3.0,
-      avgFieldRelevance: 3.0
+      avgStability: null,
+      avgFieldRelevance: null
     };
 
     res.json({
       totalAlumni,
-      employmentStats: { employed: employedCount, unemployed: unemployedCount },
+      employmentStats: { employed: employedCount, unemployed: unemployedCount, unknown: totalAlumni - employedCount - unemployedCount },
       tesdaStats,
       timelineStats: timelineAggregation,
       programDistribution: programAggregation,
@@ -531,34 +345,18 @@ router.get('/registry', adminAuth, async (req, res) => {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
     }
 
-    const alumni = await Alumni.aggregate([
-      {
-        $match: {
-          approvalStatus: 'approved'
-        }
-      },
-      {
-        $lookup: {
-          from: 'alumniprograms',
-          localField: '_id',
-          foreignField: 'alumniId',
-          as: 'programs'
-        }
-      },
-      {
-        $project: {
-          password: 0,
-          otpCode: 0,
-          otpExpires: 0,
-          otpAttempts: 0,
-          otpLastSent: 0,
-          __v: 0
-        }
-      },
-      { $sort: { registrationDate: -1 } }
-    ]);
-    
-    res.json(alumni);
+    const pipeline = registryQuery(req.query);
+    if (req.query.page === undefined) return res.json(await Alumni.aggregate(pipeline));
+
+    const page = Math.min(1000000, Math.max(1, Number.parseInt(req.query.page, 10) || 1));
+    const pageSize = Math.min(100, Math.max(1, Number.parseInt(req.query.pageSize, 10) || 20));
+    const [result] = await Alumni.aggregate([...pipeline, {
+      $facet: {
+        records: [{ $skip: (page - 1) * pageSize }, { $limit: pageSize }],
+        count: [{ $count: 'total' }]
+      }
+    }]);
+    return res.json({ records: result.records, total: result.count[0]?.total ?? 0 });
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');
@@ -573,63 +371,13 @@ router.get('/export-registry', adminAuth, async (req, res) => {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
     }
 
-    const { program, year, semester, employmentStatus, search, format = 'xlsx' } = req.query;
-
-    const pipeline = [
-      { $match: { approvalStatus: 'approved' } },
-      {
-        $lookup: {
-          from: 'alumniprograms',
-          localField: '_id',
-          foreignField: 'alumniId',
-          as: 'programs'
-        }
-      },
-      {
-        $project: {
-          password: 0,
-          otpCode: 0,
-          otpExpires: 0,
-          otpAttempts: 0,
-          otpLastSent: 0,
-          __v: 0
-        }
-      },
-      { $sort: { registrationDate: -1 } }
-    ];
-
-    let alumniList = await Alumni.aggregate(pipeline);
-
-    if (program && program !== 'All Programs') {
-      alumniList = alumniList.filter(a =>
-        a.programs && a.programs.some(p => (p.programTaken || '').trim().toUpperCase() === program.trim().toUpperCase())
-      );
-    }
-    if (year && year !== 'All Years') {
-      alumniList = alumniList.filter(a =>
-        a.programs && a.programs.some(p => p.yearGraduated === year)
-      );
-    }
-    if (semester && semester !== 'All Semesters') {
-      alumniList = alumniList.filter(a =>
-        a.programs && a.programs.some(p => p.semester === semester)
-      );
-    }
-    if (employmentStatus && employmentStatus !== 'All Status') {
-      alumniList = alumniList.filter(a => a.employmentStatus === employmentStatus);
-    }
-    if (search && search.trim()) {
-      const q = search.trim().toLowerCase();
-      alumniList = alumniList.filter(a =>
-        `${a.firstName || ''} ${a.lastName || ''}`.toLowerCase().includes(q) ||
-        (a.studentNumber || '').toLowerCase().includes(q) ||
-        (a.email || '').toLowerCase().includes(q)
-      );
-    }
+    const { program, year, employmentStatus, format = 'xlsx' } = req.query;
+    const activeProgramFilters = programFilters(req.query);
+    const alumniList = await Alumni.aggregate(registryQuery(req.query));
 
     // Build Sheet 1: Alumni Registry Rows
     const registryRows = alumniList.map((alumni) => {
-      const primaryProg = (alumni.programs && alumni.programs[0]) || {};
+      const primaryProg = registryPrimaryProgram(alumni, activeProgramFilters);
       const allProgs = (alumni.programs || []).map(p => p.programTaken).filter(Boolean).join('; ');
       const allCerts = (alumni.programs || [])
         .map(p => p.tesdaCertification)
@@ -643,15 +391,15 @@ router.get('/export-registry', adminAuth, async (req, res) => {
         'Middle Name': alumni.middleName || '',
         'Primary Program': primaryProg.programTaken || alumni.programTaken || 'N/A',
         'All Enrolled Programs': allProgs || 'N/A',
-        'Graduation Year': primaryProg.yearGraduated || alumni.yearGraduated || 'N/A',
+        'Graduation Year': primaryProg.yearGraduated || (!primaryProg.programTaken && alumni.yearGraduated) || 'N/A',
         'Semester': primaryProg.semester || 'N/A',
-        'Employment Status': alumni.employmentStatus || 'Unemployed',
+        'Employment Status': alumni.employmentStatus || 'Unknown',
         'Current Job Title': alumni.jobTitle || 'N/A',
         'Company / Employer': alumni.companyName || 'N/A',
         'Employment Stage': alumni.employmentStage || 'N/A',
         'Employment Type': alumni.employmentType || 'N/A',
         'Timeframe to First Job': alumni.timeframeToJob || 'N/A',
-        'Field Alignment (1-5)': alumni.fieldRelevance ? Number(alumni.fieldRelevance) : 0,
+        'Field Alignment (1-5)': alumni.fieldRelevance ?? '',
         'Salary Range': alumni.salaryRange || 'N/A',
         'Job Stability': alumni.jobStability || 'N/A',
         'TESDA Certifications': allCerts,
@@ -664,8 +412,9 @@ router.get('/export-registry', adminAuth, async (req, res) => {
     // Build Sheet 2: Executive Tracer Summary
     const totalCount = alumniList.length;
     const employedCount = alumniList.filter(a => a.employmentStatus === 'Employed').length;
-    const unemployedCount = totalCount - employedCount;
-    const employmentYield = totalCount > 0 ? Number(((employedCount / totalCount) * 100).toFixed(2)) : 0;
+    const unemployedCount = alumniList.filter(a => a.employmentStatus === 'Unemployed').length;
+    const knownStatusCount = employedCount + unemployedCount;
+    const employmentYield = knownStatusCount ? `${(100 * employedCount / knownStatusCount).toFixed(2)}%` : 'N/A';
 
     const alignedList = alumniList.filter(a => a.employmentStatus === 'Employed' && a.fieldRelevance);
     const avgFieldAlignment = alignedList.length > 0
@@ -689,7 +438,8 @@ router.get('/export-registry', adminAuth, async (req, res) => {
       { 'Metric Category': 'Total Evaluated Graduates', 'Value': totalCount, 'Notes': 'Approved alumni records in selected cohort' },
       { 'Metric Category': 'Employed Graduates', 'Value': employedCount, 'Notes': 'Gainfully employed alumni' },
       { 'Metric Category': 'Unemployed Graduates', 'Value': unemployedCount, 'Notes': 'Job seeking or unplaced alumni' },
-      { 'Metric Category': 'Institutional Employment Yield (Ep)', 'Value': `${employmentYield}%`, 'Notes': 'Target benchmark: >= 70.0%' },
+      { 'Metric Category': 'Employment status unknown', 'Value': totalCount - knownStatusCount, 'Notes': 'No reported employment status' },
+      { 'Metric Category': 'Institutional Employment Yield (Ep)', 'Value': employmentYield, 'Notes': 'Among alumni with a recorded employment status' },
       { 'Metric Category': 'Average Field Alignment Rating (Ap)', 'Value': `${avgFieldAlignment} / 5.0`, 'Notes': 'Relevance of employment to SOP vocational training' },
       { 'Metric Category': 'TESDA Certified Graduates (Up)', 'Value': `${tesdaCount} (${tesdaYield}%)`, 'Notes': 'Graduates holding valid National Certificates (NC I / NC II / TM I)' },
       { 'Metric Category': 'Rapid Placement (<3 Months)', 'Value': `${fastHiredCount} graduates`, 'Notes': 'High-velocity market absorption rate' }
@@ -721,7 +471,11 @@ router.get('/export-registry', adminAuth, async (req, res) => {
     });
 
     if (safeFormat === 'csv') {
-      const csvData = xlsx.utils.sheet_to_csv(wsRegistry);
+      const csvRows = registryRows.map(row => Object.fromEntries(Object.entries(row).map(([header, value]) => [
+        header, typeof value === 'string' && /^(?:[\s\uFEFF]*[=+@-]|[\t\r\n])/.test(value) ? `'${value}` : value
+      ])));
+      const csvSheet = csvRows.length ? xlsx.utils.json_to_sheet(csvRows) : wsRegistry;
+      const csvData = '\uFEFF' + xlsx.utils.sheet_to_csv(csvSheet);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="EARIST_SOP_Registry_${fileTimestamp}.csv"`);
       return res.status(200).send(csvData);
@@ -837,15 +591,7 @@ router.get('/program-impact', adminAuth, async (req, res) => {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
     }
 
-    // Step 1: Group programs and calculate baseline metrics
-    // $Ep (Employment Yield): Employed / Total
-    // $Ap (Field Alignment): Average fieldRelevance / 5
-    // $Up (TESDA Value): % with NC II
-    // $Tp (Timeframe): 1.0 for <1mo, 0.75 for 1-3mo, 0.5 for 3-6mo, 0.25 for 6-12mo, 0.0 for 12+
-    
-    const catalogMap = await buildProgramCatalogMap();
-    const results = await aggregateAllProgramImpactMetrics(catalogMap);
-    res.json(results);
+    res.json(await getProgramImpactMetrics());
 
   } catch (err) {
     console.error(err.message);
@@ -861,75 +607,13 @@ router.get('/impact-analytics', adminAuth, async (req, res) => {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
     }
 
-    // 1. Fetch live model diagnostics from Python microservice with quick fallback
-    let modelDiagnostics = null;
-    try {
-      const diagRes = await axios.get('http://127.0.0.1:8000/analytics/model-diagnostics', { timeout: 3500 });
-      modelDiagnostics = diagRes.data;
-    } catch (diagErr) {
-      console.warn('FastAPI diagnostics unreachable, using fallback diagnostics:', diagErr.message);
-      modelDiagnostics = {
-        cross_validated_accuracy: 89.8,
-        test_accuracy: 84.7,
-        f1_score: 0.857,
-        precision: 0.809,
-        recall: 0.911,
-        confusion_matrix: [[61, 17], [7, 72]],
-        train_samples: 628,
-        test_samples: 157,
-        split_ratio: "80/20 Stratified Holdout",
-        validation_method: "5-Fold Stratified Cross-Validation",
-        status: "Empirically Validated",
-        feature_weights: {
-          employment_yield: 0.38,
-          field_alignment: 0.31,
-          tesda_value_add: 0.16,
-          timeframe_acceleration: 0.15
-        }
-      };
-    }
-
-    // 2. Aggregate ALL programs (active, historical, and uncataloged legacy cohorts)
-    const catalogMap = await buildProgramCatalogMap();
-    const aggregatedPrograms = await aggregateAllProgramImpactMetrics(catalogMap);
-
-    // 3. Compute explainability for all programs via batched Python endpoint with mathematical fallback
-    const w1 = modelDiagnostics.feature_weights?.program_employment_yield || modelDiagnostics.feature_weights?.employment_yield || 0.35;
-    const w2 = modelDiagnostics.feature_weights?.program_field_alignment || modelDiagnostics.feature_weights?.field_alignment || 0.30;
-    const w3 = modelDiagnostics.feature_weights?.tesda_certification || modelDiagnostics.feature_weights?.tesda_value_add || 0.15;
-    const w4 = modelDiagnostics.feature_weights?.module_stacking || modelDiagnostics.feature_weights?.timeframe_acceleration || 0.20;
-
-    const pythonUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
-    let lbData = [];
-    try {
-      const batchPayload = aggregatedPrograms.map((p) => ({
-        program_name: p.program_name,
-        employment_rate: p.employment_rate || 0,
-        field_alignment: p.field_alignment || 0,
-        tesda_rate: p.tesda_rate || 0,
-        avg_timeframe: p.avg_timeframe || 0,
-        total_takers: p.totalAlumni,
-        employed_count: p.employedCount,
-        fast_hired_count: p.fast_hired_count,
-        within_6months_count: p.within_6months_count
-      }));
-      const expRes = await axios.post(`${pythonUrl}/analytics/batch-program-explainability`, batchPayload, { timeout: 6000 });
-      const expList = Array.isArray(expRes.data) ? expRes.data : [];
-      lbData = aggregatedPrograms.map((p, idx) => ({
-        ...p,
-        ...(expList[idx] || computeFallbackProgramExplainability(p, w1, w2, w3, w4))
-      }));
-    } catch (batchErr) {
-      console.warn('Batched Python explainability unavailable, falling back to deterministic scoring:', batchErr.message);
-      lbData = aggregatedPrograms.map((p) => computeFallbackProgramExplainability(p, w1, w2, w3, w4));
-    }
-
-    lbData.sort((a, b) => b.mcpii_score - a.mcpii_score);
-
-    res.json({
-      modelDiagnostics,
-      leaderboard: lbData
-    });
+    const [modelDiagnostics, leaderboard] = await Promise.all([
+      analytics.get('/analytics/model-diagnostics', { timeout: 3500 })
+        .then(({ data }) => data)
+        .catch(() => ({ status: 'unavailable' })),
+      getProgramImpactLeaderboard()
+    ]);
+    res.json({ modelDiagnostics, leaderboard });
   } catch (err) {
     console.error('Impact analytics error:', err);
     res.status(500).json({ message: 'Server error retrieving impact analytics' });
@@ -940,8 +624,7 @@ router.get('/impact-analytics', adminAuth, async (req, res) => {
 // @desc    Retrieve real-time machine learning model diagnostics and data provenance
 router.get('/model-diagnostics', adminAuth, async (req, res) => {
   try {
-    const pythonUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
-    const diagRes = await axios.get(`${pythonUrl}/analytics/model-diagnostics`, { timeout: 4000 });
+    const diagRes = await analytics.get('/analytics/model-diagnostics', { timeout: 4000 });
     res.json(diagRes.data);
   } catch (err) {
     console.error('Error fetching model diagnostics:', err.message);
@@ -953,15 +636,14 @@ router.get('/model-diagnostics', adminAuth, async (req, res) => {
 // @desc    Trigger dynamic retraining of the Random Forest classifier across latest MongoDB records
 router.post('/retrain-model', adminAuth, async (req, res) => {
   try {
-    const pythonUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
-    const retrainRes = await axios.post(`${pythonUrl}/analytics/retrain`, {}, { timeout: 15000 });
+    const retrainRes = await analytics.post('/analytics/retrain', {}, { timeout: 15000 });
     
     const diagnostics = retrainRes.data.diagnostics;
     await logAdminAction({
       req,
       action: 'RETRAIN_ML_MODEL',
       targetType: 'ANALYTICS',
-      details: `Dynamically retrained Random Forest ML classifier on ${diagnostics?.total_samples || 'latest'} tracer records. Holdout F1: ${diagnostics?.f1_score}, CV F1: ${diagnostics?.cross_validated_f1}`
+      details: `Model evaluation: ${diagnostics.status}, ${diagnostics.total_samples} eligible records.`
     });
 
     res.json({
@@ -1035,6 +717,7 @@ const extractExcelRowIdentity = (row) => {
 
   let prog = (
     row.PROGRAMTAKEN ||
+    row.PRIMARYPROGRAM ||
     row.PROGRAM ||
     row.COURSE ||
     row.COURSEPROGRAM ||
@@ -1074,7 +757,29 @@ const extractExcelRowIdentity = (row) => {
 
 // @route   POST /api/admin/import-registry
 // @desc    Import alumni from an Excel file
+const IMPORT_LEASE_MS = 10 * 60_000;
+
+function expireAbandonedImports(filter) {
+  return ImportBatch.updateMany({
+    ...filter, status: 'writing', updatedAt: { $lt: new Date(Date.now() - IMPORT_LEASE_MS) }
+  }, { status: 'failed' });
+}
+
+async function renewImportLease(batch) {
+  const result = await ImportBatch.updateOne({ _id: batch._id, status: 'writing' }, { updatedAt: new Date() });
+  if (!result.matchedCount) throw new Error('Import lease expired.');
+}
+
+router.get('/import-batches/latest', adminAuth, async (req, res) => {
+  await expireAbandonedImports({ adminId: req.user.id });
+  const batch = await ImportBatch.findOne({
+    adminId: req.user.id, status: { $in: ['complete', 'failed'] }
+  }).sort({ createdAt: -1 }).select('status imported createdAt').lean();
+  res.json(batch);
+});
+
 router.post('/import-registry', [adminAuth, upload.single('file')], async (req, res) => {
+  let batch;
   try {
     if (req.user.role !== 'admin') {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
@@ -1084,9 +789,10 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       return res.status(400).json({ message: 'No file uploaded' });
     }
 
-    const workbook = xlsx.read(req.file.buffer, { type: 'buffer' });
-    const sheetName = workbook.SheetNames[0];
+    const workbook = xlsx.read(req.file.buffer, { type: 'buffer', raw: true, codepage: 65001 });
+    const sheetName = workbook.Sheets['Alumni Registry'] ? 'Alumni Registry' : workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];
+    const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
     const matrix = xlsx.utils.sheet_to_json(sheet, { header: 1 });
 
     let headerRowIndex = -1;
@@ -1113,14 +819,14 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
     }
 
     // Intelligently scan the top rows (above the headers) for a Global Batch Year and Semester (e.g. "First Semester 2024-2025")
-    let globalYear = new Date().getFullYear().toString();
+    let globalYear = null;
     let globalSemester = 'N/A';
     for (let i = 0; i < headerRowIndex; i++) {
         const topRowStr = (matrix[i] || []).join(' ').trim();
-        const yMatches = topRowStr.match(/\d{4}\s*-\s*\d{4}|\d{4}/);
-        if (yMatches && yMatches.length > 0) {
-            globalYear = yMatches[0];
-            let remainder = topRowStr.replace(globalYear, '').replace(/[-()]/g, '').trim();
+        const headerYear = readSpreadsheetYear(topRowStr);
+        if (headerYear) {
+            globalYear = headerYear;
+            const remainder = withoutSpreadsheetYear(topRowStr);
             if (remainder) {
                const rLower = remainder.toLowerCase();
                if (rLower.includes('1st') || rLower.includes('first')) globalSemester = '1st Semester';
@@ -1158,6 +864,16 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       buildProgramCatalogMap(),
       buildSavedAliasMap()
     ]);
+    const catalogKeys = new Set(catalogMap.keys());
+    const importProgramKey = ({ rawProgram, normalizedProgram }) => {
+      const raw = rawProgram.toUpperCase();
+      const saved = savedAliasMap.get(raw);
+      if (catalogKeys.has(saved)) return saved;
+      if (catalogKeys.has(raw)) return raw;
+      const normalized = normalizedProgram.toUpperCase();
+      const normalizedAlias = savedAliasMap.get(normalized);
+      return catalogKeys.has(normalizedAlias) ? normalizedAlias : normalized;
+    };
     let resolutionMap = {};
     if (req.body.unknownProgramActions) {
       try {
@@ -1177,6 +893,7 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
     let knownRowsCount = 0;
     let unknownRowsCount = 0;
     let skippedInvalidRows = 0;
+    const missingDates = { birthday: 0, graduationYear: 0 };
 
     for (const row of data) {
       const idFields = extractExcelRowIdentity(row);
@@ -1184,13 +901,9 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
         skippedInvalidRows++;
         continue;
       }
-      let progKey = idFields.normalizedProgram.toUpperCase();
-      const rawKey = (idFields.rawProgram || '').toString().trim().toUpperCase();
-      if (savedAliasMap.has(rawKey)) {
-        progKey = savedAliasMap.get(rawKey);
-      } else if (savedAliasMap.has(progKey)) {
-        progKey = savedAliasMap.get(progKey);
-      }
+      if (!readSpreadsheetBirthday(row.BIRTHDAY, date1904)) missingDates.birthday++;
+      if (!readGraduationYear(row, globalYear)) missingDates.graduationYear++;
+      const progKey = importProgramKey(idFields);
       if (catalogMap.has(progKey)) {
         knownRowsCount++;
         continue;
@@ -1234,6 +947,7 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
         knownRowsCount,
         unknownRowsCount,
         skippedInvalidRows,
+        missingDates,
         existingPrograms: existingCatalogList,
         unknownPrograms: Array.from(unknownProgramsMap.values()).map((u) => ({
           ...u,
@@ -1242,6 +956,18 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       });
     }
 
+    if (req.body.preview === 'true') {
+      return res.json({ preview: true, knownRowsCount, unknownRowsCount, skippedInvalidRows, missingDates });
+    }
+
+    const fingerprint = createHash('sha256').update(req.file.buffer).digest('hex');
+    await expireAbandonedImports({ fingerprint });
+    if (await ImportBatch.exists({ fingerprint, status: 'failed' })) {
+      return res.status(409).json({ message: 'Undo the incomplete import of this workbook before retrying.' });
+    }
+    batch = await ImportBatch.create({ fingerprint, adminId: req.user.id, status: 'writing' });
+    const batchId = batch.id;
+
     // Apply Admin resolutions for unknown programs (Create Historical Programs first)
     const createdPrograms = [];
     const resolvedTargetByKey = new Map();
@@ -1249,7 +975,7 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
     for (const row of data) {
       const idFields = extractExcelRowIdentity(row);
       if (!idFields) continue;
-      const progKey = idFields.normalizedProgram.toUpperCase();
+      const progKey = importProgramKey(idFields);
       if (catalogMap.has(progKey) || resolvedTargetByKey.has(progKey)) continue;
 
       const rule = resolutionMap[progKey] || {
@@ -1266,7 +992,7 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
         const mappedUpper = (rule.targetProgramName || '').toString().trim().toUpperCase();
         const catalogTarget = catalogMap.get(mappedUpper);
         if (!catalogTarget) {
-          return res.status(400).json({ message: `Selected target program "${rule.targetProgramName || ''}" does not exist in catalog.` });
+          throw new Error('Selected target program does not exist in the catalog.');
         }
         resolvedTargetByKey.set(progKey, { action: 'use_program', programName: catalogTarget.name });
 
@@ -1300,7 +1026,7 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       if (rule.action === 'create_historical') {
         const cleanName = (rule.targetProgramName || idFields.normalizedProgram || progKey).toString().trim().toUpperCase();
         if (!cleanName) {
-          return res.status(400).json({ message: `Historical program name cannot be empty for "${progKey}".` });
+          throw new Error('Historical program name is required.');
         }
         let existingDoc = catalogMap.get(cleanName) || await Program.findOne({ name: cleanName });
         if (!existingDoc) {
@@ -1334,13 +1060,12 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       });
     }
 
-    const batchId = new mongoose.Types.ObjectId().toString();
-
     let imported = 0;
     let skipped = 0;
     let discarded = 0;
 
-    for (let row of data) {
+    for (const [rowIndex, row] of data.entries()) {
+      await renewImportLease(batch);
       const idFields = extractExcelRowIdentity(row);
       if (!idFields) {
         skipped++;
@@ -1348,17 +1073,8 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       }
 
       const { firstName, lastName } = idFields;
-      const progKey = idFields.normalizedProgram.toUpperCase();
-      const rawKey = (idFields.rawProgram || '').toString().trim().toUpperCase();
+      const progKey = importProgramKey(idFields);
       let normalizedProgram = catalogMap.get(progKey)?.name || idFields.normalizedProgram;
-
-      if (savedAliasMap.has(rawKey)) {
-        const aliasTarget = savedAliasMap.get(rawKey);
-        normalizedProgram = catalogMap.get(aliasTarget)?.name || aliasTarget;
-      } else if (savedAliasMap.has(progKey)) {
-        const aliasTarget = savedAliasMap.get(progKey);
-        normalizedProgram = catalogMap.get(aliasTarget)?.name || aliasTarget;
-      }
 
       if (resolvedTargetByKey.has(progKey)) {
         const resolution = resolvedTargetByKey.get(progKey);
@@ -1432,7 +1148,11 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       // 5. If row genuinely has no email, fallback to a unique dummy email
       let baseUsername = `${firstName.toLowerCase().replace(/\s+/g, '')}.${lastName.toLowerCase().replace(/\s+/g, '')}`;
       if (!email) {
-        email = `${baseUsername}.${Math.floor(1000 + Math.random() * 9000)}@soptracer.dummy.com`;
+        const identityKey = studentNumber && studentNumber !== 'N/A'
+          ? `student:${studentNumber}`
+          : `row:${fingerprint}:${rowIndex}`;
+        const digest = createHash('sha256').update(identityKey).digest('hex');
+        email = `${digest.slice(0, 32)}@soptracer.dummy.com`;
       }
 
       // Multi-strategy Contact Number Detection
@@ -1471,21 +1191,14 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
           }
         }
       }
-      const contactNumber = detectedContact ? detectedContact.toString().trim() : '00000000000';
-      // Attempt to intelligently parse graduation year from text like "2024-2025" or "2025"
-      let parsedYear = globalYear;
-      const yearText = (row.YEARGRADUATED || row.YEARLEVEL || row.DATE || row.BATCHYEAR || '').toString().trim();
-      const yearMatches = yearText.match(/\d{4}\s*-\s*\d{4}|\d{4}/);
-      if (yearMatches && yearMatches.length > 0) {
-        // If they write "2024-2025", we save "2024-2025"
-        parsedYear = yearMatches[0];
-      }
-      const yearGraduated = parsedYear;
+      const contactNumber = detectedContact ? detectedContact.toString().trim().replace(/^'(?=\+\d)/, '') : '00000000000';
+      const yearGraduated = readGraduationYear(row, globalYear);
+      const yearText = String(row.YEARGRADUATED || row.GRADUATIONYEAR || row.YEARLEVEL || row.DATE || row.BATCHYEAR || '').trim();
       let extractedSemester = row.SEMESTER ? row.SEMESTER.toString().trim() : globalSemester === 'N/A' ? '' : globalSemester;
       
       // If no explicit SEMESTER column, try to extract it from the date column
       if (!extractedSemester && yearText) {
-        let remainder = yearText.replace(parsedYear, '').replace(/[-()]/g, '').trim();
+        const remainder = withoutSpreadsheetYear(yearText);
         if (remainder) extractedSemester = remainder;
       }
       
@@ -1499,72 +1212,19 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       }
 
       const semester = extractedSemester || 'N/A';
-      const birthday = row.BIRTHDAY ? new Date(row.BIRTHDAY) : new Date('2000-01-01');
-      const programCertMap = {
-        "ADVANCE BAKING": "Bread and Pastry Production NC II",
-        "AUTOMOTIVE SERVICING": "Automotive Servicing NC II",
-        "BARTENDING": "Bartending NC II",
-        "BASIC COMPUTER": "None",
-        "BASIC COMPUTER AIDED DESIGN W/ DRAFTING": "Technical Drafting NC II",
-        "BASIC ELECTRONICS": "Electronic Products Assembly and Servicing NC II",
-        "BOOKKEEPING": "Bookkeeping NC III",
-        "BREAD AND PASTRY PRODUCTION": "Bread and Pastry Production NC II",
-        "ARDUINO PROGRAMMING": "None",
-        "COMPUTER AIDED DESIGN W/ APPLICATION": "Visual Graphics Design NC III",
-        "COMPUTER PROGRAMMING": "Programming NC IV",
-        "COMPUTER SYSTEM SERVICING": "Computer Systems Servicing NC II",
-        "COOKERY": "Cookery NC II",
-        "ELECTRICAL INSTALLATION AND MAINTENANCE": "Electrical Installation and Maintenance NC II",
-        "EMERGENCY SERVICES": "Emergency Medical Services NC II",
-        "EVENTS MANAGEMENT": "Events Management Services NC III",
-        "FOOD AND BEVERAGE SERVICES": "Food and Beverage Services NC II",
-        "FOOD PROCESSING": "Food Processing NC II",
-        "GARMENTS AND FASHION DESIGN": "Dressmaking NC II",
-        "HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION": "Housekeeping NC II",
-        "MOTOR AND MOTOR CONTROL": "None",
-        "MOTORCYCLE AND SMALL ENGINE SERVICING": "Motorcycle/Small Engine Servicing NC II",
-        "REFLEXOLOGY": "Massage Therapy NC II",
-        "REFRIGERATION AND AIR - CONDITIONING SERVICES": "RAC Servicing NC II",
-        "SHIELDED METAL ARC WELDING": "SMAW NC II",
-        "WEB PAGE DEVELOPMENT": "Web Development NC III"
-      };
-      let tesdaCertification = row.TESDACERTIFICATION ? row.TESDACERTIFICATION.toString().trim() : '';
-      if (!tesdaCertification || tesdaCertification === 'None' || tesdaCertification === 'N/A' || tesdaCertification.toLowerCase() === 'null') {
-        const catalogCert = catalogMap.get(normalizedProgram.toUpperCase())?.defaultTesdaCert;
-        tesdaCertification = (catalogCert && catalogCert !== 'None') ? catalogCert : (programCertMap[normalizedProgram] || 'None');
-      }
-      // Legitimate Registrar Data Ingestion (Zero Synthetic Fabrication)
-      // Extracts real survey columns if present; defaults strictly to 'Unemployed' / 'N/A' when unrecorded
-      const rawStatus = row.EMPLOYMENTSTATUS ? row.EMPLOYMENTSTATUS.toString().trim() : '';
-      const isExplicitlyEmployed = rawStatus && ['EMPLOYED', 'YES', '1', 'TRUE', 'ACTIVE'].includes(rawStatus.toUpperCase());
-      
-      let employmentStatus = isExplicitlyEmployed ? 'Employed' : 'Unemployed';
-      let timeframeToJob = 'N/A';
-      let salaryRange = 'N/A';
-      let jobStability = 3;
-      let employmentType = 'N/A';
-      let fieldRelevance = 3;
-      let employmentForm = 'N/A';
-      let employmentStage = 'N/A';
-
-      if (employmentStatus === 'Employed') {
-         timeframeToJob = row.TIMEFRAME ? row.TIMEFRAME.toString().trim() : '3-6_months';
-         salaryRange = row.SALARY || row.SALARYRANGE ? (row.SALARY || row.SALARYRANGE).toString().trim() : '10k_20k';
-         jobStability = row.JOBSTABILITY ? parseInt(row.JOBSTABILITY, 10) || 3 : 3;
-         employmentType = row.EMPLOYMENTTYPE ? row.EMPLOYMENTTYPE.toString().trim() : 'Regular';
-         fieldRelevance = row.FIELDRELEVANCE ? parseInt(row.FIELDRELEVANCE, 10) || 4 : 4;
-         employmentForm = row.EMPLOYMENTFORM || row.SECTOR ? (row.EMPLOYMENTFORM || row.SECTOR).toString().trim() : 'Private Sector';
-         employmentStage = row.EMPLOYMENTSTAGE || row.STAGE ? (row.EMPLOYMENTSTAGE || row.STAGE).toString().trim() : 'Entry Level';
-      }
-
+      const birthday = readSpreadsheetBirthday(row.BIRTHDAY, date1904);
+      const singleReportCertificate = typeof row.TESDACERTIFICATIONS === 'string' &&
+        !row.TESDACERTIFICATIONS.includes(';') && !String(row.ALLENROLLEDPROGRAMS ?? '').includes(';')
+        ? row.TESDACERTIFICATIONS : null;
+      const tesdaCertification = spreadsheetCertificate(row.TESDACERTIFICATION || singleReportCertificate);
+      const employment = spreadsheetEmployment(row);
       let username = baseUsername;
 
       // Check if user already exists (by email)
       let alumni = await Alumni.findOne({ email });
       if (!alumni) {
          // Create new user
-         const crypto = require('crypto');
-         const randomPassword = crypto.randomBytes(8).toString('hex').toUpperCase();
+         const randomPassword = randomBytes(8).toString('hex').toUpperCase();
          const salt = await bcrypt.genSalt(12);
          const hashedPassword = await bcrypt.hash(randomPassword, salt);
          
@@ -1574,25 +1234,13 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
            username = username + Math.floor(Math.random() * 1000);
          }
          
-         let initialHistory = [];
-         if (employmentStatus === 'Employed') {
-           const parsedCompany = row.COMPANY || row.COMPANYNAME ? (row.COMPANY || row.COMPANYNAME).toString().trim() : 'Industry Partner';
-           const parsedTitle = row.JOBTITLE || row.TITLE ? (row.JOBTITLE || row.TITLE).toString().trim() : `${normalizedProgram} Specialist`;
-           initialHistory.push({
-             companyName: parsedCompany,
-             jobTitle: parsedTitle,
-             employmentForm,
-             employmentStage,
-             employmentType,
-             salaryRange,
-             startDate: yearGraduated || '2023',
-             endDate: 'Present',
-             isCurrent: true,
-             jobStability,
-             fieldRelevance
-           });
-         }
-         
+         const { companyName, jobTitle, employmentForm, employmentStage, employmentType,
+           salaryRange, jobStability, fieldRelevance } = employment;
+         const initialHistory = companyName && jobTitle ? [{
+           companyName, jobTitle, employmentForm, employmentStage, employmentType, salaryRange,
+           startDate: '', endDate: 'Present', isCurrent: true, jobStability, fieldRelevance
+         }] : [];
+
          alumni = new Alumni({
            username,
            studentNumber,
@@ -1602,14 +1250,7 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
            email,
            contactNumber,
            birthday,
-           employmentStatus,
-           timeframeToJob,
-           salaryRange,
-           jobStability,
-           employmentType,
-           fieldRelevance,
-           employmentForm,
-           employmentStage,
+           ...employment,
            employmentHistory: initialHistory,
            password: hashedPassword,
            userType: 'graduate',
@@ -1634,15 +1275,21 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
            yearGraduated,
            semester,
            tesdaCertification,
+           tracerSource: 'spreadsheet',
            isCompleted: true,
            batchId
          });
          await newProgram.save();
+         imported++;
+      } else {
+         skipped++;
       }
-      
-      imported++;
     }
 
+    await renewImportLease(batch);
+    await ImportBatch.updateOne({ _id: batch._id, status: 'writing' }, {
+      status: imported > 0 ? 'complete' : 'undone', imported, skipped, discarded
+    });
     const finalBatchId = imported > 0 ? batchId : null;
     await logAdminAction({
       req,
@@ -1661,8 +1308,15 @@ router.post('/import-registry', [adminAuth, upload.single('file')], async (req, 
       batchId: finalBatchId
     });
   } catch (err) {
-    console.error('Import Error:', err.message, err.stack);
-    res.status(500).json({ message: err.message || 'Server Error' });
+    if (!batch && err.code === 11000) {
+      return res.status(409).json({ message: 'This workbook is already being imported.' });
+    }
+    console.error('Import failed:', err.name);
+    if (batch) await ImportBatch.updateOne({ _id: batch._id, status: 'writing' }, { status: 'failed' }).catch(() => {});
+    res.status(500).json({
+      message: batch ? 'Import stopped. Review or undo the incomplete batch before retrying.' : 'Could not read the import file.',
+      batchId: batch?.id
+    });
   }
 });
 
@@ -1674,34 +1328,36 @@ router.delete('/undo-import/:batchId', adminAuth, async (req, res) => {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
     }
     const { batchId } = req.params;
-    
-    // 1. Delete all program instances specifically added in this batch
-    const progDeleteRes = await AlumniProgram.deleteMany({ batchId });
-    
-    // 2. Find and delete only alumni accounts that were newly created in this batch
-    const alumniInBatch = await Alumni.find({ batchId });
-    const alumniIds = alumniInBatch.map(a => a._id);
-    
+    if (!mongoose.isObjectIdOrHexString(batchId)) return res.status(400).json({ message: 'Invalid batch ID.' });
+    await expireAbandonedImports({ _id: batchId });
+    const batch = await ImportBatch.findById(batchId);
+    if (batch?.status === 'undone') return res.json({ message: 'This import has already been undone.' });
+    if (batch?.status === 'writing') return res.status(409).json({ message: 'The import is still in progress.' });
+
+    // Standalone MongoDB is supported. Scope each delete to the batch so undo can be retried.
+    const programResult = await AlumniProgram.deleteMany({ batchId });
+    const createdAlumni = await Alumni.find({ batchId }).select('_id createdAt updatedAt requiresPasswordChange __v').lean();
     let deletedAlumniCount = 0;
-    if (alumniIds.length > 0) {
-      await AlumniProgram.deleteMany({ alumniId: { $in: alumniIds } });
-      const deleteResult = await Alumni.deleteMany({ _id: { $in: alumniIds } });
-      deletedAlumniCount = deleteResult.deletedCount;
+    for (const alumni of createdAlumni) {
+      if (!alumni.requiresPasswordChange || !alumni.createdAt || !alumni.updatedAt ||
+          alumni.createdAt.getTime() !== alumni.updatedAt.getTime()) continue;
+      if (await AlumniProgram.exists({ alumniId: alumni._id })) continue;
+      const result = await Alumni.deleteOne({
+        _id: alumni._id, batchId, updatedAt: alumni.updatedAt, __v: alumni.__v, requiresPasswordChange: true
+      });
+      deletedAlumniCount += result.deletedCount;
     }
+    if (batch) await batch.updateOne({ status: 'undone' });
 
-    if (deletedAlumniCount === 0 && progDeleteRes.deletedCount === 0) {
-      return res.status(404).json({ message: 'No records found for this batch.' });
-    }
-    
+    const preservedAlumniCount = createdAlumni.length - deletedAlumniCount;
     await logAdminAction({
-      req,
-      action: 'UNDO_IMPORT',
-      targetType: 'ALUMNI',
-      targetId: batchId,
-      details: `Reverted batch import (${batchId}): deleted ${deletedAlumniCount} alumni and ${progDeleteRes.deletedCount} program instances.`
+      req, action: 'UNDO_IMPORT', targetType: 'ALUMNI', targetId: batchId,
+      details: `Removed ${deletedAlumniCount} untouched accounts and ${programResult.deletedCount} batch program records. Kept ${preservedAlumniCount} accounts.`
     });
-
-    res.json({ message: 'Undo successful. All imported records have been safely removed without affecting pre-existing alumni.' });
+    res.json({
+      message: `Removed ${programResult.deletedCount} program records and ${deletedAlumniCount} untouched accounts. Kept ${preservedAlumniCount} accounts.`,
+      preservedAlumniCount
+    });
   } catch (err) {
     console.error('Undo Import Error:', err.message);
     res.status(500).json({ message: 'Server Error during undo' });
@@ -2015,7 +1671,7 @@ router.put('/registry/program/:id', adminAuth, async (req, res) => {
 // @desc    Get all alumni registrations awaiting verification & proof approval
 router.get('/pending-registrations', adminAuth, async (req, res) => {
   try {
-    const pendingList = await Alumni.find({ approvalStatus: 'pending', isVerified: true })
+    const pendingList = await Alumni.find(pendingVerified)
       .select('firstName middleName lastName username studentNumber email contactNumber birthday programTaken yearCompleted proofDocumentPath isVerified registrationDate createdAt')
       .sort({ registrationDate: -1 });
     res.json(pendingList);
@@ -2034,29 +1690,16 @@ router.post('/approve-registration/:id', adminAuth, async (req, res) => {
       return res.status(404).json({ message: 'Registration not found' });
     }
 
-    alumni.approvalStatus = 'approved';
-    alumni.rejectionReason = null;
-    alumni.approvedAt = new Date();
-    alumni.approvedBy = req.user?.id || null;
-    alumni.isVerified = true;
-    alumni.requiresPasswordChange = false;
-    await alumni.save();
-
-    // Link into tracer program registry if program was specified
-    if (alumni.programTaken) {
-      const existingProg = await AlumniProgram.findOne({ alumniId: alumni._id, programTaken: alumni.programTaken });
-      if (!existingProg) {
-        await AlumniProgram.create({
-          alumniId: alumni._id,
-          programTaken: alumni.programTaken,
-          yearGraduated: alumni.yearCompleted || new Date().getFullYear().toString(),
-          semester: alumni.semester || '1st Semester'
-        });
-      }
+    const result = await approveRegistration(alumni, req.user.id);
+    if (result.status === 'ineligible') {
+      return res.status(409).json({ message: 'Only verified applications in the review queue can be approved.' });
+    }
+    if (result.status === 'already_approved') {
+      return res.json({ message: 'Registration was already approved.', alumni: { _id: alumni._id, approvalStatus: 'approved' } });
     }
 
     // Dispatch approval email
-    await sendApprovalEmail(alumni.email, alumni.firstName, alumni.username);
+    const notification = await sendApprovalEmail(alumni.email, alumni.firstName, alumni.username);
 
     await logAdminAction({
       req,
@@ -2066,7 +1709,11 @@ router.post('/approve-registration/:id', adminAuth, async (req, res) => {
       details: `Approved registration for ${alumni.firstName} ${alumni.lastName} (${alumni.username}).`
     });
 
-    res.json({ message: 'Alumni registration approved successfully', alumni });
+    res.json({
+      message: 'Alumni registration approved.',
+      emailDelivery: notification.status,
+      alumni: { _id: result.alumni._id, approvalStatus: result.alumni.approvalStatus }
+    });
   } catch (err) {
     console.error('Error approving registration:', err);
     res.status(500).json({ message: 'Server error approving registration' });
@@ -2077,18 +1724,14 @@ router.post('/approve-registration/:id', adminAuth, async (req, res) => {
 // @desc    Reject alumni registration with formal explanation
 router.post('/reject-registration/:id', adminAuth, async (req, res) => {
   try {
-    const { reason } = req.body;
-    const alumni = await Alumni.findById(req.params.id);
+    const reason = req.body.reason?.trim() || 'Submitted proof document did not match institutional records.';
+    const alumni = await rejectRegistration(req.params.id, reason);
     if (!alumni) {
-      return res.status(404).json({ message: 'Registration not found' });
+      return res.status(409).json({ message: 'This application is no longer in the verified review queue.' });
     }
 
-    alumni.approvalStatus = 'rejected';
-    alumni.rejectionReason = reason || 'Submitted proof document did not match institutional records.';
-    await alumni.save();
-
     // Dispatch rejection notice email
-    await sendRejectionEmail(alumni.email, alumni.firstName, alumni.rejectionReason);
+    const notification = await sendRejectionEmail(alumni.email, alumni.firstName, alumni.rejectionReason);
 
     await logAdminAction({
       req,
@@ -2098,7 +1741,11 @@ router.post('/reject-registration/:id', adminAuth, async (req, res) => {
       details: `Rejected registration for ${alumni.firstName} ${alumni.lastName}. Reason: ${alumni.rejectionReason}`
     });
 
-    res.json({ message: 'Registration marked as rejected and notification email dispatched', alumni });
+    res.json({
+      message: 'Alumni registration rejected.',
+      emailDelivery: notification.status,
+      alumni: { _id: alumni._id, approvalStatus: alumni.approvalStatus }
+    });
   } catch (err) {
     console.error('Error rejecting registration:', err);
     res.status(500).json({ message: 'Server error rejecting registration' });
@@ -2106,46 +1753,34 @@ router.post('/reject-registration/:id', adminAuth, async (req, res) => {
 });
 
 // @route   POST /api/admin/bulk-approve
-// @desc    Approve multiple pending registrations in a single transaction
+// @desc    Approve verified registrations and report outcomes per request
 router.post('/bulk-approve', adminAuth, async (req, res) => {
   try {
     const { ids } = req.body;
     if (!Array.isArray(ids) || ids.length === 0) {
       return res.status(400).json({ message: 'No registration IDs provided' });
     }
-
-    const pendingAlumni = await Alumni.find({ _id: { $in: ids }, approvalStatus: 'pending' });
-    if (pendingAlumni.length === 0) {
-      return res.status(404).json({ message: 'No matching pending registrations found' });
-    }
+    const validIds = ids.filter(id => typeof id === 'string' && mongoose.isObjectIdOrHexString(id));
+    const requestedIds = [...new Set(validIds)];
+    const candidates = await Alumni.find({ _id: { $in: requestedIds }, isVerified: true,
+      approvalStatus: { $in: ['pending', 'approved'] } });
 
     const approvedNames = [];
-    for (const alumni of pendingAlumni) {
-      alumni.approvalStatus = 'approved';
-      alumni.approvedAt = new Date();
-      alumni.approvedBy = req.user.id;
-      alumni.rejectionReason = null;
-      await alumni.save();
-
-      if (alumni.programTaken) {
-        const existingProg = await AlumniProgram.findOne({
-          alumniId: alumni._id,
-          programTaken: alumni.programTaken
+    let alreadyApproved = 0;
+    let failed = 0;
+    for (const alumni of candidates) {
+      try {
+        const result = await approveRegistration(alumni, req.user.id);
+        if (result.status === 'already_approved') alreadyApproved++;
+        if (result.status !== 'approved') continue;
+        approvedNames.push(`${alumni.firstName} ${alumni.lastName}`);
+        sendApprovalEmail(alumni.email, alumni.firstName, alumni.username).catch(() => {
+          console.warn('[MAILER] A bulk approval notification could not be processed.');
         });
-        if (!existingProg) {
-          await AlumniProgram.create({
-            alumniId: alumni._id,
-            programTaken: alumni.programTaken,
-            yearGraduated: alumni.yearCompleted || new Date().getFullYear().toString(),
-            semester: alumni.semester || '1st Semester'
-          });
-        }
+      } catch (error) {
+        console.warn('A bulk approval could not be completed:', error.name);
+        failed++;
       }
-
-      sendApprovalEmail(alumni.email, alumni.firstName, alumni.username).catch(err => {
-        console.error(`[MAILER] Background bulk approval email failed for ${alumni.email}:`, err.message);
-      });
-      approvedNames.push(`${alumni.firstName} ${alumni.lastName}`);
     }
 
     await logAdminAction({
@@ -2155,10 +1790,14 @@ router.post('/bulk-approve', adminAuth, async (req, res) => {
       details: `Batch approved ${approvedNames.length} alumni registrations: ${approvedNames.slice(0, 5).join(', ')}${approvedNames.length > 5 ? '...' : ''}`
     });
 
+    const skipped = requestedIds.length - approvedNames.length - alreadyApproved - failed;
     res.json({
-      success: true,
-      message: `Successfully approved ${approvedNames.length} registration(s).`,
-      count: approvedNames.length
+      success: failed === 0,
+      message: `Approved ${approvedNames.length}. Already approved: ${alreadyApproved}. Skipped: ${skipped}. Failed: ${failed}.`,
+      count: approvedNames.length,
+      alreadyApproved,
+      skipped,
+      failed
     });
   } catch (err) {
     console.error('Error during bulk approval:', err);

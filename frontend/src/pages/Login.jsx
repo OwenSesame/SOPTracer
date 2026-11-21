@@ -82,6 +82,7 @@ const Login = ({ isAdminMode: propIsAdminMode = false }) => {
 
     const handleRequestForgotOtp = async (e) => {
         e.preventDefault();
+        if (forgotLoading || forgotCooldown > 0) return;
         setForgotError('');
         if (!forgotIdentifier.trim()) {
             setForgotError('Please enter your username or registered email.');
@@ -96,11 +97,14 @@ const Login = ({ isAdminMode: propIsAdminMode = false }) => {
 
             setForgotEmailTarget(res.data.targetEmail);
             setForgotMaskedEmail(res.data.maskedEmail);
-            if (res.data.devOtp) setForgotDevOtp(res.data.devOtp);
+            setForgotDevOtp(res.data.devOtp || '');
             setForgotStep('otp');
             setForgotCooldown(60);
             toast.success(res.data.message || '6-digit reset code sent! Please check your email.');
         } catch (err) {
+            if (err.response?.data?.retryAfterSeconds) {
+                setForgotCooldown(err.response.data.retryAfterSeconds);
+            }
             const msg = err.response?.data?.message || 'Failed to dispatch reset code.';
             setForgotError(msg);
             toast.error(msg);
@@ -467,6 +471,7 @@ const Login = ({ isAdminMode: propIsAdminMode = false }) => {
                                         Register your Alumni Profile
                                     </Link>
                                 </div>
+                                <Link to="/claim-account" className="small fw-semibold text-danger">Claim an imported alumni account</Link>
                                 <div className="pt-2 border-top border-light">
                                     <Link to="/admin/login" className="text-muted small text-decoration-none d-inline-flex align-items-center gap-1.5" title="Access Administrative Console">
                                         <i className="bi bi-shield-lock-fill text-danger"></i>
@@ -552,7 +557,7 @@ const Login = ({ isAdminMode: propIsAdminMode = false }) => {
                                             type="submit"
                                             className="btn text-white fw-bold flex-grow-1 py-2.5 rounded-3 shadow-sm d-flex align-items-center justify-content-center gap-2"
                                             style={{ backgroundColor: '#991b1b' }}
-                                            disabled={forgotLoading}
+                                            disabled={forgotLoading || forgotCooldown > 0}
                                         >
                                             {forgotLoading ? (
                                                 <>
@@ -572,7 +577,7 @@ const Login = ({ isAdminMode: propIsAdminMode = false }) => {
                                 <form onSubmit={handleResetPasswordSubmit} className="d-flex flex-column gap-3">
                                     <div className="bg-light p-3 rounded-3 border d-flex align-items-center justify-content-between">
                                         <div>
-                                            <div className="text-muted small">Verification code sent to:</div>
+                                            <div className="text-muted small">Email for this password reset:</div>
                                             <div className="fw-bold text-dark">{forgotMaskedEmail || forgotEmailTarget}</div>
                                         </div>
                                         <button

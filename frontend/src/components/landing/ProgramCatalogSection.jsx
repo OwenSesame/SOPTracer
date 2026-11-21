@@ -4,6 +4,7 @@ import { ScrollReveal } from './ScrollMotion';
 const ProgramCatalogSection = ({
     categories,
     displayPrograms,
+    catalogStatus,
     filteredPrograms,
     selectedCategory,
     onSelectCategory,
@@ -26,7 +27,7 @@ const ProgramCatalogSection = ({
                                 Vocational Programs &amp; Workshops
                             </h2>
                             <p className="mb-0" style={{ fontSize: '14px', color: '#4b5563', marginTop: '4px' }}>
-                                {displayPrograms.length} tuition-free competency clusters backed by TESDA National Certification.
+                                {catalogStatus === 'ready' && `${displayPrograms.length} tuition-free competency clusters backed by TESDA National Certification.`}
                             </p>
                         </div>
 
@@ -285,11 +286,13 @@ const ProgramCatalogSection = ({
                     {filteredPrograms.length === 0 && (
                         <div className="text-center py-5 border border-dashed rounded-4" style={{ gridColumn: '1 / -1', borderColor: '#cbd5e1', backgroundColor: '#f8fafc' }}>
                             <i className="bi bi-search fs-1 d-block mb-3" style={{ color: '#881313' }}></i>
-                            <h5 className="text-dark fw-bold">No matching programs found</h5>
-                            <p className="small text-secondary mb-3">
+                            {catalogStatus === 'loading' && <h5 className="text-dark fw-bold" role="status">Loading programs…</h5>}
+                            {catalogStatus === 'error' && <h5 className="text-dark fw-bold" role="alert">The program catalog could not load. Refresh the page to try again.</h5>}
+                            {catalogStatus === 'ready' && <h5 className="text-dark fw-bold">{displayPrograms.length ? 'No matching programs found' : 'No programs are currently offered'}</h5>}
+                            {catalogStatus === 'ready' && displayPrograms.length > 0 && <p className="small text-secondary mb-3">
                                 Try searching with another keyword like &ldquo;welding&rdquo;, &ldquo;computer&rdquo;, &ldquo;baking&rdquo;, or &ldquo;electrical&rdquo;.
-                            </p>
-                            {searchQuery && (
+                            </p>}
+                            {catalogStatus === 'ready' && searchQuery && (
                                 <button
                                     type="button"
                                     className="btn btn-sm rounded-pill px-3 fw-semibold text-white"

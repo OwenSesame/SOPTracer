@@ -7,7 +7,14 @@ import toast, { Toaster } from 'react-hot-toast';
 import { PROGRAM_TO_TESDA_MAP } from './AlumniProfile';
 import { SOP_PROGRAMS_METADATA } from '../data/programsData';
 import CareerPathwaysPicker from '../components/dashboard/CareerPathwaysPicker';
-import { API_BASE_URL, ANALYTICS_BASE_URL, resolveFileUrl } from '../utils/api';
+import useAdminRegistry from '../components/dashboard/useAdminRegistry';
+import useAdminProofPreview from '../components/dashboard/useAdminProofPreview';
+import ModelDiagnostics from '../components/dashboard/ModelDiagnostics';
+import ProgramImpactEvidence, { ProgramImpactCohortBadge } from '../components/dashboard/ProgramImpactEvidence';
+import ImportPreview, { ImportDateNotice } from '../components/dashboard/ImportPreview';
+import RegistryExport from '../components/dashboard/RegistryExport';
+import ImportedClaimReview from '../components/dashboard/ImportedClaimReview';
+import api, { API_BASE_URL, resolveFileUrl } from '../utils/api';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement, LineElement, PointElement);
 
@@ -15,17 +22,13 @@ const Dashboard = () => {
   const navigate = useNavigate();
   const [adminUser, setAdminUser] = useState('');
   const [metrics, setMetrics] = useState(null);
-  const [registry, setRegistry] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
 
   // Impact Engine States
   const [modelDiagnostics, setModelDiagnostics] = useState(null);
   const [leaderboard, setLeaderboard] = useState([]);
-  const [compareProgA, setCompareProgA] = useState('');
-  const [compareProgB, setCompareProgB] = useState('');
   const [mlError, setMlError] = useState(false);
-  const [showDefenseStats, setShowDefenseStats] = useState(false);
 
   const [filterSearch, setFilterSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -48,7 +51,9 @@ const Dashboard = () => {
   const [unknownImportPrompt, setUnknownImportPrompt] = useState(null);
   const [unknownResolutions, setUnknownResolutions] = useState({});
   const [confirmDiscardLoss, setConfirmDiscardLoss] = useState(false);
-  const [lastBatchId, setLastBatchId] = useState(localStorage.getItem('lastBatchId') || null);
+  const [lastImportBatch, setLastImportBatch] = useState(null);
+  const [importPreview, setImportPreview] = useState(null);
+  const lastBatchId = lastImportBatch?._id;
 
   const [announcements, setAnnouncements] = useState([]);
   const [showAnnouncementModal, setShowAnnouncementModal] = useState(false);
@@ -59,6 +64,16 @@ const Dashboard = () => {
 
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 20;
+  const registryFilters = {
+    search: filterSearch, employmentStatus: filterStatus, employmentForm: filterForm,
+    employmentStage: filterStage, program: filterProgram, year: filterYear
+  };
+  const { records: registry, total: registryTotal, loading: registryLoading, error: registryError,
+    refresh: refreshRegistry } = useAdminRegistry(activeTab === 'records', registryFilters, currentPage, itemsPerPage);
+  const registryTotalPages = Math.max(1, Math.ceil(registryTotal / itemsPerPage));
+  useEffect(() => {
+    if (!registryLoading && !registryError && currentPage > registryTotalPages) setCurrentPage(registryTotalPages);
+  }, [currentPage, registryError, registryLoading, registryTotalPages]);
 
   // Reset pagination on filter change
   useEffect(() => {
@@ -71,7 +86,6 @@ const Dashboard = () => {
 
   // Registry Export State (Feature 1)
   const [exportingRegistry, setExportingRegistry] = useState(false);
-  const [showExportMenu, setShowExportMenu] = useState(false);
 
   // Program Aliases State (Feature 4)
   const [programAliases, setProgramAliases] = useState([]);
@@ -112,6 +126,7 @@ const Dashboard = () => {
   const [pendingRegistrations, setPendingRegistrations] = useState([]);
   const [pendingLoading, setPendingLoading] = useState(false);
   const [inspectProofModal, setInspectProofModal] = useState(null);
+  const proofPreview = useAdminProofPreview(inspectProofModal?.proofDocumentPath);
   const [rejectModalAlumni, setRejectModalAlumni] = useState(null);
   const [rejectionReasonInput, setRejectionReasonInput] = useState('');
   const [actionProcessing, setActionProcessing] = useState(false);
@@ -123,6 +138,16 @@ const Dashboard = () => {
   const [showRetrainModal, setShowRetrainModal] = useState(false);
 
   const [selectedRegistryIds, setSelectedRegistryIds] = useState([]);
+  const selectedRegistryRows = useRef(new Map());
+  useEffect(() => {
+    const selected = new Set(selectedRegistryIds);
+    for (const id of selectedRegistryRows.current.keys()) {
+      if (!selected.has(id)) selectedRegistryRows.current.delete(id);
+    }
+    for (const row of registry) {
+      if (selected.has(row._id)) selectedRegistryRows.current.set(row._id, row);
+    }
+  }, [registry, selectedRegistryIds]);
   const [selectedPendingIds, setSelectedPendingIds] = useState([]);
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
 
@@ -271,14 +296,11 @@ const Dashboard = () => {
       const res = await axios.post(`${API_BASE_URL}/api/admin/bulk-approve`, { ids: selectedPendingIds }, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      toast.success(res.data.message || `Approved ${selectedPendingIds.length} registration(s)!`);
+      if (res.data.failed) toast.error(res.data.message);
+      else toast(res.data.message);
       setSelectedPendingIds([]);
       fetchPendingRegistrations();
-      // refresh registry
-      const regRes = await axios.get(`${API_BASE_URL}/api/admin/registry`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setRegistry(regRes.data);
+      refreshRegistry();
     } catch (err) {
       toast.error(`Bulk approval failed: ${err.response?.data?.message || err.message}`);
     } finally {
@@ -298,11 +320,7 @@ const Dashboard = () => {
       });
       toast.success(res.data.message || `Deleted ${selectedRegistryIds.length} record(s).`);
       setSelectedRegistryIds([]);
-      // Refresh registry & metrics
-      const regRes = await axios.get(`${API_BASE_URL}/api/admin/registry`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setRegistry(regRes.data);
+      refreshRegistry();
       const metricsRes = await axios.get(`${API_BASE_URL}/api/admin/metrics`, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -333,16 +351,13 @@ const Dashboard = () => {
     try {
       setActionProcessing(true);
       const token = localStorage.getItem('token');
-      await axios.post(`${API_BASE_URL}/api/admin/approve-registration/${id}`, {}, {
+      const { data } = await axios.post(`${API_BASE_URL}/api/admin/approve-registration/${id}`, {}, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      toast.success('Registration approved & activation email sent!');
+      toast.success(data.message);
+      if (data.emailDelivery === 'failed') toast.error('The approval email could not be sent.');
       fetchPendingRegistrations();
-      // Also refresh main registry
-      const regRes = await axios.get(`${API_BASE_URL}/api/admin/registry`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setRegistry(regRes.data);
+      refreshRegistry();
       if (inspectProofModal && inspectProofModal._id === id) {
         setInspectProofModal(null);
       }
@@ -358,12 +373,13 @@ const Dashboard = () => {
     try {
       setActionProcessing(true);
       const token = localStorage.getItem('token');
-      await axios.post(`${API_BASE_URL}/api/admin/reject-registration/${rejectModalAlumni._id}`, {
+      const { data } = await axios.post(`${API_BASE_URL}/api/admin/reject-registration/${rejectModalAlumni._id}`, {
         reason: rejectionReasonInput.trim()
       }, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      toast.success('Registration rejected and email notice sent.');
+      toast.success(data.message);
+      if (data.emailDelivery === 'failed') toast.error('The rejection email could not be sent.');
       setRejectModalAlumni(null);
       setRejectionReasonInput('');
       fetchPendingRegistrations();
@@ -384,27 +400,28 @@ const Dashboard = () => {
     }
   };
 
-  const handleRefreshImpactAnalytics = async () => {
+  const handleRefreshImpactAnalytics = async (notify = false, signal) => {
     const token = localStorage.getItem('token');
     setRefreshingImpact(true);
     try {
       const res = await axios.get(`${API_BASE_URL}/api/admin/impact-analytics`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` }, signal
       });
       if (res.data) {
         setModelDiagnostics(res.data.modelDiagnostics);
         const lb = res.data.leaderboard || [];
         setLeaderboard(lb);
-        if (lb.length > 0) setCompareProgA(prev => prev || lb[0].program_name);
-        if (lb.length > 1) setCompareProgB(prev => prev || lb[1].program_name);
         setMlError(false);
-        toast.success('Machine Learning diagnostics re-synchronized!');
+        if (notify && res.data.modelDiagnostics?.status === 'unavailable') toast.error('Model evaluation is unavailable.');
       }
     } catch (err) {
-      console.error('Failed to sync impact analytics', err);
-      toast.error('Could not refresh ML diagnostics.');
+      if (signal?.aborted) return;
+      setModelDiagnostics({ status: 'unavailable' });
+      setLeaderboard([]);
+      setMlError(true);
+      if (notify) toast.error('Could not refresh analytics.');
     } finally {
-      setRefreshingImpact(false);
+      if (!signal?.aborted) setRefreshingImpact(false);
     }
   };
 
@@ -418,7 +435,8 @@ const Dashboard = () => {
       if (res.data && res.data.diagnostics) {
         setModelDiagnostics(res.data.diagnostics);
         await handleRefreshImpactAnalytics();
-        toast.success(`ML Model retrained on ${res.data.diagnostics.total_samples} records! (Holdout F1: ${res.data.diagnostics.f1_score})`, { duration: 5000 });
+        if (res.data.diagnostics.status === 'evaluated') toast.success(res.data.message);
+        else toast(res.data.message);
       }
     } catch (err) {
       console.error('Retrain model failed:', err);
@@ -430,80 +448,35 @@ const Dashboard = () => {
   };
 
   useEffect(() => {
-    const userStr = localStorage.getItem('user');
-    const token = localStorage.getItem('token');
+    const user = JSON.parse(localStorage.getItem('user') || 'null');
+    if (user) setAdminUser(user.username);
 
-    if (userStr) {
-      const user = JSON.parse(userStr);
-      setAdminUser(user.username);
-    }
-
-    const fetchData = async () => {
-      try {
-        const metricsRes = await axios.get(`${API_BASE_URL}/api/admin/metrics`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        const registryRes = await axios.get(`${API_BASE_URL}/api/admin/registry`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-
-        try {
-          const impactAnalyticsRes = await axios.get(`${API_BASE_URL}/api/admin/impact-analytics`, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
-          if (impactAnalyticsRes.data) {
-            setModelDiagnostics(impactAnalyticsRes.data.modelDiagnostics);
-            const lb = impactAnalyticsRes.data.leaderboard || [];
-            setLeaderboard(lb);
-            if (lb.length > 0) setCompareProgA(prev => prev || lb[0].program_name);
-            if (lb.length > 1) setCompareProgB(prev => prev || lb[1].program_name);
-            setMlError(false);
-          }
-        } catch (mlErr) {
-          console.warn("Impact analytics proxy error, falling back to direct endpoints:", mlErr);
-          try {
-            const modelRes = await axios.get(`${ANALYTICS_BASE_URL}/analytics/model-diagnostics`);
-            setModelDiagnostics(modelRes.data);
-            setMlError(false);
-          } catch (e2) {
-            console.error("Direct ML service error", e2);
-            setMlError(true);
-          }
-        }
-
-        setMetrics(metricsRes.data);
-        setRegistry(registryRes.data);
-
-        const annRes = await axios.get(`${API_BASE_URL}/api/admin/announcements`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        const progRes = await axios.get(`${API_BASE_URL}/api/admin/programs`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        const empHistoryRes = await axios.get(`${API_BASE_URL}/api/admin/employed-history`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-
-        setAnnouncements(annRes.data);
-        setProgramsList(progRes.data);
-        setEmployedHistoryList(empHistoryRes.data);
-        fetchPendingRegistrations();
-        fetchProgramAliases();
-
-      } catch (err) {
-        console.error(err);
-        if (err.response && err.response.status === 401) {
-          handleLogout();
-        }
-      } finally {
-        setLoading(false);
-      }
+    const controller = new AbortController();
+    const config = {
+      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      signal: controller.signal
     };
+    const load = (url, setter) => axios.get(`${API_BASE_URL}/api/admin/${url}`, config)
+      .then(response => setter(response.data))
+      .catch(error => {
+        if (!controller.signal.aborted) console.error(`Unable to load ${url}`, error);
+      });
 
-    fetchData();
+    load('announcements', setAnnouncements);
+    load('programs', setProgramsList);
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
+    if (activeTab !== 'impact') return;
+    const controller = new AbortController();
+    handleRefreshImpactAnalytics(false, controller.signal);
+    return () => controller.abort();
+  }, [activeTab]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
     const fetchFilteredMetrics = async () => {
       const token = localStorage.getItem('token');
       try {
@@ -523,18 +496,19 @@ const Dashboard = () => {
         }
 
         const [metricsRes, empHistoryRes] = await Promise.all([
-          axios.get(url, { headers: { Authorization: `Bearer ${token}` } }),
-          axios.get(histUrl, { headers: { Authorization: `Bearer ${token}` } })
+          axios.get(url, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal }),
+          axios.get(histUrl, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
         ]);
         setMetrics(metricsRes.data);
         setEmployedHistoryList(empHistoryRes.data);
       } catch (err) {
-        console.error('Failed to fetch filtered metrics', err);
+        if (!controller.signal.aborted) console.error('Failed to fetch filtered metrics', err);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
-    if (adminUser) { // only run if logged in to avoid running before mount auth completes
-      fetchFilteredMetrics();
-    }
+    fetchFilteredMetrics();
+    return () => controller.abort();
   }, [analyticsProgram, analyticsYear, analyticsSemester]);
 
   const handleLogout = () => {
@@ -548,7 +522,8 @@ const Dashboard = () => {
       await axios.delete(`${API_BASE_URL}/api/admin/alumni/${id}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
-      setRegistry(registry.filter(a => a._id !== id));
+      setSelectedRegistryIds(ids => ids.filter(selectedId => selectedId !== id));
+      refreshRegistry();
       // Refresh metrics
       const token = localStorage.getItem('token');
       const metricsRes = await axios.get(`${API_BASE_URL}/api/admin/metrics`, {
@@ -671,27 +646,14 @@ const Dashboard = () => {
       axios.get(metricsUrl, authHeaders),
       axios.get(`${API_BASE_URL}/api/admin/programs`, authHeaders)
     ];
-    if (includeRegistry) requests.push(axios.get(`${API_BASE_URL}/api/admin/registry`, authHeaders));
-    if (includeImpact) requests.push(axios.get(`${API_BASE_URL}/api/admin/impact-analytics`, authHeaders));
+    if (includeRegistry) refreshRegistry();
+    if (includeImpact && activeTab === 'impact') handleRefreshImpactAnalytics();
 
     const results = await Promise.allSettled(requests);
     if (results[0]?.status === 'fulfilled') setMetrics(results[0].value.data);
     if (results[1]?.status === 'fulfilled') setProgramsList(results[1].value.data);
 
-    let idx = 2;
-    if (includeRegistry) {
-      if (results[idx]?.status === 'fulfilled') setRegistry(results[idx].value.data);
-      idx++;
-    }
-    if (includeImpact && results[idx]?.status === 'fulfilled' && results[idx].value.data) {
-      const impData = results[idx].value.data;
-      setModelDiagnostics(impData.modelDiagnostics);
-      const lb = impData.leaderboard || [];
-      setLeaderboard(lb);
-      if (lb.length > 0) setCompareProgA(prev => prev || lb[0].program_name);
-      if (lb.length > 1) setCompareProgB(prev => prev || lb[1].program_name);
-      setMlError(false);
-    }
+
   };
 
   const handleConfirmDeleteProgram = async () => {
@@ -734,8 +696,7 @@ const Dashboard = () => {
           }
         }
       }
-      const registryRes = await axios.get(`${API_BASE_URL}/api/admin/registry`, { headers: { Authorization: `Bearer ${token}` } });
-      setRegistry(registryRes.data);
+      refreshRegistry();
       setShowEditModal(false);
       toast.success('Alumni records updated successfully!');
     } catch (err) {
@@ -878,7 +839,23 @@ const Dashboard = () => {
     }
   };
 
-  const executeExcelImport = async (file, resolutionActions = null, stageText = '') => {
+  const refreshLatestImport = async signal => {
+    try {
+      const { data } = await api.get('/api/admin/import-batches/latest', { signal });
+      if (!signal?.aborted) setLastImportBatch(data);
+    } catch (error) {
+      if (!signal?.aborted) console.error('Could not load latest import', error);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'records') return;
+    const controller = new AbortController();
+    refreshLatestImport(controller.signal);
+    return () => controller.abort();
+  }, [activeTab]);
+
+  const executeExcelImport = async (file, resolutionActions = null, stageText = '', preview = false) => {
     if (!file) return;
 
     setImportFileName(file.name);
@@ -889,17 +866,13 @@ const Dashboard = () => {
 
     const formData = new FormData();
     formData.append('file', file);
+    if (preview) formData.append('preview', 'true');
     if (resolutionActions) {
       formData.append('unknownProgramActions', JSON.stringify(resolutionActions));
     }
 
     try {
-      const res = await axios.post(`${API_BASE_URL}/api/admin/import-registry`, formData, {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('token')}`,
-          'Content-Type': 'multipart/form-data'
-        }
-      });
+      const res = await api.post('/api/admin/import-registry', formData);
 
       if (res.data?.requiresProgramResolution) {
         const initRules = {};
@@ -918,6 +891,11 @@ const Dashboard = () => {
         return;
       }
 
+      if (res.data?.preview) {
+        setImportPreview({ file, ...res.data });
+        return;
+      }
+
       setUnknownImportPrompt(null);
       setImportProgressText('Refreshing registration metrics, registry, and ML impact analytics...');
 
@@ -933,14 +911,14 @@ const Dashboard = () => {
         toast.success(`Import Complete: ${parts.join(', ')}.`);
       }
 
-      if (res.data.batchId) {
-        setLastBatchId(res.data.batchId);
-        localStorage.setItem('lastBatchId', res.data.batchId);
-      }
+      if (res.data.batchId) await refreshLatestImport();
       await syncAllAdminData({ includeRegistry: true, includeImpact: true });
     } catch (err) {
       toast.error(`Import Failed: ${err.response?.data?.message || err.message || 'Please check the format.'}`);
-      console.error(err);
+      if (err.response?.data?.batchId) {
+        await refreshLatestImport();
+        refreshRegistry();
+      }
     } finally {
       setImportLoading(false);
       setImportProgressText('');
@@ -955,7 +933,8 @@ const Dashboard = () => {
     await executeExcelImport(
       file,
       null,
-      'Analyzing Excel workbook headers and verifying program tracks...'
+      'Analyzing Excel workbook headers and verifying program tracks...',
+      true
     );
   };
 
@@ -999,23 +978,22 @@ const Dashboard = () => {
 
   const handleUndoImport = async () => {
     if (!lastBatchId) return;
-    if (!window.confirm("Are you sure you want to completely undo the last import? All data from that batch will be permanently deleted.")) return;
+    if (!window.confirm("Undo the latest import? This removes its program entries and any untouched accounts with no other programs. Edited accounts, later program entries, and catalog changes are kept.")) return;
 
     setImportFileName(`Batch ${lastBatchId}`);
     setImportProgressText('Reverting last Excel batch import...');
     setImportLoading(true);
     try {
       const token = localStorage.getItem('token');
-      await axios.delete(`${API_BASE_URL}/api/admin/undo-import/${lastBatchId}`, {
+      const { data } = await axios.delete(`${API_BASE_URL}/api/admin/undo-import/${lastBatchId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      toast.success('Undo successful! Registry has been restored.');
-      setLastBatchId(null);
-      localStorage.removeItem('lastBatchId');
+      toast.success(data.message);
+      await refreshLatestImport();
 
       await syncAllAdminData({ includeRegistry: true, includeImpact: true });
     } catch (err) {
-      toast.error('Error undoing import.');
+      toast.error(err.response?.data?.message || 'Error undoing import.');
       console.error(err);
     } finally {
       setImportLoading(false);
@@ -1038,8 +1016,7 @@ const Dashboard = () => {
     const observedNames = [
       ...(metrics?.distinctPrograms || []),
       ...(metrics?.programDistribution || []).map((d) => d._id),
-      ...(leaderboard || []).map((l) => l.program_name),
-      ...(registry || []).flatMap((a) => (a.programs || []).map((p) => p.programTaken))
+      ...(leaderboard || []).map((l) => l.program_name)
     ];
 
     observedNames.forEach((raw) => {
@@ -1055,103 +1032,44 @@ const Dashboard = () => {
     });
 
     return Array.from(entryMap.values()).sort((a, b) => a.value.localeCompare(b.value));
-  }, [programsList, metrics?.distinctPrograms, metrics?.programDistribution, leaderboard, registry]);
+  }, [programsList, metrics?.distinctPrograms, metrics?.programDistribution, leaderboard]);
 
-  const availableYears = useMemo(() => {
-    const yearsSet = new Set(metrics?.distinctYears || []);
-    (registry || []).forEach(alumni => {
-      if (alumni.yearGraduated) yearsSet.add(alumni.yearGraduated);
-      (alumni.programs || []).forEach(p => {
-        if (p.yearGraduated) yearsSet.add(p.yearGraduated);
-      });
-    });
-    return Array.from(yearsSet).filter(Boolean).sort().reverse();
-  }, [metrics?.distinctYears, registry]);
-
-  const filteredRegistry = registry.filter(alumni => {
-    if (filterSearch) {
-      const s = filterSearch.toLowerCase().trim();
-      const matchName = (alumni.firstName + ' ' + alumni.lastName).toLowerCase().includes(s);
-      const matchUsername = (alumni.username || '').toLowerCase().includes(s);
-      const matchEmail = (alumni.email || '').toLowerCase().includes(s);
-      const matchStudentNum = (alumni.studentNumber || '').toLowerCase().includes(s);
-      const matchProgram = (alumni.programs || []).some(p => 
-        (p.programTaken || '').toLowerCase().includes(s) ||
-        (p.yearGraduated || '').toLowerCase().includes(s) ||
-        (p.semester || '').toLowerCase().includes(s) ||
-        (p.tesdaCertification || '').toLowerCase().includes(s)
-      );
-      const matchAlumniYear = (alumni.yearGraduated || '').toLowerCase().includes(s) ||
-                              (alumni.semester || '').toLowerCase().includes(s) ||
-                              (alumni.batchYear || '').toLowerCase().includes(s);
-      const matchCompany = (alumni.companyName || '').toLowerCase().includes(s) ||
-                           (alumni.jobTitle || '').toLowerCase().includes(s);
-      const regDate = alumni.registrationDate ? new Date(alumni.registrationDate).toLocaleDateString() : '';
-      const matchRegDate = regDate.toLowerCase().includes(s);
-      
-      if (!matchName && !matchUsername && !matchEmail && !matchStudentNum && !matchProgram && !matchAlumniYear && !matchCompany && !matchRegDate) return false;
-    }
-    if (filterStatus && alumni.employmentStatus !== filterStatus) return false;
-    if (filterForm && alumni.employmentForm !== filterForm) return false;
-    if (filterStage && alumni.employmentStage !== filterStage) return false;
-    if (filterProgram && !alumni.programs.some(p => (p.programTaken || '').toLowerCase() === filterProgram.toLowerCase())) return false;
-    if (filterYear) {
-      const hasMatchingYear = (alumni.programs || []).some(p => p.yearGraduated === filterYear) ||
-                              alumni.yearGraduated === filterYear;
-      if (!hasMatchingYear) return false;
-    }
-    return true;
-  });
+  const availableYears = [...(metrics?.distinctYears || [])].filter(Boolean).sort().reverse();
 
   // Feature 1: Export Filtered Registry & Accreditation Summary to Excel (.xlsx) / CSV
   const handleExportRegistry = async (format = 'xlsx') => {
-    if (filteredRegistry.length === 0) {
-      toast.error("No data to export matching current filters.");
+    if (!registryLoading && !registryError && registryTotal === 0) {
+      toast.error('No alumni match the current filters.');
       return;
     }
-
     try {
       setExportingRegistry(true);
-      const token = localStorage.getItem('token');
-      const params = new URLSearchParams();
-      params.append('format', format);
-      if (filterProgram) params.append('program', filterProgram);
-      if (filterYear) params.append('year', filterYear);
-      if (filterStatus) params.append('employmentStatus', filterStatus);
-      if (filterSearch) params.append('search', filterSearch);
-
-      const res = await axios.get(`${API_BASE_URL}/api/admin/export-registry?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const params = new URLSearchParams({ ...registryFilters, format });
+      const res = await api.get(`/api/admin/export-registry?${params.toString()}`, {
         responseType: 'blob'
       });
 
       const dateStr = new Date().toISOString().split('T')[0];
       const filename = `SOPTracer_Registry_${dateStr}.${format}`;
-      const blob = new Blob([res.data], {
-        type: format === 'xlsx'
-          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-          : 'text/csv;charset=utf-8;'
-      });
-      const url = window.URL.createObjectURL(blob);
+      const url = window.URL.createObjectURL(res.data);
       const a = document.createElement('a');
       a.href = url;
       a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
+      setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 
       toast.success(
         format === 'xlsx'
-          ? `Accreditation-Ready Excel report downloaded (${filteredRegistry.length} records)`
-          : `Filtered Registry CSV downloaded (${filteredRegistry.length} records)`
+          ? 'Registry Excel report downloaded.'
+          : 'Filtered registry CSV downloaded.'
       );
     } catch (err) {
       console.error('Export error:', err);
       toast.error('Failed to export registry report.');
     } finally {
       setExportingRegistry(false);
-      setShowExportMenu(false);
     }
   };
 
@@ -1295,7 +1213,7 @@ const Dashboard = () => {
               role="tab"
             >
               <i className="bi bi-table me-2"></i>
-              <span>Alumni Registry ({filteredRegistry.length})</span>
+              <span>Alumni Registry</span>
             </button>
           </li>
           <li className="nav-item" role="presentation">
@@ -1487,10 +1405,10 @@ const Dashboard = () => {
                       ) : (
                         <Pie
                           data={{
-                            labels: ['Employed', 'Unemployed'],
+                            labels: ['Employed', 'Unemployed', 'Unknown'],
                             datasets: [{
-                              data: [metrics.employmentStats.employed, metrics.employmentStats.unemployed],
-                              backgroundColor: ['#166534', '#991b1b'],
+                              data: [metrics.employmentStats.employed, metrics.employmentStats.unemployed, metrics.employmentStats.unknown ?? 0],
+                              backgroundColor: ['#166534', '#991b1b', '#64748b'],
                               borderWidth: 2,
                               borderColor: '#ffffff'
                             }]
@@ -1591,7 +1509,7 @@ const Dashboard = () => {
                       <div className="text-muted small text-uppercase fw-semibold mb-1">Avg Job Stability</div>
                       <div className="fs-4 fw-bold text-dark d-flex align-items-center">
                         <i className="bi bi-shield-check text-success me-2"></i>
-                        {metrics?.careerStats?.avgStability ? `${metrics.careerStats.avgStability} / 5` : '4.2 / 5'}
+                        {metrics?.careerStats?.avgStability != null ? `${metrics.careerStats.avgStability} / 5` : '—'}
                       </div>
                       <small className="text-muted">Long-term job retention score</small>
                     </div>
@@ -1601,7 +1519,7 @@ const Dashboard = () => {
                       <div className="text-muted small text-uppercase fw-semibold mb-1">Field Alignment</div>
                       <div className="fs-4 fw-bold text-dark d-flex align-items-center">
                         <i className="bi bi-award text-primary me-2"></i>
-                        {metrics?.careerStats?.avgFieldRelevance ? `${metrics.careerStats.avgFieldRelevance} / 5` : '4.4 / 5'}
+                        {metrics?.careerStats?.avgFieldRelevance != null ? `${metrics.careerStats.avgFieldRelevance} / 5` : '—'}
                       </div>
                       <small className="text-muted">Direct match to SOP curriculum</small>
                     </div>
@@ -1812,228 +1730,14 @@ const Dashboard = () => {
           {activeTab === 'impact' && (
             <div className="tab-pane fade show active" role="tabpanel">
               <div className="row g-4">
-                {/* Explainable Machine Learning Bento Card & Defense Inspector */}
                 <div className="col-12">
-                  <div className="card impact-hero-card p-4 p-md-4 mb-2 shadow-lg position-relative" style={{ borderRadius: '20px' }}>
-                    <div className="row align-items-center g-4">
-                      <div className="col-lg-6 col-12">
-                        <div className="d-flex align-items-center gap-2 mb-2 flex-wrap">
-                          <span className="badge rounded-pill d-inline-flex align-items-center gap-2 px-3 py-1" style={{ backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.35)', fontSize: '0.75rem' }}>
-                            <span className="spinner-grow spinner-grow-sm text-success" style={{ width: '7px', height: '7px' }}></span>
-                            <span className="fw-semibold">FastAPI Analytics Active</span>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={handleRefreshImpactAnalytics}
-                            disabled={refreshingImpact}
-                            className="btn btn-sm py-1 px-3 d-inline-flex align-items-center gap-1"
-                            style={{ background: 'rgba(255,255,255,0.06)', color: '#cbd5e1', border: '1px solid rgba(148,163,184,0.25)', fontSize: '0.74rem', borderRadius: '20px' }}
-                            title="Re-run Diagnostics"
-                          >
-                            <i className={`bi bi-arrow-clockwise ${refreshingImpact ? 'spin' : ''}`}></i>
-                            <span>{refreshingImpact ? 'Syncing...' : 'Sync'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setShowRetrainModal(true)}
-                            disabled={retrainingModel}
-                            className="btn btn-sm py-1 px-3 d-inline-flex align-items-center gap-1.5 shadow-sm"
-                            style={{ background: 'linear-gradient(135deg, #0284c7 0%, #2563eb 100%)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.2)', fontSize: '0.74rem', borderRadius: '20px', fontWeight: '600' }}
-                            title="Retrain Random Forest Classifier on latest empirical data"
-                          >
-                            <i className={`bi bi-lightning-charge-fill ${retrainingModel ? 'spin text-warning' : 'text-warning'}`}></i>
-                            <span>{retrainingModel ? 'Retraining...' : '⚡ Retrain Model (MLOps)'}</span>
-                          </button>
-                          {modelDiagnostics?.retrain_count ? (
-                            <span className="badge rounded-pill px-2.5 py-1 d-none d-md-inline-flex align-items-center gap-1" style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.3)', fontSize: '0.7rem' }}>
-                              <i className="bi bi-clock-history"></i>
-                              <span>v{modelDiagnostics.retrain_count} • {modelDiagnostics.total_samples || 786} records</span>
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <h4 className="fw-bold mb-1 text-white d-flex align-items-center gap-2" style={{ letterSpacing: '-0.02em' }}>
-                          <i className="bi bi-cpu-fill text-info fs-4"></i>
-                          ML Diagnostics &amp; Defense Inspector
-                        </h4>
-
-                        <p className="mb-3 text-light opacity-75 small" style={{ color: '#94a3b8', fontSize: '0.8rem', lineHeight: '1.4', maxWidth: '520px' }}>
-                          Random Forest multi-criteria career impact validation engine trained and validated on EARIST alumni tracer data.
-                        </p>
-
-                        {/* Clean Minimal Weight Indicators */}
-                        <div className="d-flex flex-wrap gap-2 pt-1">
-                          <span className="badge defense-weight-pill px-2 py-1 rounded-pill">
-                            <i className="bi bi-briefcase text-success me-1"></i>
-                            Yield W₁: <strong className="text-white ms-1">{modelDiagnostics?.feature_weights ? `${Math.round(modelDiagnostics.feature_weights.employment_yield * 100)}%` : '31%'}</strong>
-                          </span>
-                          <span className="badge defense-weight-pill px-2 py-1 rounded-pill">
-                            <i className="bi bi-compass text-info me-1"></i>
-                            Alignment W₂: <strong className="text-white ms-1">{modelDiagnostics?.feature_weights ? `${Math.round(modelDiagnostics.feature_weights.field_alignment * 100)}%` : '42%'}</strong>
-                          </span>
-                          <span className="badge defense-weight-pill px-2 py-1 rounded-pill">
-                            <i className="bi bi-award text-warning me-1"></i>
-                            TESDA W₃: <strong className="text-white ms-1">{modelDiagnostics?.feature_weights ? `${Math.round(modelDiagnostics.feature_weights.tesda_value_add * 100)}%` : '6%'}</strong>
-                          </span>
-                          <span className="badge defense-weight-pill px-2 py-1 rounded-pill">
-                            <i className="bi bi-stopwatch text-primary me-1"></i>
-                            Timeframe W₄: <strong className="text-white ms-1">{modelDiagnostics?.feature_weights ? `${Math.round(modelDiagnostics.feature_weights.timeframe_acceleration * 100)}%` : '21%'}</strong>
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="col-lg-6 col-12">
-                        <div className="row g-2">
-                          {/* CV Accuracy */}
-                          <div className="col-6 col-sm-3">
-                            <div className="defense-metric-tile p-3 rounded-3 text-center h-100 d-flex flex-column justify-content-center" style={{ border: '1.5px solid rgba(52, 211, 153, 0.35)', minHeight: '92px' }}>
-                              <div className="text-uppercase fw-bold mb-1" style={{ color: '#94a3b8', fontSize: '0.68rem', letterSpacing: '0.05em' }}>CV Accuracy</div>
-                              <div className="fs-3 fw-bold" style={{ color: '#34d399', lineHeight: '1.1' }}>
-                                {modelDiagnostics ? `${modelDiagnostics.cross_validated_accuracy}%` : '89.8%'}
-                              </div>
-                              <div className="tile-hover-reveal">
-                                <span className="badge px-2 py-1" style={{ background: 'rgba(16, 185, 129, 0.2)', color: '#34d399', fontSize: '0.62rem', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                                  5-Fold CV
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Holdout Test Accuracy */}
-                          <div className="col-6 col-sm-3">
-                            <div className="defense-metric-tile p-3 rounded-3 text-center h-100 d-flex flex-column justify-content-center" style={{ border: '1.5px solid rgba(129, 140, 248, 0.35)', minHeight: '92px' }}>
-                              <div className="text-uppercase fw-bold mb-1" style={{ color: '#94a3b8', fontSize: '0.68rem', letterSpacing: '0.05em' }}>Test Accuracy</div>
-                              <div className="fs-3 fw-bold" style={{ color: '#818cf8', lineHeight: '1.1' }}>
-                                {modelDiagnostics?.test_accuracy ? `${modelDiagnostics.test_accuracy}%` : '84.7%'}
-                              </div>
-                              <div className="tile-hover-reveal">
-                                <span className="badge px-2 py-1" style={{ background: 'rgba(129, 140, 248, 0.2)', color: '#818cf8', fontSize: '0.62rem', border: '1px solid rgba(129, 140, 248, 0.3)' }}>
-                                  Unseen 20%
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* F1-Score */}
-                          <div className="col-6 col-sm-3">
-                            <div className="defense-metric-tile p-3 rounded-3 text-center h-100 d-flex flex-column justify-content-center" style={{ border: '1.5px solid rgba(56, 189, 248, 0.35)', minHeight: '92px' }}>
-                              <div className="text-uppercase fw-bold mb-1" style={{ color: '#94a3b8', fontSize: '0.68rem', letterSpacing: '0.05em' }}>F1-Score</div>
-                              <div className="fs-3 fw-bold" style={{ color: '#38bdf8', lineHeight: '1.1' }}>
-                                {modelDiagnostics?.f1_score ? Number(modelDiagnostics.f1_score).toFixed(3) : '0.857'}
-                              </div>
-                              <div className="tile-hover-reveal">
-                                <span className="badge px-2 py-1" style={{ background: 'rgba(56, 189, 248, 0.2)', color: '#38bdf8', fontSize: '0.62rem', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
-                                  Harmonic Mean
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Precision / Recall */}
-                          <div className="col-6 col-sm-3">
-                            <div className="defense-metric-tile p-3 rounded-3 text-center h-100 d-flex flex-column justify-content-center" style={{ border: '1.5px solid rgba(251, 191, 36, 0.35)', minHeight: '92px' }}>
-                              <div className="text-uppercase fw-bold mb-1" style={{ color: '#94a3b8', fontSize: '0.68rem', letterSpacing: '0.05em' }}>Prec / Rec</div>
-                              <div className="fs-4 fw-bold" style={{ color: '#fbbf24', lineHeight: '1.1' }}>
-                                {modelDiagnostics?.precision ? `${Math.round(modelDiagnostics.precision * 100)}%` : '81%'}
-                                <span className="fs-6 text-white-50 mx-1">/</span>
-                                {modelDiagnostics?.recall ? `${Math.round(modelDiagnostics.recall * 100)}%` : '91%'}
-                              </div>
-                              <div className="tile-hover-reveal">
-                                <span className="badge px-2 py-1" style={{ background: 'rgba(251, 191, 36, 0.2)', color: '#fbbf24', fontSize: '0.62rem', border: '1px solid rgba(251, 191, 36, 0.3)' }}>
-                                  Precision / Recall
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-3 pt-3 border-top border-secondary border-opacity-20 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowDefenseStats(!showDefenseStats)}
-                        className="btn btn-sm d-inline-flex align-items-center gap-2 px-3 py-1 text-light"
-                        style={{
-                          background: showDefenseStats ? 'rgba(56, 189, 248, 0.15)' : 'rgba(255, 255, 255, 0.05)',
-                          border: '1px solid ' + (showDefenseStats ? 'rgba(56, 189, 248, 0.35)' : 'rgba(255, 255, 255, 0.1)'),
-                          borderRadius: '20px',
-                          fontSize: '0.78rem',
-                          transition: 'all 0.2s ease'
-                        }}
-                      >
-                        <i className={`bi bi-chevron-${showDefenseStats ? 'up' : 'down'} text-info`}></i>
-                        <span className="fw-medium">
-                          {showDefenseStats ? 'Hide Statistical Proof & Confusion Matrix' : 'View Statistical Proof & Confusion Matrix'}
-                        </span>
-                      </button>
-                      <span className="text-white-50" style={{ fontSize: '0.72rem' }}>
-                        {showDefenseStats ? 'N = 157 Unseen Holdout Records' : 'Click arrow for confusion matrix & validation proof'}
-                      </span>
-                    </div>
-
-                    {/* Dropdown Expanded Details: Confusion Matrix & Methodology Note */}
-                    {showDefenseStats && (
-                      <div className="mt-3 pt-3 border-top border-secondary border-opacity-20 animate-fade-up">
-                        <div className="row g-3 align-items-center">
-                          <div className="col-lg-5 col-12">
-                            <div className="d-flex align-items-center gap-2 mb-2">
-                              <i className="bi bi-grid-3x3 text-warning"></i>
-                              <span className="small fw-bold text-white text-uppercase" style={{ letterSpacing: '0.05em', fontSize: '0.72rem' }}>
-                                Holdout Confusion Matrix (N = {modelDiagnostics?.test_samples || 157} Unseen Records)
-                              </span>
-                            </div>
-                            <div className="row g-1 text-center" style={{ maxWidth: '340px' }}>
-                              <div className="col-6">
-                                <div className="p-2 rounded" style={{ background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                                  <div className="fs-5 fw-bold text-success">
-                                    {modelDiagnostics?.confusion_matrix?.[0]?.[0] ?? 61}
-                                  </div>
-                                  <div className="text-white-50" style={{ fontSize: '0.65rem' }}>True Negative (TN)</div>
-                                </div>
-                              </div>
-                              <div className="col-6">
-                                <div className="p-2 rounded" style={{ background: 'rgba(244, 63, 94, 0.12)', border: '1px solid rgba(244, 63, 94, 0.3)' }}>
-                                  <div className="fs-5 fw-bold text-danger">
-                                    {modelDiagnostics?.confusion_matrix?.[0]?.[1] ?? 17}
-                                  </div>
-                                  <div className="text-white-50" style={{ fontSize: '0.65rem' }}>False Positive (FP)</div>
-                                </div>
-                              </div>
-                              <div className="col-6">
-                                <div className="p-2 rounded" style={{ background: 'rgba(251, 191, 36, 0.12)', border: '1px solid rgba(251, 191, 36, 0.3)' }}>
-                                  <div className="fs-5 fw-bold text-warning">
-                                    {modelDiagnostics?.confusion_matrix?.[1]?.[0] ?? 7}
-                                  </div>
-                                  <div className="text-white-50" style={{ fontSize: '0.65rem' }}>False Negative (FN)</div>
-                                </div>
-                              </div>
-                              <div className="col-6">
-                                <div className="p-2 rounded" style={{ background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
-                                  <div className="fs-5 fw-bold text-info">
-                                    {modelDiagnostics?.confusion_matrix?.[1]?.[1] ?? 72}
-                                  </div>
-                                  <div className="text-white-50" style={{ fontSize: '0.65rem' }}>True Positive (TP)</div>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="col-lg-7 col-12">
-                            <div className="p-3 rounded-3" style={{ background: 'rgba(15, 23, 42, 0.6)', border: '1px solid rgba(148, 163, 184, 0.2)' }}>
-                              <div className="d-flex align-items-center gap-2 mb-1 text-info small fw-bold">
-                                <i className="bi bi-mortarboard-fill"></i>
-                                <span>Thesis Defense Academic Rationale</span>
-                              </div>
-                              <p className="mb-0 text-light opacity-90 small" style={{ fontSize: '0.74rem', lineHeight: '1.45' }}>
-                                Trained on <strong>{modelDiagnostics?.train_samples || 628} records</strong> with 5-fold cross-validation ({modelDiagnostics?.cross_validated_accuracy || '89.8'}% accuracy) and evaluated on a strict <strong>80/20 out-of-sample holdout test partition ({modelDiagnostics?.test_samples || 157} unseen records)</strong>. Incorporating realistic ~3-5% job-market variance proves absence of synthetic data leakage and confirms model stability against real-world interview and economic factors.
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                  <ModelDiagnostics
+                    diagnostics={modelDiagnostics}
+                    refreshing={refreshingImpact}
+                    retraining={retrainingModel}
+                    onRefresh={() => handleRefreshImpactAnalytics(true)}
+                    onRetrain={() => setShowRetrainModal(true)}
+                  />
                 </div>
 
                 {/* Program Impact Leaderboard */}
@@ -2048,18 +1752,13 @@ const Dashboard = () => {
                               <div>
                                 <div className="d-flex align-items-center gap-2 mb-1.5 flex-wrap">
                                   <span className={`badge ${index === 0 ? 'bg-warning text-dark' : 'bg-light text-secondary border'}`}>Rank #{index + 1}</span>
-                                  <span className="badge bg-primary-subtle text-primary border small">{prog.impact_tier || (prog.mcpii_score >= 68 ? 'Tier 1: High Impact' : 'Tier 2: Core Track')}</span>
+                                  <span className="badge bg-primary-subtle text-primary border small">{prog.impact_tier}</span>
+                                  <ProgramImpactCohortBadge program={prog} />
                                   {prog.catalog_status === 'historical' && (
                                     <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle small">Historical Track</span>
                                   )}
                                   {prog.catalog_status === 'legacy_unregistered' && (
                                     <span className="badge bg-secondary-subtle text-secondary border small">Legacy Code Record</span>
-                                  )}
-                                  {prog.emp_delta !== undefined && (
-                                    <span className={`badge ${prog.emp_delta >= 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'} small`}>
-                                      <i className={`bi ${prog.emp_delta >= 0 ? 'bi-arrow-up-right' : 'bi-arrow-down-right'} me-1`}></i>
-                                      {prog.emp_delta >= 0 ? `+${prog.emp_delta}%` : `${prog.emp_delta}%`} vs Campus Avg
-                                    </span>
                                   )}
                                 </div>
                                 <h5 className="fw-bold text-dark m-0">{prog.program_name}</h5>
@@ -2070,56 +1769,44 @@ const Dashboard = () => {
                               </div>
                             </div>
 
-                            {prog.comparative_summary && (
-                              <div className="p-2.5 rounded-3 bg-light border border-light small text-dark my-3 fw-medium" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
-                                <i className="bi bi-bullseye text-danger me-2"></i>
-                                {prog.comparative_summary}
-                              </div>
-                            )}
+                            <ProgramImpactEvidence program={prog} />
 
                             <div className="p-2.5 rounded-3 bg-light border border-light mb-3">
                               <div className="d-flex justify-content-between align-items-center mb-1.5 small fw-bold text-dark" style={{ fontSize: '0.75rem' }}>
                                 <span><i className="bi bi-pie-chart-fill text-primary me-1"></i>Multi-Criteria Component Weighting</span>
-                                <span className="text-muted">Total: {prog.mcpii_score} pts</span>
+                                <span className="text-muted">{prog.score_source === 'heuristic' ? 'Heuristic score' : 'Model-weighted score'} · {prog.mcpii_score} pts</span>
                               </div>
                               <div className="row g-1 text-center" style={{ fontSize: '0.7rem' }}>
                                 <div className="col-3">
                                   <div className="p-1 rounded bg-white border">
-                                    <div className="fw-bold text-primary">{prog.pillar_contributions?.employment_yield ?? ((prog.employment_rate || 0)*35).toFixed(1)}</div>
+                                    <div className="fw-bold text-primary">{prog.pillar_contributions?.employment_yield ?? '—'}</div>
                                     <div className="text-muted" style={{ fontSize: '0.62rem' }}>Yield (w₁)</div>
                                   </div>
                                 </div>
                                 <div className="col-3">
                                   <div className="p-1 rounded bg-white border">
-                                    <div className="fw-bold text-success">{prog.pillar_contributions?.field_alignment ?? ((prog.field_alignment || 0)*30).toFixed(1)}</div>
+                                    <div className="fw-bold text-success">{prog.pillar_contributions?.field_alignment ?? '—'}</div>
                                     <div className="text-muted" style={{ fontSize: '0.62rem' }}>Align (w₂)</div>
                                   </div>
                                 </div>
                                 <div className="col-3">
                                   <div className="p-1 rounded bg-white border">
-                                    <div className="fw-bold text-warning">{prog.pillar_contributions?.tesda_value ?? ((prog.tesda_rate || 0)*15).toFixed(1)}</div>
+                                    <div className="fw-bold text-warning">{prog.pillar_contributions?.tesda_value ?? '—'}</div>
                                     <div className="text-muted" style={{ fontSize: '0.62rem' }}>TESDA (w₃)</div>
                                   </div>
                                 </div>
                                 <div className="col-3">
                                   <div className="p-1 rounded bg-white border">
-                                    <div className="fw-bold text-info">{prog.pillar_contributions?.timeframe_velocity ?? ((prog.avg_timeframe || 0)*20).toFixed(1)}</div>
+                                    <div className="fw-bold text-info">{prog.pillar_contributions?.timeframe_velocity ?? '—'}</div>
                                     <div className="text-muted" style={{ fontSize: '0.62rem' }}>Speed (w₄)</div>
                                   </div>
                                 </div>
                               </div>
                             </div>
 
-                            <div className="bg-light rounded p-3 mb-3">
-                              <div className="small fw-bold text-dark mb-2"><i className="bi bi-clipboard2-data me-2 text-primary"></i>Explainable Success Drivers:</div>
-                              <ul className="mb-0 small text-muted ps-3">
-                                {prog.explanations.map((exp, i) => <li key={i} className="mb-1">{exp}</li>)}
-                              </ul>
-                            </div>
-
                             {prog.action_plan && prog.action_plan.length > 0 && (
                               <div className="bg-danger bg-opacity-10 rounded p-3 border border-danger border-opacity-25">
-                                <div className="small fw-bold text-danger mb-2"><i className="bi bi-lightbulb-fill me-2"></i>Institutional Action Plan:</div>
+                                <div className="small fw-bold text-danger mb-2"><i className="bi bi-lightbulb-fill me-2"></i>Suggested actions</div>
                                 <ul className="mb-0 small text-danger ps-3 fw-medium">
                                   {prog.action_plan.map((act, i) => <li key={i} className="mb-1">{act}</li>)}
                                 </ul>
@@ -2135,8 +1822,8 @@ const Dashboard = () => {
                       </div>
                     ) : (
                       <div className="col-12 text-center py-5 text-muted">
-                        <div className="spinner-border text-secondary mb-3" role="status"></div>
-                        <p>Generating Institutional Diagnostics...</p>
+                        {refreshingImpact && <div className="spinner-border text-secondary mb-3" role="status"></div>}
+                        <p>{refreshingImpact ? 'Loading program analytics…' : 'No programs to show.'}</p>
                       </div>
                     )}
                   </div>
@@ -2147,8 +1834,20 @@ const Dashboard = () => {
 
           {activeTab === 'records' && (
             <div className="tab-pane fade show active" role="tabpanel">
-              <div className="card glass-card animate-fade-up table-card shadow-sm border-0 mb-4 bg-white p-3">
-                <form className="row g-2 align-items-end">
+              {lastImportBatch?.status === 'failed' && (
+                <p role="alert" className="alert alert-warning">The latest import stopped before finishing. Undo the incomplete batch before retrying.</p>
+              )}
+              <ImportPreview
+                preview={importPreview}
+                onCancel={() => setImportPreview(null)}
+                onConfirm={() => {
+                  const { file } = importPreview;
+                  setImportPreview(null);
+                  executeExcelImport(file);
+                }}
+              />
+              <div className="card glass-card animate-fade-up position-relative z-2 shadow-sm border-0 mb-4 bg-white p-3">
+                <form className="row g-2 align-items-end" onSubmit={(event) => event.preventDefault()}>
                   <div className="col-xl-2 col-md-4 col-sm-6">
                     <label className="form-label small fw-semibold text-muted mb-1">Search Identity / Date</label>
                     <div className="input-group input-group-sm">
@@ -2162,6 +1861,7 @@ const Dashboard = () => {
                       <option value="">-- All --</option>
                       <option value="Employed">Employed</option>
                       <option value="Unemployed">Unemployed</option>
+                      <option value="Unknown">Unknown</option>
                     </select>
                   </div>
                   <div className="col-xl-1 col-md-2 col-sm-6">
@@ -2199,7 +1899,7 @@ const Dashboard = () => {
                       ))}
                     </select>
                   </div>
-                  <div className="col-xl-3 col-md-5 col-12 d-flex gap-1 justify-content-end">
+                  <div className="col-xl-3 col-md-5 col-12 d-flex flex-wrap gap-1 justify-content-end position-relative">
                     <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".xlsx, .xls, .csv" onChange={handleFileUpload} />
                     <button type="button" onClick={() => fileInputRef.current.click()} disabled={importLoading} className="btn btn-sm btn-outline-success flex-fill fw-semibold d-inline-flex align-items-center justify-content-center" title="Import from Excel">
                       {importLoading ? (
@@ -2215,67 +1915,10 @@ const Dashboard = () => {
                     </button>
                     {lastBatchId && (
                       <button type="button" onClick={handleUndoImport} disabled={importLoading} className="btn btn-sm btn-danger flex-fill fw-semibold" title="Undo Last Import">
-                        <i className="bi bi-arrow-counterclockwise me-2"></i>Undo
+                        <i className="bi bi-arrow-counterclockwise me-2"></i>Undo latest import
                       </button>
                     )}
-                    <div className="btn-group flex-fill position-relative">
-                      <button
-                        type="button"
-                        onClick={() => handleExportRegistry('xlsx')}
-                        disabled={exportingRegistry}
-                        className="btn btn-sm btn-outline-primary fw-semibold d-inline-flex align-items-center justify-content-center"
-                        title="Download Dual-Sheet Excel Report with Accreditation Summary"
-                      >
-                        {exportingRegistry ? (
-                          <>
-                            <span className="spinner-border spinner-border-sm me-1.5" role="status" aria-hidden="true"></span>
-                            <span>Exporting...</span>
-                          </>
-                        ) : (
-                          <>
-                            <i className="bi bi-file-earmark-excel-fill me-1.5 text-success"></i>
-                            <span>Export</span>
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline-primary dropdown-toggle dropdown-toggle-split px-2"
-                        onClick={() => setShowExportMenu(!showExportMenu)}
-                        title="Choose export format (.xlsx or .csv)"
-                      ></button>
-                      {showExportMenu && (
-                        <div
-                          className="dropdown-menu dropdown-menu-end show shadow-lg border-0 py-2 mt-1 position-absolute"
-                          style={{ zIndex: 1050, minWidth: '220px', right: 0, top: '100%' }}
-                        >
-                          <button
-                            type="button"
-                            className="dropdown-item d-flex align-items-center gap-2 py-2"
-                            onClick={() => handleExportRegistry('xlsx')}
-                            disabled={exportingRegistry}
-                          >
-                            <i className="bi bi-file-earmark-spreadsheet-fill text-success fs-5"></i>
-                            <div>
-                              <div className="fw-semibold">Excel Workbook (.xlsx)</div>
-                              <small className="text-muted d-block" style={{ fontSize: '0.72rem' }}>Registry + Accreditation Summary</small>
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            className="dropdown-item d-flex align-items-center gap-2 py-2"
-                            onClick={() => handleExportRegistry('csv')}
-                            disabled={exportingRegistry}
-                          >
-                            <i className="bi bi-filetype-csv text-primary fs-5"></i>
-                            <div>
-                              <div className="fw-semibold">Comma-Separated (.csv)</div>
-                              <small className="text-muted d-block" style={{ fontSize: '0.72rem' }}>Filtered Registry rows only</small>
-                            </div>
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                    <RegistryExport exporting={exportingRegistry} onExport={handleExportRegistry} />
                     <button type="button" onClick={resetFilters} className="btn btn-sm btn-outline-secondary flex-fill" title="Reset Filters"><i className="bi bi-arrow-repeat"></i></button>
                   </div>
                 </form>
@@ -2285,8 +1928,10 @@ const Dashboard = () => {
               {(() => {
                 const indexOfLastItem = currentPage * itemsPerPage;
                 const indexOfFirstItem = indexOfLastItem - itemsPerPage;
-                const currentRegistry = filteredRegistry.slice(indexOfFirstItem, indexOfLastItem);
-                const totalPages = Math.ceil(filteredRegistry.length / itemsPerPage);
+                const currentRegistry = registry;
+                const totalPages = registryTotalPages;
+                if (registryLoading) return <p role="status" className="p-3">Loading alumni registry…</p>;
+                if (registryError) return <div role="alert" className="alert alert-warning">{registryError} <button type="button" className="btn btn-sm btn-outline-dark ms-2" onClick={refreshRegistry}>Retry</button></div>;
 
                 return (
                   <div className="card glass-card animate-fade-up table-card shadow-sm border-0 overflow-hidden">
@@ -2387,7 +2032,7 @@ const Dashboard = () => {
                                     {alumni.programs && alumni.programs.length > 0 ? (
                                       alumni.programs.map((prog, idx) => (
                                         <div key={idx} style={{ height: '28px' }} className="d-flex align-items-center">
-                                          <span className="badge bg-light text-dark border fw-bold px-2 py-1">{prog.yearGraduated} {prog.semester !== 'N/A' && prog.semester ? `(${prog.semester})` : ''}</span>
+                                          <span className="badge bg-light text-dark border fw-bold px-2 py-1">{prog.yearGraduated || 'Year not reported'} {prog.semester !== 'N/A' && prog.semester ? `(${prog.semester})` : ''}</span>
                                         </div>
                                       ))
                                     ) : (
@@ -2561,7 +2206,7 @@ const Dashboard = () => {
                                         </div>
                                         <div className="d-flex flex-wrap gap-1 align-items-center">
                                           <span className="badge bg-white text-dark border px-2 py-0.5" style={{ fontSize: '0.68rem' }}>
-                                            <i className="bi bi-calendar3 me-1"></i>{prog.yearGraduated} {prog.semester && prog.semester !== 'N/A' ? `(${prog.semester})` : ''}
+                                            <i className="bi bi-calendar3 me-1"></i>{prog.yearGraduated || 'Year not reported'} {prog.semester && prog.semester !== 'N/A' ? `(${prog.semester})` : ''}
                                           </span>
                                           {prog.tesdaCertification && prog.tesdaCertification !== 'None' && (
                                             <span className="badge text-white rounded-pill px-2 py-0.5" style={{ backgroundColor: '#881337', fontSize: '0.68rem' }}>
@@ -2665,7 +2310,7 @@ const Dashboard = () => {
                     {totalPages > 1 && (
                       <div className="d-flex justify-content-between align-items-center p-3 border-top bg-light">
                         <span className="small text-muted fw-semibold">
-                          Showing {indexOfFirstItem + 1} to {Math.min(indexOfLastItem, filteredRegistry.length)} of {filteredRegistry.length} entries
+                          Showing {indexOfFirstItem + 1} to {Math.min(indexOfLastItem, registryTotal)} of {registryTotal} entries
                         </span>
                         <div className="btn-group">
                           <button className="btn btn-sm btn-outline-secondary fw-semibold" disabled={currentPage === 1} onClick={() => setCurrentPage(prev => prev - 1)}>
@@ -3031,6 +2676,7 @@ const Dashboard = () => {
 
           {activeTab === 'approvals' && (
             <div className="tab-pane fade show active" role="tabpanel">
+              <ImportedClaimReview onApproved={refreshRegistry} />
               <div className="card glass-card shadow-sm p-4 rounded-4 mb-4">
                 <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
                   <div>
@@ -3336,17 +2982,11 @@ const Dashboard = () => {
                   Trigger an automated MLOps retraining cycle on the Python FastAPI microservice. The engine will:
                 </p>
                 <ul className="small text-white-50 mb-3 ps-3" style={{ lineHeight: '1.6' }}>
-                  <li>Extract all active tracer surveys ({modelDiagnostics?.total_samples || registry?.length || 786} records) from MongoDB.</li>
+                  <li>Read eligible historical tracer responses from MongoDB.</li>
                   <li>Re-partition dataset using an 80/20 Stratified Holdout split.</li>
-                  <li>Execute a 5-Fold Stratified Cross-Validation grid search on Random Forest estimators.</li>
-                  <li>Hot-swap the classifier in memory and update all program feature attributions without downtime.</li>
+                  <li>Evaluate the Random Forest with stratified cross-validation on the training partition.</li>
+                  <li>Publish the evaluation when there are enough eligible records in each outcome class.</li>
                 </ul>
-                <div className="p-3 rounded-3" style={{ background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
-                  <div className="d-flex align-items-center gap-2 text-info small fw-semibold">
-                    <i className="bi bi-shield-check fs-5"></i>
-                    <span>Zero-Downtime Guarantee: Model is safely hot-swapped in memory.</span>
-                  </div>
-                </div>
               </div>
               <div className="modal-footer border-top border-secondary border-opacity-25 py-3 px-4 d-flex justify-content-between">
                 <button type="button" className="btn btn-sm btn-outline-light px-3 rounded-pill" disabled={retrainingModel} onClick={() => setShowRetrainModal(false)}>
@@ -4189,37 +3829,20 @@ const Dashboard = () => {
                 <button type="button" className="btn-close btn-close-white" onClick={() => setInspectProofModal(null)}></button>
               </div>
               <div className="modal-body text-center p-4" style={{ backgroundColor: '#0f172a' }}>
-                {inspectProofModal.proofDocumentPath?.toLowerCase().endsWith('.pdf') ? (
-                  <div className="py-5 text-white">
-                    <i className="bi bi-file-earmark-pdf-fill text-danger" style={{ fontSize: '4rem' }}></i>
-                    <p className="mt-3 fs-5">PDF Document Attached</p>
-                    <a
-                      href={resolveFileUrl(inspectProofModal.proofDocumentPath)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-light fw-bold"
-                    >
-                      <i className="bi bi-box-arrow-up-right me-2"></i> Open PDF in New Window
-                    </a>
-                  </div>
+                {proofPreview?.error ? (
+                  <p role="alert" className="text-light mb-0">{proofPreview.error}</p>
+                ) : !proofPreview ? (
+                  <p role="status" className="text-light mb-0">Loading verification document…</p>
+                ) : proofPreview.isPdf ? (
+                  <a href={proofPreview.url} target="_blank" rel="noopener noreferrer" className="btn btn-light">Open PDF</a>
                 ) : (
-                  <img
-                    src={resolveFileUrl(inspectProofModal.proofDocumentPath)}
-                    alt="Proof of Affiliation"
-                    className="img-fluid rounded shadow"
-                    style={{ maxHeight: '65vh', objectFit: 'contain' }}
-                  />
+                  <img src={proofPreview.url} alt="Proof of Affiliation" className="img-fluid rounded shadow" style={{ maxHeight: '65vh', objectFit: 'contain' }} />
                 )}
               </div>
               <div className="modal-footer bg-light border-0 d-flex justify-content-between">
-                <a
-                  href={resolveFileUrl(inspectProofModal.proofDocumentPath)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-sm btn-outline-secondary"
-                >
-                  <i className="bi bi-download me-2"></i> Open Full Resolution
-                </a>
+                {proofPreview?.url && (
+                  <a href={proofPreview.url} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-outline-secondary">Open full resolution</a>
+                )}
                 <div className="d-flex gap-2">
                   <button
                     type="button"
@@ -4310,7 +3933,7 @@ const Dashboard = () => {
           <button
             type="button"
             onClick={() => {
-              const selectedAlumni = registry.filter(a => selectedRegistryIds.includes(a._id));
+              const selectedAlumni = selectedRegistryIds.map(id => selectedRegistryRows.current.get(id)).filter(Boolean);
               // Helper to export only selected records
               const header = [
                 'ID', 'Username', 'Student Number', 'First Name', 'Middle Name', 'Last Name',
@@ -4321,7 +3944,7 @@ const Dashboard = () => {
               const csvRows = [header.map(h => `"${h}"`).join(',')];
               selectedAlumni.forEach(alumni => {
                 const progs = alumni.programs && alumni.programs.length > 0 ? alumni.programs.map(p => p.programTaken).join('; ') : 'N/A';
-                const years = alumni.programs && alumni.programs.length > 0 ? alumni.programs.map(p => p.yearGraduated + (p.semester && p.semester !== 'N/A' ? ` (${p.semester})` : '')).join('; ') : 'N/A';
+                const years = alumni.programs && alumni.programs.length > 0 ? alumni.programs.map(p => (p.yearGraduated || 'N/A') + (p.semester && p.semester !== 'N/A' ? ` (${p.semester})` : '')).join('; ') : 'N/A';
                 const tesda = alumni.programs && alumni.programs.length > 0 ? alumni.programs.map(p => p.tesdaCertification || 'None').join('; ') : 'None';
                 // Neutralize CSV Formula Injection (CWE-1236 / OWASP A03)
                 const sanitize = (val) => {
@@ -5029,6 +4652,7 @@ const Dashboard = () => {
                   </div>
                 </div>
 
+                <ImportDateNotice missingDates={unknownImportPrompt.missingDates} />
                 <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
                   <span className="small fw-bold text-secondary text-uppercase">Quick Batch Decision</span>
                   <div className="d-flex flex-wrap gap-2">

@@ -1,8 +1,15 @@
+import ProgramImpactEvidence, { ProgramImpactCohortBadge } from '../components/dashboard/ProgramImpactEvidence';
+import CareerPathwaySummary from '../components/alumni/CareerPathwaySummary';
 import { Link, useNavigate } from 'react-router-dom';
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { toast, Toaster } from 'react-hot-toast';
-import { API_BASE_URL, ANALYTICS_BASE_URL, resolveFileUrl } from '../utils/api';
+import { API_BASE_URL, resolveFileUrl } from '../utils/api';
+
+const HIRABILITY_SCORE_LABELS = {
+  heuristic: 'Tracer-based heuristic score',
+  model_assisted: 'Random Forest-assisted comparison score'
+};
 
 export const PROGRAM_TO_TESDA_MAP = {
   'ADVANCE BAKING': 'Bread and Pastry Production NC II',
@@ -33,73 +40,8 @@ export const PROGRAM_TO_TESDA_MAP = {
   'ARDUINO PROGRAMMING': 'None'
 };
 
-const PROGRAM_TO_BENCHMARK_MAP = {
-  'WEB PAGE DEVELOPMENT': 'it_dev',
-  'COMPUTER PROGRAMMING': 'software_dev',
-  'COMPUTER SYSTEM SERVICING': 'it_support',
-  'BASIC COMPUTER': 'office_ict',
-  'COMPUTER AIDED DESIGN W/ APPLICATION': 'cad_drafting',
-  'BASIC COMPUTER AIDED DESIGN W/ DRAFTING': 'basic_drafting',
-  'SHIELDED METAL ARC WELDING': 'welding_smaw',
-  'ELECTRICAL INSTALLATION AND MAINTENANCE': 'electrical_inst',
-  'MOTOR AND MOTOR CONTROL': 'motor_control',
-  'REFRIGERATION AND AIR - CONDITIONING SERVICES': 'hvac_r',
-  'BASIC ELECTRONICS': 'electronics_tech',
-  'ARDUINO PROGRAMMING': 'electronics_tech',
-  'AUTOMOTIVE SERVICING': 'automotive_mech',
-  'MOTORCYCLE AND SMALL ENGINE SERVICING': 'motorcycle_mech',
-  'COOKERY': 'culinary_chef',
-  'COMMERCIAL COOKING': 'culinary_chef',
-  'BREAD AND PASTRY PRODUCTION': 'baking_pastry',
-  'ADVANCE BAKING': 'advance_baking',
-  'FOOD AND BEVERAGE SERVICES': 'fb_hospitality',
-  'BARTENDING': 'mixologist_bar',
-  'FOOD PROCESSING': 'food_processing',
-  'HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION': 'hotel_housekeeping',
-  'BOOKKEEPING': 'bookkeeping_acc',
-  'EVENTS MANAGEMENT': 'events_mgmt',
-  'GARMENTS AND FASHION DESIGN': 'garment_design',
-  'REFLEXOLOGY': 'wellness_reflexology',
-  'EMERGENCY SERVICES': 'emergency_ems'
-};
-
-const resolveBenchmarkForProgram = (programName, benchmarks = []) => {
-  if (!programName || typeof programName !== 'string') return benchmarks[0]?.id || 'culinary_chef';
-  const clean = programName.trim().toUpperCase();
-
-  if (PROGRAM_TO_BENCHMARK_MAP[clean]) {
-    return PROGRAM_TO_BENCHMARK_MAP[clean];
-  }
-
-  // Specific multi-word matches checked before broader trade categories
-  if (clean.includes('ADVANCE') && clean.includes('BAK')) return 'advance_baking';
-  if (clean.includes('BREAD') || clean.includes('PASTRY') || clean.includes('BAK')) return 'baking_pastry';
-  if (clean.includes('FOOD PROC')) return 'food_processing';
-  if (clean.includes('COOK') || clean.includes('CULINARY')) return 'culinary_chef';
-  if (clean.includes('HOUSEKEEP') || clean.includes('HOUSEHOLD')) return 'hotel_housekeeping';
-  if (clean.includes('BEVERAGE') || clean.includes('F&B') || clean.includes('DINING')) return 'fb_hospitality';
-  if (clean.includes('BARTEND') || clean.includes('MIXOLOG')) return 'mixologist_bar';
-  if (clean.includes('MOTORCYCLE') || clean.includes('SMALL ENGINE')) return 'motorcycle_mech';
-  if (clean.includes('AUTO') || clean.includes('VEHICLE')) return 'automotive_mech';
-  if (clean.includes('WELD') || clean.includes('SMAW') || clean.includes('STEEL')) return 'welding_smaw';
-  if (clean.includes('MOTOR') && clean.includes('CONTROL')) return 'motor_control';
-  if (clean.includes('ELECTRONIC') || clean.includes('ARDUINO')) return 'electronics_tech';
-  if (clean.includes('ELEC') || clean.includes('WIRING')) return 'electrical_inst';
-  if (clean.includes('REF') || clean.includes('AIR') || clean.includes('RAC') || clean.includes('HVAC')) return 'hvac_r';
-  if (clean.includes('GARMENT') || clean.includes('DRESS') || clean.includes('SEW') || clean.includes('TAILOR') || clean.includes('FASHION')) return 'garment_design';
-  if (clean.includes('BASIC') && clean.includes('DRAFT')) return 'basic_drafting';
-  if (clean.includes('CAD') || clean.includes('DRAFT')) return 'cad_drafting';
-  if (clean.includes('COMPUTER PROGRAMMING') || clean.includes('JAVA')) return 'software_dev';
-  if (clean.includes('WEB') || clean.includes('DEVELOP')) return 'it_dev';
-  if (clean.includes('BASIC COMPUTER')) return 'office_ict';
-  if (clean.includes('SYSTEM') || clean.includes('CSS') || clean.includes('HARDWARE') || clean.includes('NETWORK')) return 'it_support';
-  if (clean.includes('BOOKKEEP') || clean.includes('ACCOUNT')) return 'bookkeeping_acc';
-  if (clean.includes('EVENT')) return 'events_mgmt';
-  if (clean.includes('REFLEX') || clean.includes('MASSAGE') || clean.includes('HILOT')) return 'wellness_reflexology';
-  if (clean.includes('EMERG') || clean.includes('EMS') || clean.includes('BLS')) return 'emergency_ems';
-
-  return benchmarks[0]?.id || 'culinary_chef';
-};
+const hasProgramName = name => typeof name === 'string' &&
+    !['', 'N/A', 'NA', 'NONE', 'NULL', 'UNKNOWN'].includes(name.trim().toUpperCase());
 
 const AlumniProfile = () => {
   const navigate = useNavigate();
@@ -113,6 +55,8 @@ const AlumniProfile = () => {
   const [activePrograms, setActivePrograms] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState(false);
+  const [profileRevision, setProfileRevision] = useState(0);
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
   const fileInputRef = React.useRef(null);
@@ -127,8 +71,17 @@ const AlumniProfile = () => {
   const [careerBenchmarks, setCareerBenchmarks] = useState([]);
   const [selectedTargetRole, setSelectedTargetRole] = useState('');
   const [careerMatchData, setCareerMatchData] = useState(null);
+  const featuredPathway = careerMatchData?.featured_pathway;
+  const alternativePathways = (careerMatchData?.alternative_pathways || [])
+    .filter(role => role.id !== featuredPathway?.role.id);
   const [careerMatchLoading, setCareerMatchLoading] = useState(false);
+  const [careerBenchmarksLoading, setCareerBenchmarksLoading] = useState(false);
+  const [careerError, setCareerError] = useState('');
+  const careerRequest = useRef(null);
+  const lastCareerRequest = useRef([]);
   const [careerCustomQuery, setCareerCustomQuery] = useState('');
+  const hasCareerProfile = programs.some(program => program.isCompleted !== false && hasProgramName(program.programTaken)) ||
+    (!programs.length && profile?.userType !== 'present_taker' && hasProgramName(profile?.programTaken));
   const [showTechDetails, setShowTechDetails] = useState(false);
   const [expandedSkillIdx, setExpandedSkillIdx] = useState(null);
   const [showCsopModal, setShowCsopModal] = useState(false);
@@ -156,21 +109,17 @@ const AlumniProfile = () => {
   const [isPrinting, setIsPrinting] = useState(false);
   const [isSavingResume, setIsSavingResume] = useState(false);
 
-    const handleExportSkillsToResume = () => {
-    if (!careerMatchData || !careerMatchData.acquired_competencies || careerMatchData.acquired_competencies.length === 0) {
-      toast.error('No verified skills available to copy yet.');
-      return;
-    }
-    const skillsList = careerMatchData.acquired_competencies.map(c => `• ${c.competency}`).join('\n');
+  const resumeSkills = (careerMatchData?.acquired_competencies || [])
+    .filter(skill => ['curriculum', 'reported'].includes(skill.evidence_source));
+
+  const handleExportSkillsToResume = async () => {
     try {
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(skillsList);
-      }
-    } catch (e) {
-      // ignore
+      await navigator.clipboard.writeText(resumeSkills.map(skill => `• ${skill.competency}`).join('\n'));
+      toast.success('Skills copied. Review them before adding them to your resume.');
+      setShowResumeModal(true);
+    } catch {
+      toast.error('Could not copy skills to the clipboard.');
     }
-    toast.success(`Copied ${careerMatchData.acquired_competencies.length} verified competencies to clipboard! Opening ATS Resume Builder...`);
-    setShowResumeModal(true);
   };
 
   const executeEditorCommand = (command, value = null) => {
@@ -421,7 +370,7 @@ const AlumniProfile = () => {
         <div class="resume-entry mb-2" style="page-break-inside: avoid;">
           <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 1.05rem;">
             <span>${prog.programTaken}</span>
-            <span style="font-weight: 500; color: #475569;">Class of ${prog.yearGraduated || new Date().getFullYear()}</span>
+            <span style="font-weight: 500; color: #475569;">${prog.yearGraduated ? `Class of ${prog.yearGraduated}` : 'Graduation year not reported'}</span>
           </div>
           <div style="font-style: italic; color: #334155; margin-bottom: 3px;">Eulogio "Amang" Rodriguez Institute of Science and Technology (EARIST)</div>
           <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
@@ -598,11 +547,11 @@ const AlumniProfile = () => {
     jobTitle: cachedUser?.jobTitle || (cachedUser?.employmentHistory?.[0]?.jobTitle || ''),
     employment_form: cachedUser?.employmentForm || 'Private Sector',
     employment_stage: cachedUser?.employmentStage || 'Local',
-    timeframeToJob: cachedUser?.timeframeToJob || '1-3_months',
+    timeframeToJob: cachedUser?.timeframeToJob || 'N/A',
     salaryRange: cachedUser?.salaryRange || '20k_35k',
-    jobStability: cachedUser?.jobStability || 4,
+    jobStability: cachedUser?.jobStability ?? null,
     employmentType: cachedUser?.employmentType || 'Regular',
-    fieldRelevance: cachedUser?.fieldRelevance || 4
+    fieldRelevance: cachedUser?.fieldRelevance ?? null
   });
   const currentAcademicYear = new Date().getFullYear();
   const academicTimeframes = [];
@@ -625,8 +574,8 @@ const AlumniProfile = () => {
     startDate: '',
     endDate: 'Present',
     isCurrent: true,
-    jobStability: 4,
-    fieldRelevance: 4
+    jobStability: null,
+    fieldRelevance: null
   });
 
   // Profile Card Collapsible Contact Info & Employed Recommendations Toggle
@@ -642,47 +591,27 @@ const AlumniProfile = () => {
   };
 
   const getTierTheme = (item) => {
-    const score = Number(item.mcpii_score) || 0;
-    const badge = item.tier_badge || '';
-    const isHigh = item.tier_code === 'high' || badge.includes('Velocity') || badge.includes('High') || score >= 72.0;
-    const isCore = !isHigh && (item.tier_code === 'core' || badge.includes('Core') || badge.includes('Solid') || score >= 55.0);
+    const isHigh = item.tier_code === 'high';
+    const isCore = item.tier_code === 'core';
 
     if (isHigh) {
       return {
-        code: 'high',
         badgeClass: 'bg-success-subtle text-success border border-success-subtle',
-        pillClass: 'bg-success-subtle text-success border border-success-subtle',
-        adviceTitle: 'Market-Leading Career Strategy',
-        adviceBadge: 'Tier 1: High Velocity',
         adviceBg: '#f0fdf4',
-        adviceBorder: 'border-success-subtle',
-        adviceIcon: 'bi-trophy-fill text-success',
-        diagnosis: item.diagnosis || 'High Market Velocity Track: Exceptional industry absorption and verified immediate workforce readiness.'
+        adviceBorder: 'border-success-subtle'
       };
     }
     if (isCore) {
       return {
-        code: 'core',
         badgeClass: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
-        pillClass: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
-        adviceTitle: 'Skill Acceleration & Bridge Strategy',
-        adviceBadge: 'Tier 2: Core Track',
         adviceBg: '#fffbeb',
-        adviceBorder: 'border-warning-subtle',
-        adviceIcon: 'bi-lightning-charge-fill text-warning',
-        diagnosis: item.diagnosis || 'Core Vocational Track: High practical trade alignment with steady career placement within 3 to 6 months.'
+        adviceBorder: 'border-warning-subtle'
       };
     }
     return {
-      code: 'specialized',
       badgeClass: 'bg-danger-subtle text-danger border border-danger-subtle',
-      pillClass: 'bg-danger-subtle text-danger border border-danger-subtle',
-      adviceTitle: 'Targeted Placement & Direct Intervention Roadmap',
-      adviceBadge: 'Tier 3: Specialized Pathway',
       adviceBg: '#fef2f2',
-      adviceBorder: 'border-danger-subtle',
-      adviceIcon: 'bi-compass-fill text-danger',
-      diagnosis: item.diagnosis || 'Specialized Pathway: Trade licensing gestation or niche market absorption requires targeted institutional linkage.'
+      adviceBorder: 'border-danger-subtle'
     };
   };
 
@@ -698,18 +627,21 @@ const AlumniProfile = () => {
 
   useEffect(() => {
     const token = localStorage.getItem('token');
+    const controller = new AbortController();
+    setLoading(true);
+    setProfileError(false);
 
-    // Fetch profile + programs (fast, always works)
     const fetchProfile = async () => {
       try {
         const res = await axios.get(`${API_BASE_URL}/api/alumni/profile`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal
         });
+        if (controller.signal.aborted) return;
 
         setProfile(res.data.profile);
         localStorage.setItem('user', JSON.stringify(res.data.profile));
         setPrograms(res.data.programs);
-        fetchCareerBenchmarks(res.data.programs);
 
         if (res.data.profile.requiresPasswordChange) {
           setShowForcePasswordModal(true);
@@ -723,23 +655,30 @@ const AlumniProfile = () => {
           jobTitle: res.data.profile.jobTitle || (res.data.profile.employmentHistory?.[0]?.jobTitle || ''),
           employment_form: res.data.profile.employmentForm || 'Private Sector',
           employment_stage: res.data.profile.employmentStage || 'Local',
-          timeframeToJob: res.data.profile.timeframeToJob || '1-3_months',
+          timeframeToJob: res.data.profile.timeframeToJob || 'N/A',
           salaryRange: res.data.profile.salaryRange || '20k_35k',
-          jobStability: res.data.profile.jobStability || 4,
+          jobStability: res.data.profile.jobStability ?? null,
           employmentType: res.data.profile.employmentType || 'Regular',
-          fieldRelevance: res.data.profile.fieldRelevance || 4
+          fieldRelevance: res.data.profile.fieldRelevance ?? null
         });
         setTestimonialData(res.data.profile.testimonial || '');
       } catch (err) {
-        console.error(err);
-        if (err.response && err.response.status === 401) {
+        if (controller.signal.aborted) return;
+        if (err.response?.status === 401) {
           handleLogout();
+        } else {
+          setProfileError(true);
         }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
+    fetchProfile();
+    return () => controller.abort();
+  }, [profileRevision]);
 
+  useEffect(() => {
+    const token = localStorage.getItem('token');
     const fetchPublicPrograms = async () => {
       try {
         const res = await axios.get(`${API_BASE_URL}/api/auth/public-programs`);
@@ -786,34 +725,17 @@ const AlumniProfile = () => {
       }
     };
 
-    fetchProfile();
     fetchPublicPrograms();
     fetchAnalytics();
     fetchLeaderboard();
   }, []);
 
-      const fetchCareerBenchmarks = async (enrolledPrograms = []) => {
-    try {
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/api/alumni/career-benchmarks`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.data && res.data.benchmarks) {
-        setCareerBenchmarks(res.data.benchmarks);
-        const list = (enrolledPrograms && enrolledPrograms.length > 0) ? enrolledPrograms : programs;
-        const latestProgram = list && list.length > 0 ? (list[0].programTaken || list[0].course) : '';
-        const targetId = resolveBenchmarkForProgram(latestProgram, res.data.benchmarks);
-        if (targetId) {
-          setSelectedTargetRole(targetId);
-          fetchCareerMatch(targetId);
-        }
-      }
-    } catch (err) {
-      console.warn('Could not load benchmarks:', err.message);
-    }
-  };
-
-    const fetchCareerMatch = async (targetId = null, customTitle = null) => {
+  const fetchCareerMatch = useCallback(async (targetId = null, customTitle = null) => {
+    careerRequest.current?.abort();
+    const controller = new AbortController();
+    careerRequest.current = controller;
+    lastCareerRequest.current = [targetId, customTitle];
+    setCareerError('');
     try {
       setCareerMatchLoading(true);
       const token = localStorage.getItem('token');
@@ -822,26 +744,54 @@ const AlumniProfile = () => {
         payload.target_career_title = customTitle;
       } else if (targetId) {
         payload.target_career_id = targetId;
-      } else if (selectedTargetRole) {
-        payload.target_career_id = selectedTargetRole;
       }
 
       const res = await axios.post(`${API_BASE_URL}/api/alumni/career-match`, payload, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` }, signal: controller.signal
       });
+      if (controller.signal.aborted) return;
       if (res.data) {
         setCareerMatchData(res.data);
-        if (res.data.target_role?.id) {
-          setSelectedTargetRole(res.data.target_role.id);
-        }
+        setSelectedTargetRole(res.data.target_role?.id || '');
       }
     } catch (err) {
-      console.error('Error fetching career match:', err.message);
-      toast.error('Unable to load career match.');
+      if (!controller.signal.aborted) setCareerError('match');
     } finally {
-      setCareerMatchLoading(false);
+      if (!controller.signal.aborted) setCareerMatchLoading(false);
     }
-  };
+  }, []);
+
+  const fetchCareerBenchmarks = useCallback(async (signal) => {
+    setCareerError('');
+    setCareerBenchmarksLoading(true);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.get(`${API_BASE_URL}/api/alumni/career-benchmarks`, {
+        headers: { Authorization: `Bearer ${token}` }, signal
+      });
+      if (signal.aborted) return;
+      if (!res.data?.benchmarks?.length) throw new Error('No career benchmarks returned');
+      setCareerBenchmarks(res.data.benchmarks);
+      await fetchCareerMatch();
+    } catch (err) {
+      if (!signal.aborted) setCareerError('benchmarks');
+    } finally {
+      if (!signal.aborted) setCareerBenchmarksLoading(false);
+    }
+  }, [fetchCareerMatch]);
+
+  const [careerRevision, setCareerRevision] = useState(0);
+  useEffect(() => {
+    if (activeTab !== 'skills' || loading || profileError || !hasCareerProfile) return;
+    const controller = new AbortController();
+    setCareerMatchData(null);
+    setCareerMatchLoading(false);
+    fetchCareerBenchmarks(controller.signal);
+    return () => {
+      controller.abort();
+      careerRequest.current?.abort();
+    };
+  }, [activeTab, loading, profileError, hasCareerProfile, programs, careerRevision, fetchCareerBenchmarks]);
 
   const handleLogout = () => {
         localStorage.clear();
@@ -896,21 +846,11 @@ const AlumniProfile = () => {
             toast.error('Please select a Salary Range.');
             return;
           }
-          if (!empFormData.timeframeToJob || !empFormData.timeframeToJob.trim() || empFormData.timeframeToJob === 'N/A') {
-            toast.error('Please specify your Timeframe to Job after SOP training.');
-            return;
-          }
-          if (!empFormData.jobStability || empFormData.jobStability < 1 || empFormData.jobStability > 5) {
-            toast.error('Please select your Job Stability Rating (1 to 5).');
-            return;
-          }
-          if (!empFormData.fieldRelevance || empFormData.fieldRelevance < 1 || empFormData.fieldRelevance > 5) {
-            toast.error('Please select your Field Relevance Rating (1 to 5).');
-            return;
-          }
         }
         try {
-          const res = await axios.put(`${API_BASE_URL}/api/alumni/profile`, empFormData, {
+          const { timeframeToJob, ...employment } = empFormData;
+          if (timeframeToJob && timeframeToJob !== 'N/A') employment.timeframeToJob = timeframeToJob;
+          const res = await axios.put(`${API_BASE_URL}/api/alumni/profile`, employment, {
             headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
           });
           setProfile(res.data);
@@ -1058,6 +998,7 @@ const AlumniProfile = () => {
             headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
           });
           setPrograms(prev => [...prev, res.data]);
+          setCareerMatchData(null);
           setShowProgModal(false);
           setProgFormData({
             program_name: '', year_graduated: `${currentAcademicYear - 1}-${currentAcademicYear}`, semester: '1st Semester', tesda_certification: '',
@@ -1078,6 +1019,7 @@ const AlumniProfile = () => {
             headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
           });
           setPrograms(prev => prev.filter(p => p._id !== id));
+          setCareerMatchData(null);
           toast.success('Program record removed');
         } catch (err) {
           toast.error('Error deleting program');
@@ -1098,8 +1040,8 @@ const AlumniProfile = () => {
           startDate: new Date().getFullYear().toString(),
           endDate: 'Present',
           isCurrent: true,
-          jobStability: 4,
-          fieldRelevance: 4
+          jobStability: null,
+          fieldRelevance: null
         });
         setShowHistoryModal(true);
       };
@@ -1116,8 +1058,8 @@ const AlumniProfile = () => {
           startDate: record.startDate || '',
           endDate: record.endDate || 'Present',
           isCurrent: record.isCurrent !== undefined ? record.isCurrent : true,
-          jobStability: record.jobStability || 4,
-          fieldRelevance: record.fieldRelevance || 4
+          jobStability: record.jobStability ?? null,
+          fieldRelevance: record.fieldRelevance ?? null
         });
         setShowHistoryModal(true);
       };
@@ -1142,14 +1084,6 @@ const AlumniProfile = () => {
             toast.error('Please enter the End Year / Date for past employment (e.g. 2024).');
             return;
           }
-        }
-        if (!historyFormData.jobStability || historyFormData.jobStability < 1 || historyFormData.jobStability > 5) {
-          toast.error('Please select your Job Stability Rating (1 to 5).');
-          return;
-        }
-        if (!historyFormData.fieldRelevance || historyFormData.fieldRelevance < 1 || historyFormData.fieldRelevance > 5) {
-          toast.error('Please select the Field Alignment Rating (1 to 5).');
-          return;
         }
 
         try {
@@ -1195,10 +1129,20 @@ const AlumniProfile = () => {
         }
       };
 
-      if (loading && !profile) {
+      if (loading) {
         return <div className="d-flex justify-content-center align-items-center min-vh-100">
           <div className="spinner-border text-primary" role="status"><span className="visually-hidden">Loading...</span></div>
         </div>;
+      }
+
+      if (profileError) {
+        return <main className="container py-5">
+          <section className="alert alert-warning" role="alert">
+            <h1 className="h5">Your alumni profile couldn’t load</h1>
+            <p>Check your connection and try again.</p>
+            <button type="button" className="btn btn-outline-dark btn-sm" onClick={() => setProfileRevision(value => value + 1)}>Retry profile</button>
+          </section>
+        </main>;
       }
 
       return (
@@ -1239,7 +1183,6 @@ const AlumniProfile = () => {
                   className={`btn btn-sm rounded-pill fw-bold px-2.5 px-sm-4 py-2 ${activeTab === 'skills' ? 'btn-nav-dark-red shadow' : 'btn-light text-muted border-0'}`}
                   onClick={() => {
                     setActiveTab('skills');
-                    if (!careerMatchData) fetchCareerMatch();
                   }}
                   style={{ whiteSpace: 'nowrap' }}
                 >
@@ -1455,7 +1398,6 @@ const AlumniProfile = () => {
                               type="button"
                               onClick={() => {
                                 setActiveTab('skills');
-                                if (!careerMatchData) fetchCareerMatch();
                               }}
                               className="btn btn-sm btn-outline-danger w-100 rounded-pill fw-bold py-1.5 mt-2 d-flex align-items-center justify-content-center gap-1.5 shadow-xs"
                               style={{ fontSize: '0.78rem' }}
@@ -1465,7 +1407,7 @@ const AlumniProfile = () => {
                               <i className="bi bi-arrow-right"></i>
                             </button>
                           </>
-                        ) : mlError ? (
+                        ) : mlError || analytics?.scoreSource === 'unavailable' ? (
                           <div className="text-center py-3 text-danger small border border-danger border-dashed rounded-3 bg-danger bg-opacity-10">
                             <i className="bi bi-exclamation-triangle-fill d-block mb-1 fs-5"></i>
                             Analytics Engine Offline
@@ -1512,7 +1454,7 @@ const AlumniProfile = () => {
                                     <span className="text-muted small">None</span>
                                   )}
                                 </td>
-                                <td><strong className="text-secondary small">{program.yearGraduated} {program.semester && program.semester !== 'N/A' ? `(${program.semester})` : ''}</strong></td>
+                                <td><strong className="text-secondary small">{program.yearGraduated || 'Year not reported'} {program.semester && program.semester !== 'N/A' ? `(${program.semester})` : ''}</strong></td>
                                 <td>
                                   <span className="badge text-white py-1 px-2.5 d-inline-flex align-items-center fw-bold" style={{ backgroundColor: '#dc2626' }}>
                                     <i className="bi bi-star-fill me-1.5" style={{ color: '#fef08a' }}></i>
@@ -1541,7 +1483,7 @@ const AlumniProfile = () => {
                           <div key={program._id} className="p-3 rounded-3 border bg-light shadow-2xs d-flex flex-column gap-2">
                             <div className="d-flex justify-content-between align-items-start gap-2">
                               <span className="fw-bold text-dark small">{program.programTaken}</span>
-                              <span className="badge bg-secondary bg-opacity-25 text-dark border small">{program.yearGraduated} {program.semester && program.semester !== 'N/A' ? `(${program.semester})` : ''}</span>
+                              <span className="badge bg-secondary bg-opacity-25 text-dark border small">{program.yearGraduated || 'Year not reported'} {program.semester && program.semester !== 'N/A' ? `(${program.semester})` : ''}</span>
                             </div>
                             <div className="d-flex justify-content-between align-items-center pt-1 border-top flex-wrap gap-2">
                               <div className="d-flex align-items-center gap-2 flex-wrap">
@@ -1722,7 +1664,9 @@ const AlumniProfile = () => {
                             Dynamic Employability Rating
                           </h5>
                         </div>
-                        <p className="text-white text-opacity-75 mb-0 small ms-5 ps-1">Powered by Random Forest Multi-Criteria Predictive Engine</p>
+                        <p className="text-white text-opacity-75 mb-0 small ms-5 ps-1">
+                          {(!mlError && HIRABILITY_SCORE_LABELS[analytics?.scoreSource]) || 'Based on program tracer outcomes and recorded training'}
+                        </p>
                       </div>
 
                       <div className="p-4 bg-white text-center">
@@ -1731,12 +1675,12 @@ const AlumniProfile = () => {
                             <div className="spinner-border text-primary mb-3" style={{ width: '3rem', height: '3rem' }} role="status"></div>
                             <div className="text-muted fw-medium fs-5">Analyzing credentials...</div>
                           </div>
-                        ) : mlError ? (
+                        ) : mlError || analytics?.scoreSource === 'unavailable' ? (
                           <div className="py-4 text-danger">
                             <i className="bi bi-exclamation-triangle-fill mb-2 fs-1 d-block"></i>
                             <div className="fw-medium fs-5">Analytics Engine Offline</div>
                           </div>
-                        ) : analytics && analytics.employabilityRate !== undefined ? (
+                        ) : analytics?.employabilityRate != null ? (
                           <div className="row g-4 align-items-center">
                             <div className="col-md-5 border-end">
                               <div className="d-flex flex-column align-items-center">
@@ -1753,23 +1697,11 @@ const AlumniProfile = () => {
                                     />
                                   </svg>
                                   <h1 className={`fw-bolder m-0 position-absolute ${analytics.employabilityRate >= 75 ? 'text-success' : analytics.employabilityRate >= 50 ? 'text-warning' : 'text-danger'}`} style={{ fontSize: '2.5rem' }}>
-                                    {analytics.employabilityRate}%
+                                    {analytics.employabilityRate}
                                   </h1>
                                 </div>
-                                <h4 className={`fw-bold mb-1 ${analytics.employabilityRate >= 75 ? 'text-success' : analytics.employabilityRate >= 50 ? 'text-warning' : 'text-danger'}`}>
-                                  {analytics.employabilityRate >= 75 ? 'Highly Hirable' : analytics.employabilityRate >= 50 ? 'Market Ready' : 'Needs Upskilling'}
-                                </h4>
-                                <span className="badge bg-secondary bg-opacity-10 text-secondary border mt-1 px-3 py-2 rounded-pill">PTEI Algorithm Score</span>
 
-                                <div className="mt-3 px-3 text-center text-muted" style={{ fontSize: '0.7rem', lineHeight: '1.4' }}>
-                                  {analytics.employabilityRate >= 75 ? (
-                                    <span><i className="bi bi-info-circle me-2"></i>Exceeds baseline PQF requirements via multi-disciplinary skilling.</span>
-                                  ) : analytics.employabilityRate >= 50 ? (
-                                    <span><i className="bi bi-info-circle me-2"></i>Officially aligned with <strong>Philippine Qualifications Framework (PQF) Level 2</strong>. Certified for entry-level employment.</span>
-                                  ) : (
-                                    <span><i className="bi bi-info-circle me-2"></i>Lacks formal PQF-aligned certification required by standard industry employers.</span>
-                                  )}
-                                </div>
+                                <p className="small text-muted mt-2">A comparison score based on available tracer data and program history.</p>
                               </div>
                             </div>
 
@@ -1785,7 +1717,7 @@ const AlumniProfile = () => {
                                           <button className="accordion-button collapsed bg-transparent shadow-none fw-bold text-dark ps-4 py-3" type="button" data-bs-toggle="collapse" data-bs-target={`#collapseAction${i}`} aria-expanded="false" aria-controls={`collapseAction${i}`} style={{ border: 'none' }}>
                                             <div className="d-flex justify-content-between align-items-center w-100 pe-2">
                                               <span className="pe-3"><i className="bi bi-check2-circle text-primary me-2"></i>Action Step {i + 1}</span>
-                                              <span className="badge bg-primary text-white shadow-sm" style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>{rec.boost} Boost</span>
+                                              {rec.boost && <span className="badge bg-primary text-white shadow-sm" style={{ fontSize: '0.75rem' }}>{rec.boost}</span>}
                                             </div>
                                           </button>
                                         </h2>
@@ -1831,20 +1763,29 @@ const AlumniProfile = () => {
             )}
 
             {activeTab === 'skills' && (
+              !hasCareerProfile || careerMatchData?.status === 'insufficient_profile' ? (
+                <section className="card glass-card animate-fade-up shadow-sm border-0 p-4 bg-white">
+                  <h4 className="fw-bold text-dark mb-2"><i className="bi bi-compass text-danger me-2" aria-hidden="true"></i>Career Alignment &amp; Skill Guide</h4>
+                  <p className="text-secondary mb-3">Add a completed program to see career matches.</p>
+                  <div>
+                    <button type="button" className="btn btn-primary btn-sm fw-semibold rounded-3 px-3" onClick={() => {
+                      setActiveTab('profile');
+                      setShowProgModal(true);
+                    }}>Add program</button>
+                  </div>
+                </section>
+              ) : careerBenchmarksLoading || careerError === 'benchmarks' ? (
+                <section className="card glass-card shadow-sm p-4 bg-white">
+                  <h4 className="fw-bold text-dark">Career Alignment &amp; Skill Guide</h4>
+                  {careerBenchmarksLoading ? <p role="status" className="mb-0">Loading career pathways…</p> : (
+                    <div role="alert">
+                      <p>The career pathways couldn’t load.</p>
+                      <button type="button" className="btn btn-outline-dark btn-sm" onClick={() => setCareerRevision(value => value + 1)}>Retry career pathways</button>
+                    </div>
+                  )}
+                </section>
+              ) : (
           <div className="animate-fade-up">
-            {/* Onboarding Notice for users with 0 programs */}
-            {programs.length === 0 && (
-              <div className="alert alert-light border rounded-3 shadow-xs p-3 mb-4 d-flex align-items-center gap-3" style={{ background: '#ffffff', borderColor: '#e2e8f0' }}>
-                <div className="rounded-circle p-2 d-flex align-items-center justify-content-center flex-shrink-0" style={{ background: '#fef3c7', color: '#b45309', width: '38px', height: '38px' }}>
-                  <i className="bi bi-info-circle-fill fs-5"></i>
-                </div>
-                <div className="small text-secondary">
-                  <strong className="text-dark d-block mb-0.5">No completed courses registered yet</strong>
-                  To view your personalized skill match, add your completed course under the <strong>My Profile</strong> tab. You can also explore career requirements using the controls below.
-                </div>
-              </div>
-            )}
-
             {/* Clean Career Selector Hero Card */}
             <div className="card shadow-sm border-0 p-4 mb-4 bg-white" style={{ borderRadius: '16px', border: '1px solid #e2e8f0' }}>
               <div className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-3">
@@ -1874,61 +1815,62 @@ const AlumniProfile = () => {
                 <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                   <div className="d-flex align-items-center flex-wrap gap-2">
                     <i className="bi bi-mortarboard-fill text-danger fs-5"></i>
-                    <span className="small fw-bold text-dark">Your Recorded Training:</span>
-                    {programs?.length > 0 ? (
-                      <div className="d-flex flex-wrap gap-1.5">
-                        {programs.map((p, idx) => (
-                          <span key={idx} className="badge bg-white text-dark border px-2.5 py-1 rounded-pill small fw-semibold">
-                            {p.programTaken}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-muted small fst-italic">No courses recorded yet (Go to My Profile to register)</span>
-                    )}
+                    <span className="small fw-bold text-dark">Completed training used</span>
+                    {(careerMatchData?.user_programs || []).map(name => (
+                      <span key={name} className="badge bg-white text-dark border px-2.5 py-1 rounded-pill small fw-semibold">{name}</span>
+                    ))}
                   </div>
                 </div>
 
-                {programs?.length > 0 && careerMatchData?.recommended_aligned_careers?.length > 0 && (
-                  <div className="d-flex flex-wrap align-items-center gap-2 pt-2 border-top" style={{ borderColor: '#e2e8f0' }}>
-                    <span className="small fw-bold text-secondary" style={{ fontSize: '0.78rem' }}>
-                      <i className="bi bi-stars text-warning me-1"></i>Direct Career Matches For Your Course:
-                    </span>
-                    <div className="d-flex flex-wrap gap-1.5">
-                      {careerMatchData.recommended_aligned_careers.map((rec) => (
-                        <button
-                          key={rec.id}
-                          type="button"
-                          className="btn btn-sm py-1 px-2.5 rounded-pill fw-semibold shadow-2xs d-inline-flex align-items-center gap-1.5"
-                          style={{
-                            fontSize: '0.75rem',
-                            backgroundColor: selectedTargetRole === rec.id ? '#7f1d1d' : '#ffffff',
-                            color: selectedTargetRole === rec.id ? '#ffffff' : '#7f1d1d',
-                            border: '1px solid #7f1d1d'
-                          }}
-                          onClick={() => {
-                            setSelectedTargetRole(rec.id);
-                            setCareerCustomQuery('');
-                            fetchCareerMatch(rec.id);
-                          }}
-                        >
-                          <i className={`bi ${selectedTargetRole === rec.id ? 'bi-check-circle-fill' : 'bi-arrow-right-circle'}`}></i>
-                          <span>{rec.title}</span>
-                          <span className={`badge rounded-pill ${selectedTargetRole === rec.id ? 'bg-white text-danger' : 'bg-danger text-white'}`} style={{ fontSize: '0.65rem' }}>
-                            {rec.match_score}%
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                {featuredPathway && (
+                  <CareerPathwaySummary
+                    pathway={featuredPathway}
+                    isSelected={selectedTargetRole === featuredPathway.role.id}
+                    onSelect={() => {
+                      setCareerCustomQuery('');
+                      fetchCareerMatch(featuredPathway.role.id);
+                    }}
+                  />
                 )}
+
+                {[
+                  ['Direct Curricular Match', 'Direct curriculum matches'],
+                  ['Allied Transferable', 'Explore related careers']
+                ].map(([type, label]) => {
+                  const matches = (careerMatchData?.recommended_aligned_careers || [])
+                    .filter(role => role.match_type === type && role.id !== featuredPathway?.role.id);
+                  if (!matches.length) return null;
+                  return (
+                    <div key={type} className="d-flex flex-wrap align-items-center gap-2 py-2 border-top">
+                      <span className="small fw-bold text-secondary">{label}</span>
+                      <div className="d-flex flex-wrap gap-2">
+                        {matches.map(role => (
+                          <button
+                            key={role.id}
+                            type="button"
+                            className={`btn btn-sm rounded-pill fw-semibold d-inline-flex align-items-center gap-2 ${selectedTargetRole === role.id ? 'btn-danger' : 'btn-outline-danger'}`}
+                            aria-pressed={selectedTargetRole === role.id}
+                            onClick={() => {
+                              setCareerCustomQuery('');
+                              fetchCareerMatch(role.id);
+                            }}
+                          >
+                            <span>{role.title}</span>
+                            <span className="small">{role.match_score} pts</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Career Track Selector & Search Input */}
               <div className="row g-2.5 align-items-center pt-3 border-top" style={{ borderColor: '#f1f5f9' }}>
                 <div className="col-lg-6 col-12">
-                  <label className="text-dark small fw-semibold mb-1 d-block">Select Career Track:</label>
+                  <label htmlFor="career-track" className="text-dark small fw-semibold mb-1 d-block">Select career track</label>
                   <select
+                    id="career-track"
                     className="form-select form-select-sm text-dark bg-white"
                     value={selectedTargetRole}
                     onChange={(e) => {
@@ -1938,6 +1880,7 @@ const AlumniProfile = () => {
                     }}
                     style={{ border: '1.5px solid #cbd5e1', borderRadius: '8px', fontSize: '0.86rem', padding: '0.45rem 0.75rem' }}
                   >
+                    <option value="" disabled>Choose a career track</option>
                     {careerBenchmarks.map(b => (
                       <option key={b.id} value={b.id}>
                         {b.title} ({b.category})
@@ -1946,9 +1889,10 @@ const AlumniProfile = () => {
                   </select>
                 </div>
                 <div className="col-lg-6 col-12">
-                  <label className="text-dark small fw-semibold mb-1 d-block">Or Search A Job Title:</label>
+                  <label htmlFor="career-search" className="text-dark small fw-semibold mb-1 d-block">Search for a job title</label>
                   <div className="input-group input-group-sm">
                     <input
+                      id="career-search"
                       type="text"
                       list="sop-career-job-datalist"
                       className="form-control"
@@ -1988,6 +1932,16 @@ const AlumniProfile = () => {
                 <h6 className="fw-bold text-dark mb-1">Checking Skill Alignment...</h6>
                 <p className="text-muted small mb-0">Comparing your course training with industry requirements.</p>
               </div>
+            ) : careerError === 'match' ? (
+              <div role="alert" className="alert alert-warning">
+                <p>The career match couldn’t load.</p>
+                <button type="button" className="btn btn-outline-dark btn-sm" onClick={() => fetchCareerMatch(...lastCareerRequest.current)}>Retry career match</button>
+              </div>
+            ) : careerMatchData?.status === 'no_matching_careers' ? (
+              <section className="card shadow-sm border-0 p-4 bg-white" role="status">
+                <h5 className="fw-bold text-dark mb-2">No matching careers found</h5>
+                <p className="text-secondary mb-0">Choose a career track or search for a job title to see the skills it requires.</p>
+              </section>
             ) : careerMatchData ? (
               <>
                 {/* Metric Cards Row */}
@@ -1998,23 +1952,31 @@ const AlumniProfile = () => {
                       <div className="text-uppercase text-muted fw-bold small mb-2" style={{ fontSize: '0.72rem', letterSpacing: '0.04em' }}>
                         Course-to-Career Match
                       </div>
-                      <div className="d-flex align-items-baseline gap-2 mb-2">
-                        <span className="display-5 fw-bold" style={{ color: careerMatchData.badge_color || '#15803d', lineHeight: 1 }}>
-                          {careerMatchData.match_percentage}%
-                        </span>
-                        <span className="text-muted small fw-medium">Relevance</span>
-                      </div>
-                      <div className="progress mb-3" style={{ height: '7px', backgroundColor: '#f1f5f9', borderRadius: '4px' }}>
-                        <div
-                          className="progress-bar"
-                          role="progressbar"
-                          style={{
-                            width: `${careerMatchData.match_percentage}%`,
-                            backgroundColor: careerMatchData.badge_color || '#15803d',
-                            borderRadius: '4px'
-                          }}
-                        ></div>
-                      </div>
+                      {careerMatchData.match_percentage > 0 && (
+                        <>
+                          <div className="d-flex align-items-baseline gap-2 mb-2">
+                            <span className="display-5 fw-bold" style={{ color: careerMatchData.badge_color || '#15803d', lineHeight: 1 }}>
+                              {careerMatchData.match_percentage} pts
+                            </span>
+                            <span className="text-muted small fw-medium">Rule-based alignment</span>
+                          </div>
+                          <div className="progress mb-3" style={{ height: '7px', backgroundColor: '#f1f5f9', borderRadius: '4px' }}>
+                            <div
+                              className="progress-bar"
+                              role="progressbar"
+                              aria-label="Rule-based career alignment score"
+                              aria-valuenow={careerMatchData.match_percentage}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              style={{
+                                width: `${careerMatchData.match_percentage}%`,
+                                backgroundColor: careerMatchData.badge_color || '#15803d',
+                                borderRadius: '4px'
+                              }}
+                            ></div>
+                          </div>
+                        </>
+                      )}
                       <div className="mt-auto">
                         <div className="fw-semibold small" style={{ color: careerMatchData.badge_color || '#15803d' }}>
                           {careerMatchData.tier_badge}
@@ -2037,7 +1999,7 @@ const AlumniProfile = () => {
                           {careerMatchData.acquired_count}
                         </span>
                         <span className="fs-5 text-muted">/ {careerMatchData.total_competencies}</span>
-                        <span className="text-muted small ms-1">Skills Covered</span>
+                        <span className="text-muted small ms-1">With matching evidence</span>
                       </div>
                       <div className="d-flex gap-1.5 mb-3">
                         {Array.from({ length: careerMatchData.total_competencies || 6 }).map((_, i) => (
@@ -2055,7 +2017,7 @@ const AlumniProfile = () => {
                       <div className="mt-auto">
                         <div className="d-flex justify-content-between small">
                           <span className="d-inline-flex align-items-center gap-1 text-success fw-bold">
-                            <i className="bi bi-check-circle-fill"></i> {careerMatchData.acquired_count} In Training
+                            <i className="bi bi-check-circle-fill"></i> {careerMatchData.acquired_count} Matched
                           </span>
                           <span className="d-inline-flex align-items-center gap-1 text-secondary fw-semibold">
                             <i className="bi bi-circle"></i> {careerMatchData.skill_gaps?.length || 0} To Practice
@@ -2107,15 +2069,15 @@ const AlumniProfile = () => {
                       <div className="border-bottom pb-2 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
                         <h6 className="fw-bold text-dark m-0 d-flex align-items-center gap-2">
                           <i className="bi bi-check2-circle text-success fs-5"></i>
-                          Skills Covered in Your Training ({careerMatchData.acquired_count})
+                          Competency Matches ({careerMatchData.acquired_count})
                         </h6>
-                        {careerMatchData.acquired_count > 0 && (
+                        {resumeSkills.length > 0 && (
                           <button
                             type="button"
                             onClick={handleExportSkillsToResume}
                             className="btn btn-outline-success btn-sm py-1 px-2.5 rounded-2 fw-semibold d-inline-flex align-items-center gap-1.5 shadow-2xs"
                             style={{ fontSize: '0.75rem' }}
-                            title="Insert verified skills into your ATS Resume"
+                            title="Copy curriculum and self-reported skills for review"
                           >
                             <i className="bi bi-file-earmark-check"></i>
                             <span>Copy to ATS Resume</span>
@@ -2124,12 +2086,12 @@ const AlumniProfile = () => {
                       </div>
                       <div className="d-flex align-items-center gap-1.5 mb-3 text-muted" style={{ fontSize: '0.74rem' }}>
                         <i className="bi bi-shield-check text-success"></i>
-                        <span>Basis: Audited against official <strong>EARIST SOP Curricular Competency Framework</strong> &amp; <strong>TESDA TR</strong> standards.</span>
+                        <span>Check the evidence label for each competency. Text similarity suggests possible overlap.</span>
                       </div>
                       {careerMatchData.acquired_competencies && careerMatchData.acquired_competencies.length > 0 ? (
                         <div className="d-flex flex-column gap-2">
                           {careerMatchData.acquired_competencies.map((comp, idx) => {
-                            const isDirect = comp.tier === 'Direct Match' || comp.affinity_score >= 60;
+                            const isDirect = comp.evidence_source === 'curriculum';
                             return (
                               <div
                                 key={idx}
@@ -2152,7 +2114,7 @@ const AlumniProfile = () => {
                                     border: isDirect ? '1px solid rgba(21, 128, 61, 0.2)' : '1px solid rgba(180, 83, 9, 0.2)'
                                   }}
                                 >
-                                  {isDirect ? 'Curricular Core Unit' : 'Transferable Competency'}
+                                  {comp.tier_badge}
                                 </span>
                               </div>
                             );
@@ -2161,9 +2123,9 @@ const AlumniProfile = () => {
                       ) : (
                         <div className="p-4 text-center rounded-3 border bg-light" style={{ borderColor: '#e2e8f0' }}>
                           <i className="bi bi-info-circle text-secondary fs-3 d-block mb-2"></i>
-                          <span className="fw-bold text-dark d-block mb-1">0 Overlapping Skills for This Track</span>
+                          <span className="fw-bold text-dark d-block mb-1">No competency matches</span>
                           <p className="text-muted small mb-3" style={{ fontSize: '0.8rem', maxWidth: '360px', margin: '0 auto' }}>
-                            Your recorded coursework focuses on a different trade specialization. Check the <strong>Additional Skills to Practice</strong> column on the right for the full curriculum.
+                            This profile has no matching competency evidence for this role. Review the listed skills to see what the role calls for.
                           </p>
                           {careerMatchData.recommended_aligned_careers?.length > 0 && (
                             <button
@@ -2210,20 +2172,21 @@ const AlumniProfile = () => {
                                   boxShadow: isExpanded ? '0 4px 12px rgba(127, 29, 29, 0.08)' : 'none'
                                 }}
                               >
-                                <div
-                                  className="p-2.5 d-flex justify-content-between align-items-center"
+                                <button
+                                  type="button"
+                                  className="w-100 p-2.5 d-flex justify-content-between align-items-center text-start border-0 bg-transparent rounded-3"
+                                  aria-expanded={isExpanded}
                                   onClick={() => setExpandedSkillIdx(isExpanded ? null : idx)}
-                                  style={{ cursor: 'pointer' }}
                                 >
-                                  <div className="d-flex align-items-center gap-2">
-                                    <i className="bi bi-dash-circle text-secondary fs-6"></i>
+                                  <span className="d-flex align-items-center gap-2">
+                                    <i className="bi bi-dash-circle text-secondary fs-6" aria-hidden="true"></i>
                                     <span className="small fw-semibold text-dark">{gap.competency}</span>
-                                  </div>
-                                  <div className="d-flex align-items-center gap-1.5 text-muted small" style={{ fontSize: '0.72rem' }}>
+                                  </span>
+                                  <span className="d-flex align-items-center gap-1.5 text-muted small" style={{ fontSize: '0.72rem' }}>
                                     <span className="d-none d-sm-inline fw-semibold text-danger">{isExpanded ? 'Close Guide' : 'How to learn'}</span>
-                                    <i className={`bi bi-chevron-${isExpanded ? 'up' : 'down'}`}></i>
-                                  </div>
-                                </div>
+                                    <i className={`bi bi-chevron-${isExpanded ? 'up' : 'down'}`} aria-hidden="true"></i>
+                                  </span>
+                                </button>
 
                                 {isExpanded && (
                                   <div className="p-3 border-top bg-light rounded-bottom-3" style={{ borderColor: '#f1f5f9', fontSize: '0.82rem' }}>
@@ -2299,7 +2262,7 @@ const AlumniProfile = () => {
                     <h5 className="fw-bold text-dark m-0">How to Acquire Missing Skills &amp; Compete in the Job Market</h5>
                   </div>
                   <p className="text-muted small mb-3.5" style={{ maxWidth: '720px' }}>
-                    Industry employers prioritize candidates who prove hands-on mastery. Choose any of these 3 verified pathways to bridge your skill gap and become job-ready:
+                    Explore these training and practice options for the listed competency gaps.
                   </p>
 
                   <div className="row g-3">
@@ -2392,17 +2355,18 @@ const AlumniProfile = () => {
                 </div>
 
                 {/* Transferable Career Pathways */}
-                {careerMatchData.alternative_pathways && careerMatchData.alternative_pathways.length > 0 && (
+                {alternativePathways.length > 0 && (
                   <div className="card shadow-sm border-0 p-4 bg-white mb-4" style={{ borderRadius: '16px', border: '1px solid #e2e8f0' }}>
                     <h6 className="fw-bold text-dark mb-3 d-flex align-items-center gap-2">
                       <i className="bi bi-arrow-repeat text-secondary fs-5"></i>
-                      Other Careers Where Your Skills Apply
+                      Other careers to explore
                     </h6>
                     <div className="row g-3">
-                      {careerMatchData.alternative_pathways.map((alt, idx) => (
-                        <div key={idx} className="col-md-4 col-12">
-                          <div
-                            className="p-3 rounded-3 border h-100 d-flex flex-column justify-content-between"
+                      {alternativePathways.map(alt => (
+                        <div key={alt.id} className="col-md-4 col-12">
+                          <button
+                            type="button"
+                            className="btn text-start w-100 p-3 rounded-3 border h-100 d-flex flex-column justify-content-between align-items-stretch"
                             style={{ background: '#f8fafc', borderColor: '#e2e8f0', cursor: 'pointer', transition: 'all 0.15s ease' }}
                             onClick={() => {
                               setSelectedTargetRole(alt.id);
@@ -2415,7 +2379,7 @@ const AlumniProfile = () => {
                             <div>
                               <div className="d-flex justify-content-between align-items-center mb-1">
                                 <span className="small text-secondary fw-semibold" style={{ fontSize: '0.72rem' }}>{alt.category}</span>
-                                <span className="fw-bold small" style={{ color: '#7f1d1d' }}>{alt.match_score}% Fit</span>
+                                <span className="fw-bold small" style={{ color: '#7f1d1d' }}>{alt.match_score} pts</span>
                               </div>
                               <div className="fw-bold text-dark small mb-1">{alt.title}</div>
                               <div className="text-muted small" style={{ fontSize: '0.72rem' }}>Track: {alt.sop_track}</div>
@@ -2423,7 +2387,7 @@ const AlumniProfile = () => {
                             <div className="small fw-semibold text-end mt-2" style={{ fontSize: '0.75rem', color: '#7f1d1d' }}>
                               View Details <i className="bi bi-arrow-right"></i>
                             </div>
-                          </div>
+                          </button>
                         </div>
                       ))}
                     </div>
@@ -2466,11 +2430,11 @@ const AlumniProfile = () => {
                             </div>
                             <div className="d-flex justify-content-between py-2 border-bottom small">
                               <span className="text-muted">Raw Cosine Similarity (cos θ):</span>
-                              <strong className="text-dark font-monospace">{careerMatchData.raw_cosine_similarity ?? (careerMatchData.match_percentage / 100).toFixed(4)}</strong>
+                              <strong className="text-dark font-monospace">{careerMatchData.raw_cosine_similarity ?? '—'}</strong>
                             </div>
                             <div className="d-flex justify-content-between py-2 border-bottom small">
-                              <span className="text-muted">Calibrated Alignment Score:</span>
-                              <strong className="text-success font-monospace">{careerMatchData.match_percentage}%</strong>
+                              <span className="text-muted">Rule-based alignment score</span>
+                              <strong className="text-success font-monospace">{careerMatchData.match_percentage} pts</strong>
                             </div>
                             <div className="d-flex justify-content-between py-2 small">
                               <span className="text-muted">Embedding Space:</span>
@@ -2482,26 +2446,24 @@ const AlumniProfile = () => {
                         <div className="col-md-6 col-12">
                           <div className="p-3 bg-white rounded-3 border h-100 shadow-2xs">
                             <h6 className="fw-bold text-dark small mb-2 d-flex align-items-center gap-2">
-                              <i className="bi bi-calculator text-danger"></i> Mathematical Formulation &amp; Weights
+                              <i className="bi bi-calculator text-danger"></i> How the alignment score works
                             </h6>
-                            <div className="small text-secondary mb-3" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
-                              <code>Alignment = 0.50 &times; Cosine(v_alumni, v_benchmark) + 0.50 &times; Weighted_Competencies</code>
-                            <div className="text-muted mt-1" style={{ fontSize: '0.72rem' }}>
-                              Semantic Thresholds: &lt;0.25 (Uncorrelated noise), 0.38&ndash;0.59 (Transferable foundational), &ge;0.60 (Direct core match).
-                            </div>
-                            </div>
-                            <div className="d-flex justify-content-between py-2 border-bottom small">
-                              <span className="text-muted">Role Semantic Weight:</span>
-                              <span className="fw-semibold text-dark">60%</span>
-                            </div>
-                            <div className="d-flex justify-content-between py-2 border-bottom small">
-                              <span className="text-muted">Competency Coverage Weight:</span>
-                              <span className="fw-semibold text-dark">40%</span>
-                            </div>
-                            <div className="d-flex justify-content-between py-2 small">
-                              <span className="text-muted">Verification Status:</span>
-                              <span className="text-success fw-bold"><i className="bi bi-shield-check me-1"></i>Validated K-Fold Metric</span>
-                            </div>
+                            <p className="small text-secondary">
+                              The scoring rules use competency evidence, course relationship, and any matching recorded certification.
+                              Strong matches get full weight and transferable matches get half weight. Role cosine similarity is shown separately.
+                            </p>
+                            <dl className="row g-2 small mb-0">
+                              <dt className="col-9">Mapped curriculum matches</dt>
+                              <dd className="col-3 text-end mb-0">{careerMatchData.formula_breakdown?.curriculum_matches ?? '—'}</dd>
+                              <dt className="col-9">Self-reported matches</dt>
+                              <dd className="col-3 text-end mb-0">{careerMatchData.formula_breakdown?.self_reported_matches ?? '—'}</dd>
+                              <dt className="col-9">Strong text-similarity matches</dt>
+                              <dd className="col-3 text-end mb-0">{careerMatchData.formula_breakdown?.semantic_matches ?? '—'}</dd>
+                              <dt className="col-9">Transferable matches</dt>
+                              <dd className="col-3 text-end mb-0">{careerMatchData.formula_breakdown?.foundational_matches ?? '—'}</dd>
+                              <dt className="col-9">Certification points added</dt>
+                              <dd className="col-3 text-end mb-0">{careerMatchData.formula_breakdown?.tesda_bonus_points ?? '—'}</dd>
+                            </dl>
                           </div>
                         </div>
                       </div>
@@ -2511,6 +2473,7 @@ const AlumniProfile = () => {
               </>
             ) : null}
           </div>
+              )
         )}
 
         {activeTab === 'leaderboard' && (
@@ -2538,24 +2501,19 @@ const AlumniProfile = () => {
                                   <div>
                                     <span className="fw-bold text-dark d-block">{item.program_name}</span>
                                     <div className="d-flex align-items-center gap-1.5 mt-0.5 flex-wrap">
-                                      <span className={`badge ${tier.badgeClass}`} style={{ fontSize: '0.68rem' }}>{item.tier_badge || tier.adviceBadge}</span>
+                                      <span className={`badge ${tier.badgeClass}`} style={{ fontSize: '0.68rem' }}>{item.tier_badge}</span>
+                                      <ProgramImpactCohortBadge program={item} />
                                       {item.catalog_status === 'historical' && (
                                         <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style={{ fontSize: '0.65rem' }}>Historical</span>
                                       )}
                                       {item.catalog_status === 'legacy_unregistered' && (
                                         <span className="badge bg-secondary-subtle text-secondary border" style={{ fontSize: '0.65rem' }}>Legacy Track</span>
                                       )}
-                                      {item.emp_delta !== undefined && (
-                                        <span className={`badge ${item.emp_delta >= 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'}`} style={{ fontSize: '0.68rem' }}>
-                                          <i className={`bi ${item.emp_delta >= 0 ? 'bi-arrow-up-right' : 'bi-arrow-down-right'} me-0.5`}></i>
-                                          {item.emp_delta >= 0 ? `+${item.emp_delta}%` : `${item.emp_delta}%`} vs Avg
-                                        </span>
-                                      )}
                                     </div>
                                   </div>
                                 </div>
-                                <div className="text-end d-none d-sm-block">
-                                  <span className={`badge ${tier.pillClass} px-3 py-2 rounded-pill shadow-sm`}>
+                                <div className="text-end">
+                                  <span className={`badge ${tier.badgeClass} px-3 py-2 rounded-pill shadow-sm`}>
                                     MCPII: {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score}
                                   </span>
                                 </div>
@@ -2572,7 +2530,7 @@ const AlumniProfile = () => {
                                         <i className="bi bi-graph-up-arrow text-primary me-2"></i>Program Tracer Stats
                                       </h6>
                                       <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
-                                        <span className="text-muted">Total Graduates</span>
+                                        <span className="text-muted">Completed program records</span>
                                         <span className="fw-bold text-dark">{item.total_takers}</span>
                                       </div>
                                       <div className="d-flex justify-content-between align-items-center mb-2.5 pb-2 border-bottom border-light small">
@@ -2595,11 +2553,11 @@ const AlumniProfile = () => {
                                       <div className="d-flex justify-content-between align-items-center mb-1">
                                         <span className="small fw-bold text-dark"><i className="bi bi-lightning-charge-fill text-warning me-2"></i>Hiring Velocity</span>
                                         <span className="badge bg-success-subtle text-success small py-0.5">
-                                          {item.fast_hired_pct ? `${item.fast_hired_pct}% in <3 mos` : 'Active'}
+                                          {item.fast_hired_pct ?? 0}% in &lt;3 mos
                                         </span>
                                       </div>
                                       <div className="text-muted" style={{ fontSize: '0.75rem', lineHeight: '1.4' }}>
-                                        {item.fast_hired_count ? `${item.fast_hired_count} alumni hired in <3 mos` : 'Accelerated transition into technical roles'}
+                                        {item.fast_hired_count ?? 0} program records report finding work within three months.
                                       </div>
                                     </div>
                                   </div>
@@ -2607,64 +2565,15 @@ const AlumniProfile = () => {
 
                                 <div className="col-md-8">
                                   <div className="bg-white p-3.5 p-md-4 rounded-4 shadow-sm border h-100 text-start">
-                                    <div className="d-flex justify-content-between align-items-center mb-3">
-                                      <h6 className="fw-bold text-dark m-0 small text-uppercase d-flex align-items-center gap-2">
-                                        <i className="bi bi-person-check-fill text-primary me-2"></i>Alumni Employment Insights & Advice
-                                      </h6>
-                                      <span className="badge bg-primary-subtle text-primary small py-1 px-2.5 rounded-pill">
-                                        Empirical Tracer Analysis
-                                      </span>
-                                    </div>
-
-                                    <div className="p-3 rounded-3 mb-2.5 border" style={{ backgroundColor: '#f8fafc', borderColor: '#e2e8f0' }}>
-                                      <div className="d-flex align-items-center gap-2 mb-1">
-                                        <i className="bi bi-gem text-success fs-6"></i>
-                                        <span className="small fw-bold text-dark">Unique Practical Edge</span>
-                                        <span className="badge bg-success-subtle text-success small py-0.5">Hands-On Mastery</span>
+                                    <ProgramImpactEvidence program={item} />
+                                    {item.action_plan?.length > 0 && (
+                                      <div className={`p-3 rounded-3 mb-3 border ${tier.adviceBorder}`} style={{ backgroundColor: tier.adviceBg }}>
+                                        <h6 className="small fw-bold text-dark mb-2">Suggested actions</h6>
+                                        <ul className="small text-secondary mb-0 ps-3">
+                                          {item.action_plan.map((action, index) => <li key={index}>{action}</li>)}
+                                        </ul>
                                       </div>
-                                      <p className="small text-secondary mb-0" style={{ lineHeight: '1.55' }}>
-                                        {item.unique_aspects || (item.explanations && item.explanations[0] ? item.explanations[0] : 'Alumni master trade-specific equipment, practical safety protocols, and direct shop-floor execution.')}
-                                      </p>
-                                    </div>
-
-                                    <div className="p-3 rounded-3 mb-2.5 border" style={{ backgroundColor: '#f8fafc', borderColor: '#e2e8f0' }}>
-                                      <div className="d-flex align-items-center gap-2 mb-1">
-                                        <i className="bi bi-briefcase-fill text-primary fs-6"></i>
-                                        <span className="small fw-bold text-dark">How It Secured Employment</span>
-                                        <span className="badge bg-primary-subtle text-primary small py-0.5">Employer Feedback</span>
-                                      </div>
-                                      <p className="small text-secondary mb-0" style={{ lineHeight: '1.55' }}>
-                                        {item.hiring_advantage || (item.explanations && item.explanations[1] ? item.explanations[1] : 'Employers hired alumni because they demonstrated immediate, tool-ready competence on day one without requiring extensive onboarding.')}
-                                      </p>
-                                    </div>
-
-                                    <div className={`p-3 rounded-3 mb-3 border ${tier.adviceBorder}`} style={{ backgroundColor: tier.adviceBg }}>
-                                      <div className="d-flex align-items-center gap-2 mb-2 flex-wrap">
-                                        <i className={`bi ${tier.adviceIcon} fs-6`}></i>
-                                        <span className="small fw-bold text-dark">{tier.adviceTitle}</span>
-                                        <span className={`badge ${tier.badgeClass} small py-0.5 ms-auto`}>{tier.adviceBadge}</span>
-                                      </div>
-                                      <div className="small text-secondary mb-2 fst-italic" style={{ fontSize: '0.78rem' }}>
-                                        {tier.diagnosis}
-                                      </div>
-                                      {item.human_advice ? (
-                                        <div className="small text-dark fw-medium d-flex align-items-start gap-2 mb-1.5" style={{ lineHeight: '1.5' }}>
-                                          <i className="bi bi-check-circle-fill text-success flex-shrink-0 mt-0.5"></i>
-                                          <span>{item.human_advice}</span>
-                                        </div>
-                                      ) : (
-                                        <div className="small text-dark fw-medium d-flex align-items-start gap-2 mb-1.5" style={{ lineHeight: '1.5' }}>
-                                          <i className="bi bi-check-circle-fill text-success flex-shrink-0 mt-0.5"></i>
-                                          <span>Target direct industry partners requiring certified competency standards.</span>
-                                        </div>
-                                      )}
-                                      {item.action_plan && item.action_plan[1] && (
-                                        <div className="small text-dark fw-medium d-flex align-items-start gap-2" style={{ lineHeight: '1.5' }}>
-                                          <i className="bi bi-arrow-right-circle-fill text-primary flex-shrink-0 mt-0.5"></i>
-                                          <span>{item.action_plan[1]}</span>
-                                        </div>
-                                      )}
-                                    </div>
+                                    )}
 
                                     {/* Accordion Toggle Bar for Technical & Institutional Diagnostics (Progressive Disclosure) */}
                                     <button
@@ -2698,30 +2607,30 @@ const AlumniProfile = () => {
                                         <div className="p-2.5 rounded-3 bg-light border border-light">
                                           <div className="d-flex justify-content-between align-items-center mb-1.5 small fw-bold text-dark" style={{ fontSize: '0.75rem' }}>
                                             <span><i className="bi bi-pie-chart-fill text-primary me-2"></i>Multi-Criteria Component Weighting</span>
-                                            <span className="text-muted">Total: {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score} pts</span>
+                                            <span className="text-muted">{item.score_source === 'heuristic' ? 'Heuristic score' : 'Model-weighted score'} · {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score} pts</span>
                                           </div>
                                           <div className="row g-1 text-center" style={{ fontSize: '0.7rem' }}>
                                             <div className="col-3">
                                               <div className="p-1 rounded bg-white border">
-                                                <div className="fw-bold text-primary">{item.pillar_contributions?.employment_yield ?? ((item.employment_rate || 0) * 35).toFixed(1)}</div>
+                                                <div className="fw-bold text-primary">{item.pillar_contributions?.employment_yield ?? '—'}</div>
                                                 <div className="text-muted" style={{ fontSize: '0.62rem' }}>Yield (w₁)</div>
                                               </div>
                                             </div>
                                             <div className="col-3">
                                               <div className="p-1 rounded bg-white border">
-                                                <div className="fw-bold text-success">{item.pillar_contributions?.field_alignment ?? ((item.field_alignment || 0) * 30).toFixed(1)}</div>
+                                                <div className="fw-bold text-success">{item.pillar_contributions?.field_alignment ?? '—'}</div>
                                                 <div className="text-muted" style={{ fontSize: '0.62rem' }}>Align (w₂)</div>
                                               </div>
                                             </div>
                                             <div className="col-3">
                                               <div className="p-1 rounded bg-white border">
-                                                <div className="fw-bold text-warning">{item.pillar_contributions?.tesda_value ?? ((item.tesda_rate || 0) * 15).toFixed(1)}</div>
+                                                <div className="fw-bold text-warning">{item.pillar_contributions?.tesda_value ?? '—'}</div>
                                                 <div className="text-muted" style={{ fontSize: '0.62rem' }}>TESDA (w₃)</div>
                                               </div>
                                             </div>
                                             <div className="col-3">
                                               <div className="p-1 rounded bg-white border">
-                                                <div className="fw-bold text-info">{item.pillar_contributions?.timeframe_velocity ?? ((item.avg_timeframe || 0) * 20).toFixed(1)}</div>
+                                                <div className="fw-bold text-info">{item.pillar_contributions?.timeframe_velocity ?? '—'}</div>
                                                 <div className="text-muted" style={{ fontSize: '0.62rem' }}>Speed (w₄)</div>
                                               </div>
                                             </div>
@@ -2905,15 +2814,16 @@ const AlumniProfile = () => {
                           </div>
 
                           <div className="mb-3">
-                            <label className="form-label small fw-bold text-dark">
-                              Timeframe to Land Job After SOP Training <span className="text-danger">*</span>
+                            <label htmlFor="employment-timeframe" className="form-label small fw-bold text-dark">
+                              Time to First Job After SOP Training
                             </label>
                             <select
+                              id="employment-timeframe"
                               className="form-select text-dark"
                               value={empFormData.timeframeToJob}
                               onChange={(e) => setEmpFormData({ ...empFormData, timeframeToJob: e.target.value })}
-                              required
                             >
+                              <option value="N/A" disabled>Not reported</option>
                               <option value="<1_month">Less than 1 month</option>
                               <option value="1-3_months">1 to 3 months</option>
                               <option value="3-6_months">3 to 6 months</option>
@@ -2925,15 +2835,10 @@ const AlumniProfile = () => {
                           <div className="mb-3">
                             <div className="d-flex justify-content-between align-items-center mb-2">
                               <label className="form-label small fw-bold text-dark m-0">
-                                Job Stability Rating <span className="text-danger">*</span>
+                                Job Stability Rating
                               </label>
                               <span className="badge bg-primary px-2.5 py-1 fw-bold rounded-pill" style={{ fontSize: '0.75rem' }}>
-                                {empFormData.jobStability} / 5 &mdash; {
-                                  empFormData.jobStability === 1 ? 'Low' :
-                                    empFormData.jobStability === 2 ? 'Fair' :
-                                      empFormData.jobStability === 3 ? 'Moderate' :
-                                        empFormData.jobStability === 4 ? 'Good' : 'High'
-                                }
+                                {empFormData.jobStability == null ? 'Not reported' : empFormData.jobStability + ' / 5'}
                               </span>
                             </div>
                             <div className="row g-1 text-center">
@@ -2950,6 +2855,7 @@ const AlumniProfile = () => {
                                     <button
                                       type="button"
                                       onClick={() => setEmpFormData({ ...empFormData, jobStability: item.val })}
+                                      aria-pressed={isSelected}
                                       className={`btn w-100 py-2 px-1 rounded-3 d-flex flex-column align-items-center justify-content-center transition-all ${isSelected
                                         ? 'btn-primary text-white shadow-sm'
                                         : 'btn-outline-secondary bg-light text-dark'
@@ -2973,15 +2879,10 @@ const AlumniProfile = () => {
                           <div className="mb-2">
                             <div className="d-flex justify-content-between align-items-center mb-2">
                               <label className="form-label small fw-bold text-dark m-0">
-                                Field Alignment to SOP Training <span className="text-danger">*</span>
+                                Field Alignment to SOP Training
                               </label>
                               <span className="badge bg-success px-2.5 py-1 fw-bold rounded-pill" style={{ fontSize: '0.75rem' }}>
-                                {empFormData.fieldRelevance} / 5 &mdash; {
-                                  empFormData.fieldRelevance === 1 ? 'Unrelated' :
-                                    empFormData.fieldRelevance === 2 ? 'Slight' :
-                                      empFormData.fieldRelevance === 3 ? 'Moderate' :
-                                        empFormData.fieldRelevance === 4 ? 'Aligned' : 'Direct'
-                                }
+                                {empFormData.fieldRelevance == null ? 'Not reported' : empFormData.fieldRelevance + ' / 5'}
                               </span>
                             </div>
                             <div className="row g-1 text-center">
@@ -2998,6 +2899,7 @@ const AlumniProfile = () => {
                                     <button
                                       type="button"
                                       onClick={() => setEmpFormData({ ...empFormData, fieldRelevance: item.val })}
+                                      aria-pressed={isSelected}
                                       className={`btn w-100 py-2 px-1 rounded-3 d-flex flex-column align-items-center justify-content-center transition-all ${isSelected
                                         ? 'btn-success text-white shadow-sm'
                                         : 'btn-outline-secondary bg-light text-dark'
@@ -3454,15 +3356,10 @@ const AlumniProfile = () => {
                       <div className="mb-3">
                         <div className="d-flex justify-content-between align-items-center mb-2">
                           <label className="form-label small fw-bold text-dark m-0">
-                            Job Stability Rating <span className="text-danger">*</span>
+                            Job Stability Rating
                           </label>
                           <span className="badge bg-primary px-2.5 py-1 fw-bold rounded-pill" style={{ fontSize: '0.75rem' }}>
-                            {historyFormData.jobStability} / 5 &mdash; {
-                              historyFormData.jobStability === 1 ? 'Low' :
-                                historyFormData.jobStability === 2 ? 'Fair' :
-                                  historyFormData.jobStability === 3 ? 'Moderate' :
-                                    historyFormData.jobStability === 4 ? 'Good' : 'High'
-                            }
+                            {historyFormData.jobStability == null ? 'Not reported' : historyFormData.jobStability + ' / 5'}
                           </span>
                         </div>
                         <div className="row g-1 text-center">
@@ -3479,6 +3376,7 @@ const AlumniProfile = () => {
                                 <button
                                   type="button"
                                   onClick={() => setHistoryFormData({ ...historyFormData, jobStability: item.val })}
+                                  aria-pressed={isSelected}
                                   className={`btn w-100 py-2 px-1 rounded-3 d-flex flex-column align-items-center justify-content-center transition-all ${isSelected
                                     ? 'btn-primary text-white shadow-sm'
                                     : 'btn-outline-secondary bg-light text-dark'
@@ -3502,15 +3400,10 @@ const AlumniProfile = () => {
                       <div className="mb-2">
                         <div className="d-flex justify-content-between align-items-center mb-2">
                           <label className="form-label small fw-bold text-dark m-0">
-                            Field Alignment to SOP Training <span className="text-danger">*</span>
+                            Field Alignment to SOP Training
                           </label>
                           <span className="badge bg-success px-2.5 py-1 fw-bold rounded-pill" style={{ fontSize: '0.75rem' }}>
-                            {historyFormData.fieldRelevance} / 5 &mdash; {
-                              historyFormData.fieldRelevance === 1 ? 'Unrelated' :
-                                historyFormData.fieldRelevance === 2 ? 'Slight' :
-                                  historyFormData.fieldRelevance === 3 ? 'Moderate' :
-                                    historyFormData.fieldRelevance === 4 ? 'Aligned' : 'Direct'
-                            }
+                            {historyFormData.fieldRelevance == null ? 'Not reported' : historyFormData.fieldRelevance + ' / 5'}
                           </span>
                         </div>
                         <div className="row g-1 text-center">
@@ -3527,6 +3420,7 @@ const AlumniProfile = () => {
                                 <button
                                   type="button"
                                   onClick={() => setHistoryFormData({ ...historyFormData, fieldRelevance: item.val })}
+                                  aria-pressed={isSelected}
                                   className={`btn w-100 py-2 px-1 rounded-3 d-flex flex-column align-items-center justify-content-center transition-all ${isSelected
                                     ? 'btn-success text-white shadow-sm'
                                     : 'btn-outline-secondary bg-light text-dark'
@@ -4024,7 +3918,7 @@ const AlumniProfile = () => {
                           ></button>
                         </div>
                         <p className="text-secondary small mb-4" style={{ lineHeight: '1.6' }}>
-                          Applicant Tracking Systems (ATS) scan your resume before a human recruiter sees it. This single-column, clean monochrome template guarantees 100% readability by machine bots. <strong>Select any text below to format with the Word ribbon:</strong>
+                          This résumé uses a single-column layout with clear section headings. <strong>Select text to format it using the toolbar.</strong>
                         </p>
                         <div className="row g-3">
                           <div className="col-md-4">

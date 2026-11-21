@@ -146,6 +146,12 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 const path = require('path');
 const fs = require('fs');
 const auth = require('./middleware/auth');
+const frontendDirectory = path.resolve(__dirname, '../frontend/dist');
+const frontendIndex = path.join(frontendDirectory, 'index.html');
+const serveFrontend = process.env.SERVE_FRONTEND === 'true';
+if (serveFrontend && !fs.existsSync(frontendIndex)) {
+  throw new Error('The frontend build is missing. Run npm run build in frontend before starting the public server.');
+}
 
 // Disable X-Powered-By to stop leaking server tech
 app.disable('x-powered-by');
@@ -163,7 +169,8 @@ app.use('/uploads/proofs', auth, async (req, res) => {
     }
 
     const safeFilename = path.basename(rawFilename);
-    const filePath = path.join(__dirname, 'uploads', 'proofs', safeFilename);
+    const proofDirectory = path.join(__dirname, 'uploads', 'proofs');
+    const filePath = path.join(proofDirectory, safeFilename);
 
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({ message: 'Requested verification document not found.' });
@@ -171,14 +178,16 @@ app.use('/uploads/proofs', auth, async (req, res) => {
 
     // Administrators have institutional clearance to verify applicants
     if (req.user && req.user.role === 'admin') {
-      return res.sendFile(filePath);
+      res.set('Cache-Control', 'private, no-store');
+      return res.sendFile(safeFilename, { root: proofDirectory });
     }
 
     // Alumni can only access their own verification document
     const Alumni = require('./models/Alumni');
     const alumni = await Alumni.findById(req.user.id).select('proofDocumentPath');
-    if (alumni && alumni.proofDocumentPath && alumni.proofDocumentPath.includes(safeFilename)) {
-      return res.sendFile(filePath);
+    if (alumni?.proofDocumentPath && path.basename(alumni.proofDocumentPath) === safeFilename) {
+      res.set('Cache-Control', 'private, no-store');
+      return res.sendFile(safeFilename, { root: proofDirectory });
     }
 
     return res.status(403).json({ message: 'Access denied. You do not have authorization to view this document.' });
@@ -191,8 +200,10 @@ app.use('/uploads/proofs', auth, async (req, res) => {
 // Non-confidential static assets (promotional announcements, avatars)
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 // Static fallbacks for frontend public assets
-app.use('/assets', express.static(path.join(__dirname, '../frontend/public/assets')));
-app.use('/img', express.static(path.join(__dirname, '../frontend/public/img')));
+if (!serveFrontend) {
+  app.use('/assets', express.static(path.join(__dirname, '../frontend/public/assets')));
+  app.use('/img', express.static(path.join(__dirname, '../frontend/public/img')));
+}
 
 // Connect to MongoDB with auto-retry resilience
 let isDbConnecting = false;
@@ -348,19 +359,41 @@ mongoose.connection.on('disconnected', () => {
 });
 
 // Basic route
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'API is running' });
+app.get('/api/health', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    if (mongoose.connection.readyState === 1) {
+      await mongoose.connection.db.command({ ping: 1 }, { timeoutMS: 2000 });
+      return res.json({ status: 'API is running', database: 'ready' });
+    }
+  } catch {
+    // The connection can go offline between the state check and the ping.
+  }
+  return res.status(503).json({ status: 'not ready', database: 'unavailable' });
 });
 
 // Routes
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/alumni', require('./routes/alumni'));
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api/account-claims', require('./routes/accountClaims'));
+
+if (serveFrontend) {
+  app.use(express.static(frontendDirectory, { index: false }));
+  app.get('/{*page}', (req, res, next) => {
+    if (/^\/(api|uploads|assets|img|info)(\/|$)/i.test(req.path) || path.extname(req.path) || !req.accepts('html')) {
+      return next();
+    }
+    res.set('Cache-Control', 'no-cache');
+    return res.sendFile(frontendIndex);
+  });
+}
 
 // Global Error Handler
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Server running on port ${PORT} (0.0.0.0)`);
+const host = process.env.BIND_HOST || '0.0.0.0';
+app.listen(PORT, host, () => {
+  console.log(`Server running on port ${PORT} (${host})`);
 });

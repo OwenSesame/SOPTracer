@@ -9,6 +9,7 @@ import {
     searchProgramsWithRelevance
 } from '../utils/cosineRelevance';
 import { API_BASE_URL, resolveFileUrl } from '../utils/api';
+import useProgramCatalog from '../utils/useProgramCatalog';
 import AnnouncementHeroCard from '../components/landing/AnnouncementHeroCard';
 import InstitutionalStorySection from '../components/landing/InstitutionalStorySection';
 import LeadershipSection from '../components/landing/LeadershipSection';
@@ -21,7 +22,7 @@ const Landing = () => {
     const navigate = useNavigate();
 
     const [announcements, setAnnouncements] = useState([]);
-    const [activePrograms, setActivePrograms] = useState([]);
+    const { programs: activePrograms, status: catalogStatus } = useProgramCatalog();
     const [currentAnnouncementIndex, setCurrentAnnouncementIndex] = useState(0);
     const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
 
@@ -141,20 +142,9 @@ const Landing = () => {
                 console.error('Failed to load announcements', err);
             }
         };
-        const fetchPrograms = async () => {
-            try {
-                const res = await axios.get(`${API_BASE_URL}/api/auth/public-programs`);
-                setActivePrograms(Array.isArray(res.data) ? res.data : []);
-            } catch (err) {
-                console.error('Failed to load programs', err);
-            }
-        };
-
         fetchAnnouncements();
-        fetchPrograms();
 
         const handleFocus = () => {
-            fetchPrograms();
             fetchAnnouncements();
         };
         const handleVisibilityChange = () => {
@@ -250,82 +240,26 @@ const Landing = () => {
         return resolveFileUrl(url);
     };
 
-    const displayPrograms = useMemo(() => {
-        const programsArray = Array.isArray(activePrograms) ? activePrograms : [];
-        const result = SOP_PROGRAMS_METADATA.map((meta) => {
-            const dbMatch = programsArray.find((p) => p.name?.trim().toUpperCase() === meta.name.trim().toUpperCase());
-            const resolvedCategory = (dbMatch?.category && dbMatch.category !== 'services') ? dbMatch.category : meta.category;
-            const resolvedCategoryLabel = (dbMatch?.categoryLabel && dbMatch.categoryLabel.trim()) ? dbMatch.categoryLabel : meta.categoryLabel;
+    const displayPrograms = useMemo(() => activePrograms.map((program) => {
+        const meta = SOP_PROGRAMS_METADATA.find(item => item.name.trim().toUpperCase() === program.name.trim().toUpperCase());
+        const images = program.images?.filter(Boolean);
+        const infographic = program.infographic || meta?.infographic;
+        const posters = [...new Set([infographic, ...(images?.length ? images : meta?.images || [])].filter(Boolean))];
 
-            let dbImages = [];
-            if (Array.isArray(dbMatch?.images) && dbMatch.images.length > 0) {
-                dbImages = dbMatch.images.filter(Boolean);
-            } else if (typeof dbMatch?.imagesText === 'string') {
-                dbImages = dbMatch.imagesText.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
-            }
-
-            const metaImages = (Array.isArray(meta.images) && meta.images.length > 0)
-                ? meta.images.filter(Boolean)
-                : (meta.infographic ? [meta.infographic] : []);
-
-            const effectiveInfographic = dbMatch?.infographic || meta.infographic;
-            let resolvedImages = dbImages.length > 0 ? [...dbImages] : [...metaImages];
-            if (effectiveInfographic && !resolvedImages.includes(effectiveInfographic)) {
-                resolvedImages.unshift(effectiveInfographic);
-            }
-            resolvedImages = [...new Set(resolvedImages)];
-
-            return {
-                ...meta,
-                _id: dbMatch?._id || meta.name,
-                defaultTesdaCert: dbMatch?.defaultTesdaCert || meta.defaultTesdaCert,
-                infographic: effectiveInfographic,
-                images: resolvedImages,
-                category: resolvedCategory,
-                categoryLabel: resolvedCategoryLabel,
-                workshopType: dbMatch?.workshopType || meta.workshopType,
-                trainingDuration: dbMatch?.trainingDuration || meta.trainingDuration,
-                whatToExpect: (dbMatch?.whatToExpect && dbMatch.whatToExpect.length > 0) ? dbMatch.whatToExpect : meta.whatToExpect,
-                toolsEquipment: (dbMatch?.toolsEquipment && dbMatch.toolsEquipment.length > 0) ? dbMatch.toolsEquipment : meta.toolsEquipment,
-                careerOutcomes: (dbMatch?.careerOutcomes && dbMatch.careerOutcomes.length > 0) ? dbMatch.careerOutcomes : meta.careerOutcomes,
-                brief: dbMatch?.brief || meta.brief,
-                details: dbMatch?.details || meta.details
-            };
-        });
-
-        programsArray.forEach((dbProg) => {
-            if (!result.some((dp) => dp.name.trim().toUpperCase() === dbProg.name?.trim().toUpperCase())) {
-                let progImgs = Array.isArray(dbProg.images) && dbProg.images.length > 0
-                    ? [...dbProg.images.filter(Boolean)]
-                    : [];
-                if (dbProg.infographic && !progImgs.includes(dbProg.infographic)) {
-                    progImgs.unshift(dbProg.infographic);
-                }
-                progImgs = [...new Set(progImgs)];
-                if (progImgs.length === 0) progImgs = ['/assets/sop_infographics/35.png'];
-
-                result.push({
-                    name: dbProg.name,
-                    _id: dbProg._id,
-                    category: dbProg.category || 'services',
-                    categoryLabel: dbProg.categoryLabel || 'SOP Vocational',
-                    infographic: dbProg.infographic || progImgs[0],
-                    images: progImgs,
-                    defaultTesdaCert: dbProg.defaultTesdaCert || 'Certificate of Completion',
-                    workshopType: dbProg.workshopType || 'EARIST Vocational Workshop',
-                    trainingDuration: dbProg.trainingDuration || '160 Hours Competency-Based',
-                    brief: dbProg.brief || 'Vocational training program.',
-                    details: dbProg.details || 'Hands-on practical vocational training.',
-                    whatToExpect: dbProg.whatToExpect?.length ? dbProg.whatToExpect : ['Comprehensive practical workshop training', 'Industry-standard skills development'],
-                    toolsEquipment: dbProg.toolsEquipment?.length ? dbProg.toolsEquipment : ['Workshop Machinery', 'Laboratory Toolkits'],
-                    careerOutcomes: dbProg.careerOutcomes?.length ? dbProg.careerOutcomes : ['Vocational Specialist', 'Certified Technician'],
-                    icon: dbProg.icon || 'bi-gear-fill'
-                });
-            }
-        });
-
-        return result;
-    }, [activePrograms]);
+        return {
+            ...meta,
+            ...program,
+            category: program.category || meta?.category || 'services',
+            categoryLabel: program.categoryLabel || PROGRAM_CATEGORIES.find(category => category.id === program.category)?.label || 'SOP Vocational',
+            infographic: posters[0] || '/assets/sop_infographics/35.png',
+            images: posters,
+            workshopType: program.workshopType || meta?.workshopType || 'EARIST Vocational Workshop',
+            trainingDuration: program.trainingDuration || meta?.trainingDuration,
+            whatToExpect: program.whatToExpect?.length ? program.whatToExpect : meta?.whatToExpect || [],
+            toolsEquipment: program.toolsEquipment?.length ? program.toolsEquipment : meta?.toolsEquipment || [],
+            careerOutcomes: program.careerOutcomes?.length ? program.careerOutcomes : meta?.careerOutcomes || []
+        };
+    }), [activePrograms]);
 
     const categoryFiltered = useMemo(() => {
         return selectedCategory === 'all'
@@ -568,6 +502,7 @@ const Landing = () => {
             <ProgramCatalogSection
                 categories={PROGRAM_CATEGORIES}
                 displayPrograms={displayPrograms}
+                catalogStatus={catalogStatus}
                 filteredPrograms={filteredPrograms}
                 selectedCategory={selectedCategory}
                 onSelectCategory={setSelectedCategory}

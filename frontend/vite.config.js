@@ -4,10 +4,23 @@ import react from '@vitejs/plugin-react'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    dedupe: ['react', 'react-dom']
+  },
+  optimizeDeps: {
+    noDiscovery: true,
+    include: [
+      'react', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime',
+      'axios', 'chart.js', 'lucide-react', 'react-chartjs-2', 'react-hot-toast', 'react-router-dom'
+    ]
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,
     allowedHosts: true,
+    headers: {
+      'Cache-Control': 'no-store'
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:5000',
@@ -15,14 +28,6 @@ export default defineConfig({
       },
       '/uploads': {
         target: 'http://localhost:5000',
-        changeOrigin: true
-      },
-      '/analytics': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true
-      },
-      '/recommend': {
-        target: 'http://127.0.0.1:8000',
         changeOrigin: true
       }
     }

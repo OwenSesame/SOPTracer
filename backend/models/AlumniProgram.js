@@ -13,13 +13,15 @@ const AlumniProgramSchema = new mongoose.Schema({
   tesdaCertification: {
     type: String
   },
+  tracerSource: { type: String, enum: ['spreadsheet'] },
   certificatePath: {
     type: String
   },
   yearGraduated: {
     type: String,
-    required: true
+    required() { return !this.batchId && !this.approvalLink; }
   },
+  approvalLink: { type: Boolean },
   semester: {
     type: String,
     default: 'N/A'
@@ -46,5 +48,10 @@ const AlumniProgramSchema = new mongoose.Schema({
 AlumniProgramSchema.index({ yearGraduated: 1 });
 AlumniProgramSchema.index({ programTaken: 1 });
 AlumniProgramSchema.index({ alumniId: 1 });
+AlumniProgramSchema.index({ batchId: 1 });
+AlumniProgramSchema.index({ alumniId: 1, programTaken: 1 }, {
+  unique: true,
+  partialFilterExpression: { approvalLink: true }
+});
 
 module.exports = mongoose.model('AlumniProgram', AlumniProgramSchema);

@@ -1,13 +1,15 @@
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import axios from 'axios';
 import toast, { Toaster, ToastBar } from 'react-hot-toast';
-import Dashboard from './pages/Dashboard';
-import AlumniProfile from './pages/AlumniProfile';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import ClaimAccount from './pages/ClaimAccount';
 import NotFound from './pages/NotFound';
+
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const AlumniProfile = lazy(() => import('./pages/AlumniProfile'));
 
 // Simple auth guards
 const PrivateRoute = ({ children, roleRequired, redirectTo }) => {
@@ -81,6 +83,8 @@ function App() {
       document.title = 'Alumni Profile & Tracer | SOPTracer';
     } else if (path === '/register') {
       document.title = 'Alumni Registration | SOPTracer';
+    } else if (path === '/claim-account') {
+      document.title = 'Claim Alumni Account | SOPTracer';
     } else {
       document.title = 'Page Not Found | SOPTracer';
     }
@@ -169,13 +173,16 @@ function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/admin/login" element={<Login isAdminMode={true} />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/claim-account" element={<ClaimAccount />} />
         
         {/* Protected Administrator Console Route */}
         <Route 
           path="/admin" 
           element={
             <PrivateRoute roleRequired="admin" redirectTo="/admin/login">
-              <Dashboard />
+                <Suspense fallback={<p role="status" className="p-4">Loading admin dashboard…</p>}>
+                  <Dashboard />
+                </Suspense>
             </PrivateRoute>
           } 
         />
@@ -185,7 +192,9 @@ function App() {
           path="/profile" 
           element={
             <PrivateRoute roleRequired="alumni" redirectTo="/login">
-              <AlumniProfile />
+                <Suspense fallback={<p role="status" className="p-4">Loading alumni profile…</p>}>
+                  <AlumniProfile />
+                </Suspense>
             </PrivateRoute>
           } 
         />

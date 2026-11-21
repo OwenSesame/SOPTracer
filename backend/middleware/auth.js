@@ -1,15 +1,8 @@
 const jwt = require('jsonwebtoken');
 
 module.exports = function(req, res, next) {
-  // Get token from header or query param (supports authenticated document stream / preview)
   const authHeader = req.header('Authorization');
-  let token = null;
-
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.split(' ')[1];
-  } else if (req.query && req.query.token) {
-    token = req.query.token;
-  }
+  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
 
   // Check if not token
   if (!token) {

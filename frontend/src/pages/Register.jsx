@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
-import { SOP_PROGRAMS_METADATA } from '../data/programsData';
+import useProgramCatalog from '../utils/useProgramCatalog';
 import { API_BASE_URL } from '../utils/api';
 
 const Register = () => {
@@ -13,6 +13,7 @@ const Register = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
+  const { programs, status: catalogStatus } = useProgramCatalog(true);
 
   const [otpEmail, setOtpEmail] = useState('');
   const [manualEmail, setManualEmail] = useState('');
@@ -57,7 +58,6 @@ const Register = () => {
       setManualEmail(targetEmail);
       if (queryEmail) {
         setStep('otp');
-        setInfoMessage(`Please enter the 6-digit verification code sent to ${queryEmail}`);
       }
     }
 
@@ -176,7 +176,7 @@ const Register = () => {
       return;
     }
 
-    if (!formData.program_taken) {
+    if (!programs.some(program => program.name === formData.program_taken)) {
       const msg = 'Please select the SOP Vocational Program you attended or completed.';
       setError(msg);
       toast.error(msg);
@@ -217,12 +217,17 @@ const Register = () => {
       navigate(`?verify=${encodeURIComponent(effectiveEmail)}`, { replace: true });
       setStep('otp');
       setResendCooldown(60);
-      const successMsg = res.data.message || 'Verification code sent to your email.';
-      setInfoMessage(successMsg);
-      toast.success(successMsg);
+      const message = res.data.message || 'Use your verification code to continue.';
+      if (res.data.emailDelivery === 'failed') {
+        setInfoMessage('');
+        setError(message);
+      } else {
+        setInfoMessage(message);
+        toast.success(message);
+      }
+      setDevOtp(res.data.devOtp || '');
       if (res.data.devOtp) {
-        setDevOtp(res.data.devOtp);
-        toast.success(`[DEV SIMULATION] Verification Code: ${res.data.devOtp}`, { duration: 15000 });
+        toast('Development verification code available below.');
       }
     } catch (err) {
       const data = err.response?.data;
@@ -340,6 +345,7 @@ const Register = () => {
     if (resendCooldown > 0 || resending) return;
     setError('');
     setResending(true);
+    setInfoMessage('');
 
     try {
       const res = await axios.post(`${API_BASE_URL}/api/auth/resend-otp`, {
@@ -351,13 +357,13 @@ const Register = () => {
       const resendMsg = res.data.message || 'A fresh code has been sent to your email.';
       setInfoMessage(resendMsg);
       toast.success(resendMsg);
-      if (res.data.devOtp) {
-        setDevOtp(res.data.devOtp);
-        toast.success(`[DEV SIMULATION] Fresh Verification Code: ${res.data.devOtp}`, { duration: 15000 });
-      }
-      setResendCooldown(60);
+      setDevOtp(res.data.devOtp || '');
+      setResendCooldown(res.data.retryAfterSeconds ?? 60);
     } catch (err) {
-      const errResend = err.response?.data?.message || 'Unable to resend code. Please try again.';
+      const data = err.response?.data;
+      if (data?.retryAfterSeconds) setResendCooldown(data.retryAfterSeconds);
+      if (data?.emailDelivery === 'failed') setDevOtp('');
+      const errResend = data?.message || 'Unable to resend code. Please try again.';
       setError(errResend);
       toast.error(errResend);
     } finally {
@@ -550,13 +556,12 @@ const Register = () => {
                       <input
                         type={showConfirmPassword ? 'text' : 'password'}
                         name="confirm_password"
-                        className={`form-control ${
-                          formData.confirm_password
+                        className={`form-control ${formData.confirm_password
                             ? formData.password === formData.confirm_password
                               ? 'is-valid'
                               : 'is-invalid'
                             : ''
-                        }`}
+                          }`}
                         placeholder="Re-enter your password"
                         autoComplete="new-password"
                         required
@@ -580,10 +585,10 @@ const Register = () => {
                 {formData.confirm_password && (
                   <div className="mb-4">
                     {formData.password === formData.confirm_password ? (
-                      <div 
+                      <div
                         className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill animate-fade-up shadow-sm"
-                        style={{ 
-                          backgroundColor: 'rgba(16, 185, 129, 0.12)', 
+                        style={{
+                          backgroundColor: 'rgba(16, 185, 129, 0.12)',
                           border: '1px solid rgba(16, 185, 129, 0.4)',
                           color: '#065f46',
                           fontSize: '0.82rem'
@@ -597,10 +602,10 @@ const Register = () => {
                         </span>
                       </div>
                     ) : (
-                      <div 
+                      <div
                         className="d-flex align-items-center gap-2 p-2 px-3 rounded-pill animate-fade-up shadow-sm"
-                        style={{ 
-                          backgroundColor: 'rgba(239, 68, 68, 0.08)', 
+                        style={{
+                          backgroundColor: 'rgba(239, 68, 68, 0.08)',
                           border: '1px solid rgba(239, 68, 68, 0.3)',
                           color: '#991b1b',
                           fontSize: '0.82rem'
@@ -624,19 +629,26 @@ const Register = () => {
 
                 <div className="row g-3 mb-3">
                   <div className="col-md-6">
-                    <label className="form-label fw-medium small">SOP Vocational Program Attended / Completed</label>
+                    <label htmlFor="registration-program" className="form-label fw-medium small">SOP Vocational Program Attended / Completed</label>
                     <select
+                      id="registration-program"
                       name="program_taken"
                       className="form-select"
                       required
-                      value={formData.program_taken}
+                      disabled={catalogStatus !== 'ready' || !programs.length}
+                      value={programs.some(program => program.name === formData.program_taken) ? formData.program_taken : ''}
                       onChange={handleChange}
                     >
                       <option value="">-- Select Your SOP Vocational Track --</option>
-                      {SOP_PROGRAMS_METADATA.map((prog, idx) => (
-                        <option key={idx} value={prog.name}>{prog.name} ({prog.categoryLabel})</option>
+                      {programs.map(program => (
+                        <option key={program._id} value={program.name}>
+                          {program.name}{program.isActive === false ? ' (Historical)' : ''}
+                        </option>
                       ))}
                     </select>
+                    {catalogStatus === 'loading' && <p className="form-text" role="status">Loading programs…</p>}
+                    {catalogStatus === 'error' && <p className="form-text text-danger" role="alert">The program catalog could not load. Refresh the page to try again.</p>}
+                    {catalogStatus === 'ready' && !programs.length && <p className="form-text">No programs are available. Contact the SOP office for help.</p>}
                   </div>
                   <div className="col-md-3">
                     <label className="form-label fw-medium small">Batch Timeframe (AY)</label>
@@ -664,7 +676,6 @@ const Register = () => {
                     >
                       <option value="1st Semester">1st Semester</option>
                       <option value="2nd Semester">2nd Semester</option>
-                      <option value="Summer">Summer Term</option>
                     </select>
                   </div>
                 </div>
@@ -745,7 +756,7 @@ const Register = () => {
                   <Link to="/login" className="text-decoration-none text-muted small fw-medium">
                     <i className="bi bi-arrow-left me-2"></i> Return to Sign In
                   </Link>
-                  <button type="submit" className="btn btn-primary btn-md px-4 fw-semibold" disabled={loading}>
+                  <button type="submit" className="btn btn-primary btn-md px-4 fw-semibold" disabled={loading || catalogStatus !== 'ready' || !programs.length}>
                     {loading ? (
                       <>
                         <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
@@ -815,7 +826,7 @@ const Register = () => {
               {otpEmail && !isEditingEmail ? (
                 <div className="mb-4">
                   <p className="text-muted small mb-2">
-                    We've sent a 6-digit verification code to:
+                    Enter the 6-digit verification code for:
                   </p>
                   <div className="d-inline-flex align-items-center gap-2 px-3 py-1.5 bg-light border rounded-pill shadow-sm">
                     <i className="bi bi-envelope-at-fill text-danger"></i>

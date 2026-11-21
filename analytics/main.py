@@ -1,19 +1,20 @@
-# Force uvicorn reload
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from contextlib import asynccontextmanager
 from pydantic import BaseModel
 from typing import List, Optional
-from datetime import datetime, timezone
+import hashlib
+import hmac
+from threading import Lock
 import re
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import GridSearchCV, cross_val_score, StratifiedKFold, train_test_split
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score, confusion_matrix
-from sklearn.metrics.pairwise import cosine_similarity
 from sentence_transformers import SentenceTransformer, util
 import os
 from pymongo import MongoClient
 from dotenv import load_dotenv
+from model_evaluation import DEFAULT_WEIGHTS, evaluate_model, load_observations, program_features
+from career_alignment import alignment_score, competency_evidence, course_relationship, has_name, normalize_name, pathway_guidance
 
 # Ensure we always load the correct .env regardless of starting directory
 dotenv_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'backend', '.env')
@@ -36,222 +37,63 @@ except Exception as e:
     print(f"MongoDB connection failed: {e}")
     db_connected = False
 
-from fastapi.middleware.cors import CORSMiddleware
+@asynccontextmanager
+async def lifespan(_app):
+    get_role_embeddings()
+    get_career_competency_embeddings()
+    yield
 
-app = FastAPI(title="SOPTracer Analytics API")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5000",
-        "http://127.0.0.1:5000",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-    allow_origin_regex=r"^https?://.*",
-    allow_credentials=True,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "Authorization"],
+app = FastAPI(title="SOPTracer Analytics API", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+service_secret = os.getenv("JWT_SECRET")
+service_token = (
+    hmac.new(service_secret.encode(), b"soptracer-analytics", hashlib.sha256).hexdigest()
+    if service_secret else None
 )
-# --- ML Training & Validation (Empirically Derived Ground Truth) ---
-print("Training and Validating ML Model via GridSearchCV and K-Fold CV...")
 
-def get_real_data():
-    if not db_connected: return [], []
-    records = list(alumnis_col.find({}))
-    if not records: return [], []
-    
-    programs = list(programs_col.find({}))
-    prog_map = {}
-    tesda_map = {}
-    mod_count = {}
-    for p in programs:
-        c = p.get('programTaken') or p.get('course')
-        aid = str(p.get('alumniId'))
-        if c: prog_map[aid] = c
-        mod_count[aid] = mod_count.get(aid, 0) + 1
-        tcert = p.get('tesdaCertification')
-        if tcert and tcert not in ['N/A', 'None', '']:
-            tesda_map[aid] = 1.0
-            
-    prog_stats = {}
-    for r in records:
-        aid = str(r.get('_id'))
-        pname = prog_map.get(aid, 'GENERAL')
-        if pname not in prog_stats:
-            prog_stats[pname] = {'total': 0, 'employed': 0, 'fieldSum': 0}
-        prog_stats[pname]['total'] += 1
-        if r.get('employmentStatus') == 'Employed':
-            prog_stats[pname]['employed'] += 1
-            prog_stats[pname]['fieldSum'] += (r.get('fieldRelevance') or 3.8)
 
-    for pname, s in prog_stats.items():
-        s['ep'] = s['employed'] / s['total'] if s['total'] > 0 else 0.70
-        s['ap'] = (s['fieldSum'] / s['employed']) / 5.0 if s['employed'] > 0 else 0.75
+@app.middleware("http")
+async def require_backend(request: Request, call_next):
+    supplied_token = request.headers.get("x-soptracer-service", "").encode()
+    if not service_token or not hmac.compare_digest(supplied_token, service_token.encode()):
+        return JSONResponse({"detail": "Analytics is available through the SOPTracer API."}, status_code=401)
+    return await call_next(request)
 
-    data = []
-    targets = []
-    for r in records:
-        aid = str(r.get('_id'))
-        pname = prog_map.get(aid, 'GENERAL')
-        ep = prog_stats.get(pname, {}).get('ep', 0.70)
-        ap = prog_stats.get(pname, {}).get('ap', 0.75)
-        has_tesda = tesda_map.get(aid, 0.0)
-        modules = mod_count.get(aid, 1)
-        
-        # Ground-Truth Target: Real In-Field Career Placement Outcome
-        is_employed = 1 if (r.get('employmentStatus') == 'Employed' and (r.get('fieldRelevance') or 0) >= 3) else 0
-        data.append([ep, ap, has_tesda, modules])
-        targets.append(is_employed)
-        
-    return np.array(data), np.array(targets)
 
-# Global Model & Diagnostics State
-best_model = None
-best_params = {}
-w1, w2, w3, w4 = 0.40, 0.30, 0.20, 0.10
-cv_accuracy = 0.85
-cv_f1 = 0.82
-test_accuracy = 0.84
-final_f1 = 0.81
-test_precision = 0.80
-test_recall = 0.82
-cm = [[0, 0], [0, 0]]
-X_train = np.array([])
-X_test = np.array([])
-y_train = np.array([])
-y_test = np.array([])
-X_full = np.array([])
-y_full = np.array([])
-last_trained_at = datetime.now(timezone.utc).isoformat()
-retrain_count = 0
+model_state = (None, {}, DEFAULT_WEIGHTS, {"status": "unavailable", "last_trained_at": None})
+training_lock = Lock()
+
 
 def get_model_diagnostics_payload():
+    _, _, weights, diagnostics = model_state
     return {
-        "cross_validated_accuracy": round(cv_accuracy * 100, 2),
-        "cross_validated_f1": round(cv_f1, 3),
-        "test_accuracy": round(test_accuracy * 100, 2),
-        "f1_score": round(final_f1, 3),
-        "precision": round(test_precision, 3),
-        "recall": round(test_recall, 3),
-        "confusion_matrix": cm,
-        "train_samples": len(X_train),
-        "test_samples": len(X_test),
-        "total_samples": len(X_full),
-        "split_ratio": "80/20 Stratified Holdout",
-        "validation_method": "5-Fold Stratified Cross-Validation",
-        "status": "Live Retrained Model Active",
-        "last_trained_at": last_trained_at,
-        "retrain_count": retrain_count,
-        "best_hyperparameters": best_params,
-        "target_kpi": "In-Field Employment Outcome (Verified Employed with Vocational Trade Relevance >= 3)",
-        "training_features": ["Program Employment Yield (Ep)", "Program Field Alignment (Ap)", "TESDA National Certification", "Vocational Module Stacking"],
-        "data_provenance": f"100% Real Historical Alumni Records from MongoDB (N={len(X_full)})",
-        "methodology": "Hybrid Random Forest Gini Feature Attribution (70%) + Saaty AHP Governance Weights (30%)",
-        "feature_weights": {
-            "program_employment_yield": round(w1, 3),
-            "employment_yield": round(w1, 3),
-            "program_field_alignment": round(w2, 3),
-            "field_alignment": round(w2, 3),
-            "tesda_certification": round(w3, 3),
-            "tesda_value_add": round(w3, 3),
-            "module_stacking": round(w4, 3),
-            "timeframe_acceleration": round(w4, 3)
-        }
+        **diagnostics,
+        "feature_weights": dict(zip(
+            ("employment_yield", "field_alignment", "tesda_value_add", "timeframe_acceleration"),
+            (round(float(weight), 3) for weight in weights),
+        )),
     }
+
 
 def train_model_pipeline():
-    global best_model, best_params, w1, w2, w3, w4
-    global cv_accuracy, cv_f1, test_accuracy, final_f1, test_precision, test_recall, cm
-    global X_train, X_test, y_train, y_test, X_full, y_full
-    global last_trained_at, retrain_count
+    global model_state
+    with training_lock:
+        if not db_connected:
+            raise RuntimeError("MongoDB is unavailable.")
+        rows, registry_count = load_observations(alumnis_col, programs_col)
+        model, totals, weights, diagnostics = evaluate_model(rows, registry_count)
+        model_state = (model, totals, weights, {
+            **diagnostics,
+            "retrain_count": model_state[3].get("retrain_count", 0) + 1,
+        })
+        return get_model_diagnostics_payload()
 
-    real_X, real_y = get_real_data()
-    print(f"[{datetime.now(timezone.utc).strftime('%H:%M:%S')}] Retraining ML Engine: Found {len(real_X)} real alumni records in MongoDB.")
 
-    if len(real_X) < 100:
-        print("Cold-start dataset (<100 records). Augmenting with probabilistic Bayesian priors...")
-        np.random.seed(42)
-        n_samples = 1000 - len(real_X)
-        emp_yield = np.random.uniform(0.3, 0.95, n_samples)
-        field_align = np.random.uniform(0.4, 0.95, n_samples)
-        tesda = np.random.choice([0, 1], size=n_samples, p=[0.4, 0.6])
-        modules = np.random.choice([1, 2], size=n_samples, p=[0.85, 0.15])
-        synth_X = np.column_stack((emp_yield, field_align, tesda, modules))
-        
-        logits = (synth_X[:, 0] * 1.8) + (synth_X[:, 1] * 1.4) + (synth_X[:, 2] * 0.9) + (synth_X[:, 3] * 0.4) - 2.5
-        probs = 1.0 / (1.0 + np.exp(-logits))
-        synth_y = np.random.binomial(1, probs)
-        
-        if len(real_X) > 0:
-            X_full = np.vstack((real_X, synth_X))
-            y_full = np.concatenate((real_y, synth_y))
-        else:
-            X_full = synth_X
-            y_full = synth_y
-    else:
-        print(f"Using 100% real historical data from MongoDB (N={len(real_X)}) for Machine Learning!")
-        X_full = real_X
-        y_full = real_y
+try:
+    train_model_pipeline()
+except Exception as exc:
+    print(f"Initial evaluation unavailable: {type(exc).__name__}")
 
-    # 80/20 Stratified Partition: 80% Training Set vs 20% Unseen Holdout Evaluation Set
-    X_train, X_test, y_train, y_test = train_test_split(
-        X_full, y_full, test_size=0.20, random_state=42, stratify=y_full
-    )
-
-    best_params = {
-        'n_estimators': 100,
-        'max_depth': 4,
-        'min_samples_split': 2,
-        'random_state': 42
-    }
-    best_model = RandomForestClassifier(
-        n_estimators=100,
-        max_depth=4,
-        min_samples_split=2,
-        class_weight='balanced',
-        random_state=42
-    )
-    best_model.fit(X_train, y_train)
-
-    # 5-Fold Stratified Cross-Validation on the Training Split
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    cv_scores = cross_val_score(best_model, X_train, y_train, cv=cv, scoring='accuracy')
-    cv_accuracy = float(np.mean(cv_scores))
-    cv_f1_scores = cross_val_score(best_model, X_train, y_train, cv=cv, scoring='f1')
-    cv_f1 = float(np.mean(cv_f1_scores))
-
-    # Academic Out-of-Sample Holdout Evaluation on the Unseen Test Split
-    y_pred_test = best_model.predict(X_test)
-    test_accuracy = float(accuracy_score(y_test, y_pred_test))
-    final_f1 = float(f1_score(y_test, y_pred_test))
-    test_precision = float(precision_score(y_test, y_pred_test))
-    test_recall = float(recall_score(y_test, y_pred_test))
-    cm = confusion_matrix(y_test, y_pred_test).tolist()
-
-    importances = getattr(best_model, 'feature_importances_', None)
-    if importances is None or np.sum(importances) == 0 or np.isnan(importances).any():
-        w1, w2, w3, w4 = 0.40, 0.30, 0.20, 0.10
-    else:
-        norm_imp = importances / np.sum(importances)
-        mcda = np.array([0.40, 0.30, 0.20, 0.10])
-        blended = (0.70 * norm_imp) + (0.30 * mcda)
-        blended = blended / np.sum(blended)
-        w1, w2, w3, w4 = float(blended[0]), float(blended[1]), float(blended[2]), float(blended[3])
-
-    last_trained_at = datetime.now(timezone.utc).isoformat()
-    retrain_count += 1
-
-    print(f"Model Optimization & Evaluation Complete.")
-    print(f"Cross-Validated F1-Score (Train): {cv_f1:.3f}")
-    print(f"Holdout Test Accuracy (Unseen):  {test_accuracy * 100:.2f}%")
-    print(f"Holdout Test F1-Score:           {final_f1:.3f}")
-    print(f"Confusion Matrix (Test):         {cm}")
-    
-    return get_model_diagnostics_payload()
-
-# Train initial model at microservice startup
-train_model_pipeline()
 
 class ProgramMetrics(BaseModel):
     program_name: str
@@ -489,11 +331,11 @@ def retrain_model_endpoint():
         diagnostics = train_model_pipeline()
         return {
             "status": "success",
-            "message": f"Random Forest model successfully retrained on current MongoDB tracer records (N={diagnostics['total_samples']}).",
+            "message": diagnostics.get("reason", "Model trained and evaluated on eligible historical records."),
             "diagnostics": diagnostics
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Model retraining failed: {str(e)}")
+        raise HTTPException(status_code=503, detail="Model evaluation is unavailable.") from e
 
 def get_program_tracer_stats(program_name: str):
     """
@@ -501,19 +343,6 @@ def get_program_tracer_stats(program_name: str):
     from MongoDB: historical employment rate (Ep), average field relevance (Ap),
     and timeframe-to-employment breakdowns (<3 months, <=6 months).
     """
-    if not db_connected:
-        return {
-            "employment_rate": 0.70,
-            "field_alignment": 0.80,
-            "total_graduates": 0,
-            "employed_count": 0,
-            "fast_hired": 0,
-            "within_6months": 0,
-            "fast_pct": 0.0,
-            "w6_pct": 0.0,
-            "tesda_rate": 0.0
-        }
-    
     clean_prog = program_name.strip() if program_name else ""
     pipeline = [
         {
@@ -530,10 +359,12 @@ def get_program_tracer_stats(program_name: str):
             }
         },
         {"$unwind": "$alumni"},
+        {"$match": {"alumni.approvalStatus": "approved", "isCompleted": {"$ne": False}}},
         {
             "$group": {
                 "_id": None,
                 "total": {"$sum": 1},
+                "known_status": {"$sum": {"$cond": [{"$in": ["$alumni.employmentStatus", ["Employed", "Unemployed"]]}, 1, 0]}},
                 "employed": {
                     "$sum": {"$cond": [{"$eq": ["$alumni.employmentStatus", "Employed"]}, 1, 0]}
                 },
@@ -562,11 +393,12 @@ def get_program_tracer_stats(program_name: str):
         }
     ]
     try:
-        agg = list(programs_col.aggregate(pipeline))
+        agg = list(programs_col.aggregate(pipeline)) if db_connected else []
         if agg and agg[0]["total"] > 0:
             total = agg[0]["total"]
             employed = agg[0]["employed"]
-            avg_field = agg[0]["avgField"] or 3.8
+            avg_field = agg[0]["avgField"]
+            known_status = agg[0]["known_status"]
             under1m = agg[0].get("under1m", 0)
             m1to3 = agg[0].get("m1to3", 0)
             m3to6 = agg[0].get("m3to6", 0)
@@ -574,8 +406,8 @@ def get_program_tracer_stats(program_name: str):
             within_6m = fast_hired + m3to6
             tesda_count = agg[0].get("tesdaCount", 0)
             return {
-                "employment_rate": round(employed / total, 3),
-                "field_alignment": round(avg_field / 5.0, 3),
+                "employment_rate": round(employed / known_status, 3) if known_status else None,
+                "field_alignment": round(avg_field / 5.0, 3) if avg_field is not None else None,
                 "total_graduates": total,
                 "employed_count": employed,
                 "fast_hired": fast_hired,
@@ -588,8 +420,8 @@ def get_program_tracer_stats(program_name: str):
         print(f"Error fetching tracer stats for {program_name}: {e}")
         
     return {
-        "employment_rate": 0.70,
-        "field_alignment": 0.80,
+        "employment_rate": None,
+        "field_alignment": None,
         "total_graduates": 0,
         "employed_count": 0,
         "fast_hired": 0,
@@ -601,17 +433,19 @@ def get_program_tracer_stats(program_name: str):
 
 @app.post("/analytics/program-explainability")
 def explain_program(metrics: ProgramMetrics):
+    return score_program(metrics, model_state)
+
+
+def score_program(metrics: ProgramMetrics, scoring_state):
     e = metrics.employment_rate
     a = metrics.field_alignment
     u = metrics.tesda_rate
     t = metrics.avg_timeframe
     
+    _, _, (w1, w2, w3, w4), diagnostics = scoring_state
     mcpii_score = (w1 * e) + (w2 * a) + (w3 * u) + (w4 * t)
-    is_top_ranked = mcpii_score > 0.65
-    diagnosis = "Top Ranked Program" if is_top_ranked else "Needs Improvement"
-    
-    # 1. Fetch live tracer statistics from MongoDB if available
-    tracer = get_program_tracer_stats(metrics.program_name)
+    counts = (metrics.total_takers, metrics.employed_count, metrics.fast_hired_count, metrics.within_6months_count)
+    tracer = get_program_tracer_stats(metrics.program_name) if None in counts else {}
     total_takers = metrics.total_takers if metrics.total_takers is not None else tracer.get("total_graduates", 0)
     employed_count = metrics.employed_count if metrics.employed_count is not None else tracer.get("employed_count", 0)
     fast_hired = metrics.fast_hired_count if metrics.fast_hired_count is not None else tracer.get("fast_hired", 0)
@@ -631,105 +465,37 @@ def explain_program(metrics: ProgramMetrics):
     p_tesda = round(w3 * u * 100, 1)
     p_time = round(w4 * t * 100, 1)
 
-    # 3. Institutional Campus Baseline Comparison (Proves Divergence Between Programs)
-    CAMPUS_BENCHMARK = {
-        "employment_rate": 0.642,
-        "field_alignment": 0.764,
-        "fast_hired_pct": 28.3,
-        "tesda_rate": 0.425,
-        "mcpii_score": 59.4
-    }
-
-    emp_delta = round((e - CAMPUS_BENCHMARK["employment_rate"]) * 100, 1)
-    align_delta = round((a - CAMPUS_BENCHMARK["field_alignment"]) * 100, 1)
-    velocity_mult = round(fast_pct / CAMPUS_BENCHMARK["fast_hired_pct"], 2) if (fast_pct and fast_pct > 0) else 1.0
-
     raw_mcpii_pct = round(mcpii_score * 100, 1)
-    if raw_mcpii_pct >= 72.0:
-        impact_tier = "Tier 1: High Market Velocity"
-        tier_badge = "High Market Velocity"
-        tier_code = "high"
-        tier_diagnosis = "High Market Velocity Track: Exceptional industry absorption and verified immediate workforce readiness."
-    elif raw_mcpii_pct >= 55.0:
-        impact_tier = "Tier 2: Core Vocational Track"
-        tier_badge = "Core Vocational Track"
-        tier_code = "core"
-        tier_diagnosis = "Core Vocational Track: High practical trade alignment with steady career placement within 3 to 6 months."
-    else:
-        impact_tier = "Tier 3: Specialized Pathway"
-        tier_badge = "Specialized Pathway"
-        tier_code = "specialized"
-        tier_diagnosis = "Specialized Pathway: Trade licensing gestation or niche market absorption requires targeted institutional linkage."
-
-    if emp_delta > 0:
-        comparative_summary = f"Outperforms EARIST campus benchmark by +{emp_delta}% in employment yield and operates at {velocity_mult}x institutional hiring velocity within 90 days."
-    elif emp_delta >= -5.0:
-        comparative_summary = f"Closely aligns with institutional employment benchmarks ({round(e*100, 1)}% yield), with {round(a*100, 1)}% verified trade relevance."
-    else:
-        comparative_summary = f"Specialized vocational skill track ({round(a*100, 1)}% field relevance). Transition speeds reflect niche trade requirements or independent contractor timelines."
-
-    # 4. Domain Knowledge (Humane insights tailored to this program track)
+    tier_code = "high" if raw_mcpii_pct >= 72 else "core" if raw_mcpii_pct >= 55 else "specialized"
+    tier = {"high": "Tier 1", "core": "Tier 2", "specialized": "Tier 3"}[tier_code]
+    comparative_summary = f"{employed_count} of {total_takers} program records report employment."
+    timeframe_stat = f"{fast_hired} program records report finding work within three months."
     info = get_program_domain_knowledge(metrics.program_name)
-    unique_aspects = info["unique_aspects"]
-    hiring_advantage = info["hiring_advantage"]
     human_advice = info["human_advice"]
-    
-    # 5. Construct natural, humanized timeframe statistic sentence
-    if employed_count > 0:
-        if fast_hired > 0:
-            timeframe_stat = f"{fast_hired} of {employed_count} employed alumni ({fast_pct}%) secured employment within 1 to 3 months of completion, with {w6_pct}% employed within 6 months."
-        elif within_6m > 0:
-            timeframe_stat = f"{within_6m} of {employed_count} employed alumni ({w6_pct}%) secured employment within 6 months of graduation."
-        else:
-            timeframe_stat = f"{employed_count} graduates successfully transitioned into employment following completion of this program."
-    else:
-        timeframe_stat = f"Tracer baseline active: {total_takers} graduates recorded."
-        
-    explanations = [
-        f"Unique Practical Edge: {unique_aspects}",
-        f"Hiring Breakthrough ({timeframe_stat}): {hiring_advantage}"
-    ]
-    
-    # Prescriptive recommendations tailored by tier
-    if tier_code == "high":
-        action_plan = [
-            human_advice,
-            "Leverage high industry demand to negotiate competitive entry compensation and pursue leadership/supervisory trade roles."
-        ]
-    elif tier_code == "core":
-        action_plan = [
-            human_advice,
-            "Securing advanced TESDA NC II/III assessment and direct 60-day internship linkages will accelerate transition velocity into Tier 1."
-        ]
-    else:
-        action_plan = [
-            human_advice,
-            "Target dedicated institutional apprenticeship partnerships and independent trade contracting to streamline workforce absorption."
-        ]
-    
+
     return {
         "program_name": metrics.program_name,
         "mcpii_score": raw_mcpii_pct,
-        "diagnosis": tier_diagnosis,
-        "impact_tier": impact_tier,
-        "tier_badge": tier_badge,
+        "score_source": "heuristic" if diagnostics.get("status") != "evaluated" else "model_weighted",
+        "diagnosis": "Tier based on the weighted MCPII composite score.",
+        "impact_tier": f"{tier} · Composite score",
+        "tier_badge": tier,
         "tier_code": tier_code,
         "comparative_summary": comparative_summary,
-        "emp_delta": emp_delta,
-        "align_delta": align_delta,
-        "velocity_multiplier": velocity_mult,
+
+
+
         "pillar_contributions": {
             "employment_yield": p_emp,
             "field_alignment": p_align,
             "tesda_value": p_tesda,
             "timeframe_velocity": p_time
         },
-        "institutional_benchmark": CAMPUS_BENCHMARK,
-        "explanations": explanations,
-        "action_plan": action_plan,
+
+        "explanations": [comparative_summary, timeframe_stat],
+        "action_plan": [human_advice],
         "timeframe_stat": timeframe_stat,
-        "unique_aspects": unique_aspects,
-        "hiring_advantage": hiring_advantage,
+        "unique_aspects": info["unique_aspects"],
         "human_advice": human_advice,
         "fast_hired_count": fast_hired,
         "fast_hired_pct": fast_pct,
@@ -744,7 +510,8 @@ def batch_explain_programs(metrics_list: List[ProgramMetrics]):
     Batched explainability endpoint that evaluates all programs in a single server-to-server request,
     eliminating the N+1 browser network storm.
     """
-    return [explain_program(m) for m in metrics_list]
+    scoring_state = model_state
+    return [score_program(metrics, scoring_state) for metrics in metrics_list]
 
 @app.post("/analytics/alumni-hirability")
 def calculate_personal_hirability(profile: AlumniProfile):
@@ -752,108 +519,87 @@ def calculate_personal_hirability(profile: AlumniProfile):
     tracer = get_program_tracer_stats(profile.program_name)
     ep = tracer["employment_rate"]
     ap = tracer["field_alignment"]
+    if ep is None or ap is None:
+        return {"hirability_rate": None, "score_source": "insufficient_data", "recommendations": []}
     modules = max(profile.completed_modules or 1, 1)
     
-    # 2. Adaptive Hybrid ML Model (Random Forest Feature Weights + Empirical Tracer Performance)
-    # Identical 4-dimensional feature vector evaluated in training and inference: [Ep, Ap, has_tesda, modules]
-    x_alumni = np.array([[ep, ap, profile.has_tesda, modules]])
-    pred_prob = float(best_model.predict_proba(x_alumni)[0][1])
-    
-    # Multi-Criteria Decision Analysis (AHP-weighted trade utility)
-    mod_factor = min(modules, 3) / 3.0
-    mcda_score = (w1 * ep) + (w2 * ap) + (w3 * profile.has_tesda) + (w4 * mod_factor)
-    
-    # Hybrid Bayesian blend: 60% Multi-Criteria Trade Baseline + 40% Random Forest Empirical Posterior
-    blended_score = (0.60 * mcda_score) + (0.40 * pred_prob)
-    current_score = min(max(round(blended_score * 100, 1), 15.0), 98.0)
-    
-    # Calculate counterfactual scores with and without TESDA certification
-    x_with = np.array([[ep, ap, 1, modules]])
-    x_without = np.array([[ep, ap, 0, modules]])
-    prob_with = float(best_model.predict_proba(x_with)[0][1])
-    prob_without = float(best_model.predict_proba(x_without)[0][1])
-    
-    mcda_with = (w1 * ep) + (w2 * ap) + (w3 * 1) + (w4 * mod_factor)
-    mcda_without = (w1 * ep) + (w2 * ap) + (w3 * 0) + (w4 * mod_factor)
-    
-    score_with = round(((0.60 * mcda_with) + (0.40 * prob_with)) * 100, 1)
-    score_without = round(((0.60 * mcda_without) + (0.40 * prob_without)) * 100, 1)
-    tesda_boost_pct = max(round(score_with - score_without, 1), 5.0)
+    model, totals, (w1, w2, w3, w4), _ = model_state
+    model_features = program_features(totals, profile.program_name)
+    module_factor = min(modules, 3) / 3.0
 
+    def score(has_tesda):
+        baseline = w1 * ep + w2 * ap + w3 * has_tesda + w4 * module_factor
+        if model is None:
+            return baseline * 100
+        probability = model.predict_proba([model_features + [has_tesda, modules]])[0][1]
+        return (0.60 * baseline + 0.40 * probability) * 100
+
+    current_score = min(max(round(score(profile.has_tesda), 1), 15.0), 98.0)
     recommendations = []
     if profile.has_tesda == 0:
+        difference = round(score(1) - score(0), 1)
         recommendations.append({
-            "action": f"Acquire TESDA National Certification for {profile.program_name}",
-            "boost": f"+{tesda_boost_pct}%",
-            "reason": f"Historical EARIST tracer records confirm certified {profile.program_name} alumni achieve an estimated {score_with}% placement rate (vs {score_without}% uncertified), with over 40% of certified graduates securing jobs within 1 to 3 months because employers prioritize verified National Certificate (NC) holders.",
-            "source": "EARIST SOP Historical Tracer & TESDA Benchmark"
+            "action": f"Explore TESDA National Certification for {profile.program_name}",
+            "boost": f"{difference:+.1f} score points",
+            "reason": "Estimated change in the scoring formula when certification is selected.",
+            "source": "SOPTracer scoring model" if model is not None else "SOPTracer scoring heuristic",
         })
-        
+
     # Semantic Recommendation using all-MiniLM-L6-v2
-    # Hardcoded database of diverse, real-world employability actions with credible sources and statistical base boosts
     ACTION_DB = [
         {
             "desc": "Food processing, preservation, packaging, culinary, kitchen prep",
             "action": "Acquire Food Processing NC II Certification",
             "reason": "Demonstrates strict adherence to sanitary and quality food production standards.",
-            "source": "TESDA National Tracer Study",
-            "base_boost": 26.0
+            "source": "TESDA National Tracer Study"
         },
         {
             "desc": "Culinary, chef, restaurant, cooking, hospitality, kitchen",
             "action": "Join the LTB Philippines Chefs Association",
             "reason": "Networking with industry professionals dramatically increases high-end hotel placements.",
-            "source": "Philippine Culinary Industry Standard",
-            "base_boost": 18.5
+            "source": "Philippine Culinary Industry Standard"
         },
         {
             "desc": "Basic computer, hardware, networking, troubleshooting, IT",
             "action": "Acquire Computer Systems Servicing NC II",
             "reason": "Mandatory benchmark for entry-level IT hardware support roles.",
-            "source": "TESDA National Tracer Study",
-            "base_boost": 26.0
+            "source": "TESDA National Tracer Study"
         },
         {
             "desc": "Web page development, coding, programming, HTML, CSS, frontend, backend",
             "action": "Build a Public GitHub Portfolio with 3 Live Projects",
             "reason": "Tech recruiters prioritize demonstrable code over academic credentials.",
-            "source": "Global Tech Industry Hiring Standards",
-            "base_boost": 22.0
+            "source": "Global Tech Industry Hiring Standards"
         },
         {
             "desc": "Automotive, small engine mechanic, repair, cars",
             "action": "Complete Hybrid/Electric Vehicle Servicing Course",
             "reason": "EV mechanics command a higher starting salary due to transitioning market demands.",
-            "source": "Department of Energy (DOE) & TESDA",
-            "base_boost": 30.0
+            "source": "Department of Energy (DOE) & TESDA"
         },
         {
             "desc": "Housekeeping, hotel operation, room cleaning, hospitality, service",
             "action": "Complete a Foreign Language Basic Course (e.g., Mandarin or Japanese)",
             "reason": "Bilingual hospitality staff have a significantly higher overseas deployment rate.",
-            "source": "POEA / DMW Deployment Statistics",
-            "base_boost": 40.0
+            "source": "POEA / DMW Deployment Statistics"
         },
         {
             "desc": "Electrical, wiring, maintenance, technician",
             "action": "Pass the Registered Master Electrician (RME) Licensure Exam",
             "reason": "Legally permits signing of electrical plans, elevating employment grade.",
-            "source": "Professional Regulation Commission (PRC)",
-            "base_boost": 25.0
+            "source": "Professional Regulation Commission (PRC)"
         },
         {
             "desc": "Bookkeeping, accounting, finance, clerical",
             "action": "Acquire Certified Bookkeeper (CB) Designation",
             "reason": "Raises trust for freelance and corporate bookkeeping roles.",
-            "source": "National Institute of Accounting Technicians (NIAT)",
-            "base_boost": 15.0
+            "source": "National Institute of Accounting Technicians (NIAT)"
         },
         {
             "desc": "Events coordinator, planning, hospitality, management",
             "action": "Learn specialized Event Management CRM Software (e.g., Cvent)",
             "reason": "Digital tool proficiency is highly sought after in modern event planning.",
-            "source": "Philippine Association of Convention/Exhibition Organizers (PACEOS)",
-            "base_boost": 18.0
+            "source": "Philippine Association of Convention/Exhibition Organizers (PACEOS)"
         }
     ]
     
@@ -868,18 +614,17 @@ def calculate_personal_hirability(profile: AlumniProfile):
     match_score = float(scores[best_idx])
     best_action = ACTION_DB[best_idx]
     
-    # Mathematically weight the statistical base boost by the AI's semantic confidence score
-    final_boost = max(min(best_action["base_boost"] * match_score, best_action["base_boost"]), 5.0)
     
     recommendations.append({
         "action": best_action["action"],
-        "boost": f"+{round(final_boost, 1)}%",
+        "boost": None,
         "reason": f"{best_action['reason']} (Curriculum Alignment: {round(match_score * 100, 1)}%)",
         "source": best_action["source"]
     })
     
     return {
         "hirability_rate": round(current_score, 1),
+        "score_source": "model_assisted" if model is not None else "heuristic",
         "recommendations": recommendations,
         "program_tracer_stats": tracer
     }
@@ -1758,7 +1503,7 @@ VOCATIONAL_CAREER_BENCHMARKS = [
 
 # Lazy pre-computed embeddings for instant inference
 _ROLE_EMBEDDINGS = None
-_COMPETENCY_EMBEDDINGS = {}
+_COMPETENCY_EMBEDDINGS = None
 
 def get_role_embeddings():
     global _ROLE_EMBEDDINGS
@@ -1770,17 +1515,20 @@ def get_role_embeddings():
         _ROLE_EMBEDDINGS = embed_model.encode(role_texts, convert_to_tensor=True)
     return _ROLE_EMBEDDINGS
 
-def get_competency_embeddings(bench_id: str, core_competencies: list):
-    if bench_id not in _COMPETENCY_EMBEDDINGS:
-        _COMPETENCY_EMBEDDINGS[bench_id] = embed_model.encode(core_competencies, convert_to_tensor=True)
-    return _COMPETENCY_EMBEDDINGS[bench_id]
+def get_career_competency_embeddings():
+    global _COMPETENCY_EMBEDDINGS
+    if _COMPETENCY_EMBEDDINGS is None:
+        skills = [skill for benchmark in VOCATIONAL_CAREER_BENCHMARKS for skill in benchmark['core_competencies']]
+        _COMPETENCY_EMBEDDINGS = embed_model.encode(skills, convert_to_tensor=True)
+    return _COMPETENCY_EMBEDDINGS
 
 class CareerMatchRequest(BaseModel):
     alumni_skills: str
     target_career_id: Optional[str] = None
     target_career_title: Optional[str] = None
     programs_taken: List[str] = []
-    has_tesda: bool = False
+    curriculum_competencies: List[str] = []
+    matching_certification_courses: List[str] = []
 
 @app.get("/analytics/career-benchmarks")
 def get_career_benchmarks():
@@ -2132,363 +1880,154 @@ SOP_CURRICULUM_COMPETENCY_REGISTRY = {
     ]
 }
 
+
 @app.post("/analytics/career-match")
 def analyze_career_match(req: CareerMatchRequest):
-    try:
-        user_programs = [p.strip().upper() for p in (req.programs_taken or []) if p.strip()]
-        has_skills = bool(req.alumni_skills and req.alumni_skills.strip())
-        has_programs = len(user_programs) > 0
+    courses = {normalize_name(name) for name in req.programs_taken if has_name(name)}
+    reported = {normalize_name(skill) for skill in req.alumni_skills.split(",") if has_name(skill)}
+    if not courses and not reported:
+        return {"status": "insufficient_profile"}
 
-        # Resolve Target Benchmark Career
-        selected_benchmark = None
-        if req.target_career_id:
-            for b in VOCATIONAL_CAREER_BENCHMARKS:
-                if b["id"] == req.target_career_id:
-                    selected_benchmark = b
-                    break
-        elif req.target_career_title:
-            clean_title = req.target_career_title.lower().strip()
-            words = [w for w in clean_title.replace("/", " ").split() if len(w) >= 3]
-            q_emb = embed_model.encode(clean_title, convert_to_tensor=True)
-            q_scores = util.cos_sim(q_emb, get_role_embeddings())[0].cpu().numpy()
+    curriculum = {normalize_name(skill) for skill in req.curriculum_competencies if has_name(skill)}
+    for name in courses:
+        curriculum.update(normalize_name(skill) for skill in SOP_CURRICULUM_COMPETENCY_REGISTRY.get(name, []))
+    credential_courses = {normalize_name(name) for name in req.matching_certification_courses if has_name(name)}
 
-            best_score = -1.0
-            for idx_b, b in enumerate(VOCATIONAL_CAREER_BENCHMARKS):
-                jobs_text = " ".join(b.get("aligned_jobs", [])).lower()
-                title_track_text = f"{b['title']} {b['sop_track']}".lower()
-                kw_text = b.get("keywords", "").lower()
+    benchmarks = VOCATIONAL_CAREER_BENCHMARKS
+    if req.target_career_id and not any(benchmark["id"] == req.target_career_id for benchmark in benchmarks):
+        raise HTTPException(status_code=422, detail="Career benchmark not found.")
 
-                score = float(q_scores[idx_b]) * 2.0
-                if clean_title in jobs_text or clean_title in title_track_text:
-                    score += 10.0
-                for w in words:
-                    if w in jobs_text or w in title_track_text:
-                        score += 3.0
-                    elif w in kw_text:
-                        score += 1.0
-                if score > best_score:
-                    best_score = score
-                    selected_benchmark = b
+    role_embeddings = get_role_embeddings()
+    profile_text = " ".join(sorted(courses) + sorted(curriculum) + sorted(reported))
+    profile_embedding = embed_model.encode(profile_text, convert_to_tensor=True)
+    role_similarities = util.cos_sim(profile_embedding, role_embeddings)[0].cpu().numpy()
+    similarities = util.cos_sim(profile_embedding, get_career_competency_embeddings())[0].cpu().numpy()
 
-        if not selected_benchmark:
-            selected_benchmark = VOCATIONAL_CAREER_BENCHMARKS[0]
+    candidates = []
+    offset = 0
+    for benchmark, raw_match in zip(benchmarks, role_similarities):
+        skills = benchmark["core_competencies"]
+        primary, allied = course_relationship(benchmark, VOCATIONAL_PROGRAM_CLUSTERS.get(benchmark["id"], {}), courses)
+        direct = bool(primary)
+        credential = bool(primary & credential_courses)
+        strong, foundational, gaps = [], [], []
+        for skill, similarity in zip(skills, similarities[offset:offset + len(skills)]):
+            source, label, description = competency_evidence(skill, similarity, curriculum, reported)
+            group, tier, color = (
+                (gaps, "Industry Gap", "#475569") if source == "gap" else
+                (foundational, "Foundational", "#b45309") if source == "foundational" else
+                (strong, "Strong Match", "#15803d")
+            )
+            group.append({
+                "competency": skill,
+                "affinity_score": round(max(0.0, float(similarity)) * 100, 1),
+                "tier": tier,
+                "tier_badge": label,
+                "badge_color": color,
+                "status": description,
+                "evidence_source": source
+            })
+        offset += len(skills)
 
-        core_competencies = selected_benchmark["core_competencies"]
-
-        # CASE 1: Completely Empty Profile (No skills, no programs) -> Strictly 0.0%
-        if not has_programs and not has_skills:
-            gaps = [
-                {
-                    "competency": comp,
-                    "affinity_score": 0.0,
-                    "tier": "Industry Gap",
-                    "tier_badge": "Not Yet on Record (0%)",
-                    "badge_color": "#64748b",
-                    "status": "Requires Enrolled Training or Assessment"
-                }
-                for comp in core_competencies
-            ]
-            alt_pathways = [
-                {
-                    "id": b["id"],
-                    "title": b["title"],
-                    "sop_track": b["sop_track"],
-                    "match_score": 0.0,
-                    "category": b["category"],
-                    "psoc_code": b.get("psoc_code", "")
-                }
-                for b in VOCATIONAL_CAREER_BENCHMARKS if b["id"] != selected_benchmark["id"]
-            ][:3]
-            return {
-                "target_role": {
-                    "id": selected_benchmark["id"],
-                    "title": selected_benchmark["title"],
-                    "category": selected_benchmark["category"],
-                    "sop_track": selected_benchmark["sop_track"],
-                    "sop_credential": selected_benchmark["sop_credential"],
-                    "psoc_code": selected_benchmark.get("psoc_code", "PSOC Classification"),
-                    "tesda_tr_code": selected_benchmark.get("tesda_tr_code", "TESDA Training Regulations"),
-                    "aligned_jobs": selected_benchmark.get("aligned_jobs", [])
-                },
-                "direct_competencies": [],
-                "foundational_competencies": [],
-                "extension_gaps": gaps,
-                "direct_count": 0,
-                "foundational_count": 0,
-                "extension_count": len(gaps),
-                "threshold_rationale": "Empirical SentenceTransformer semantic distribution: <0.25 uncorrelated noise, 0.38-0.59 related vocational transfer, >=0.60 synonymous curricular match.",
-                "match_percentage": 0.0,
-                "raw_cosine_similarity": 0.0,
-                "embedding_model": "SentenceTransformer all-MiniLM-L6-v2 (384-dimensional dense semantic vectors)",
-                "formula_breakdown": {
-                    "role_affinity": 0.0,
-                    "competency_ratio": 0.0,
-                    "weights": "Zero training data detected. Score is non-inflated 0.0%."
-                },
-                "alignment_tier": "No completed vocational training records detected for your account.",
-                "tier_badge": "No Records on File (0%)",
-                "badge_color": "#64748b",
-                "acquired_competencies": [],
-                "skill_gaps": gaps,
-                "acquired_count": 0,
-                "total_competencies": len(core_competencies),
-                "action_plan": f"Register your completed EARIST SOP program in the My Profile tab to activate your personalized AI alignment matrix.",
-                "upskilling_pathways": selected_benchmark.get("upskilling_pathways", {}),
-                "alternative_pathways": alt_pathways,
-                "recommended_aligned_careers": [],
-                "is_exact_match": False,
-                "is_allied_match": False,
-                "user_programs": []
-            }
-
-        # Multi-Program Syllabus Competency Extraction
-        # Collect all verified competencies taught across ALL completed EARIST programs
-        alumni_taught_competencies = set()
-        for prog in user_programs:
-            # 1. Direct registry lookup
-            if prog in SOP_CURRICULUM_COMPETENCY_REGISTRY:
-                alumni_taught_competencies.update(SOP_CURRICULUM_COMPETENCY_REGISTRY[prog])
-            else:
-                # Fuzzy track match
-                for reg_title, reg_comps in SOP_CURRICULUM_COMPETENCY_REGISTRY.items():
-                    if reg_title in prog or prog in reg_title:
-                        alumni_taught_competencies.update(reg_comps)
-
-        # Parse manual skills
-        custom_skills_list = [s.strip() for s in (req.alumni_skills or "").split(",") if s.strip()]
-
-        # Build comprehensive semantic text for fallback SentenceTransformers evaluation
-        composite_parts = list(user_programs) + list(alumni_taught_competencies) + custom_skills_list
-        composite_input = " ".join(composite_parts).strip()
-        alumni_emb = embed_model.encode(composite_input, convert_to_tensor=True)
-        cos_scores = util.cos_sim(alumni_emb, get_role_embeddings())[0].cpu().numpy()
-
-        idx = VOCATIONAL_CAREER_BENCHMARKS.index(selected_benchmark)
-        raw_match = float(cos_scores[idx])
-
-        # Semantic Competency Breakdown using lazy-cached benchmark embeddings
-        comp_embs = get_competency_embeddings(selected_benchmark["id"], core_competencies)
-        comp_scores = util.cos_sim(alumni_emb, comp_embs)[0].cpu().numpy()
-
-        cluster = VOCATIONAL_PROGRAM_CLUSTERS.get(selected_benchmark["id"], {})
-        prim_list = cluster.get("primary_tracks", [cluster.get("primary_track", selected_benchmark["sop_track"])])
-        prim_list_upper = [t.upper() for t in prim_list]
-        allied_tracks = [t.upper() for t in cluster.get("allied_tracks", [])]
-
-        is_exact_match = any(any(pt in p or p in pt for pt in prim_list_upper) for p in user_programs)
-        is_allied_match = any(any(a in p or p in a for a in allied_tracks) for p in user_programs)
-
-        direct_competencies = []
-        foundational_competencies = []
-        extension_gaps = []
-
-        # Evaluate each core competency against curriculum union & semantic similarity
-        for comp_text, c_score in zip(core_competencies, comp_scores):
-            score_float = float(c_score)
-
-            # Rule A: Is this competency directly taught in any of the student's completed courses?
-            is_in_taught_syllabus = False
-            for taught in alumni_taught_competencies:
-                if taught.lower() == comp_text.lower() or taught.lower() in comp_text.lower() or comp_text.lower() in taught.lower():
-                    is_in_taught_syllabus = True
-                    break
-
-            # Rule B: Keyword check against custom skills (e.g. "html", "css", "sql", "javascript", "react")
-            matches_custom_skill = False
-            comp_lower = comp_text.lower()
-            for cs in custom_skills_list:
-                cs_lower = cs.lower()
-                if len(cs_lower) >= 3 and (cs_lower in comp_lower or comp_lower in cs_lower):
-                    matches_custom_skill = True
-                    break
-
-            # Categorize into 3 tiers
-            if is_in_taught_syllabus or matches_custom_skill or score_float >= 0.58:
-                direct_competencies.append({
-                    "competency": comp_text,
-                    "affinity_score": max(88.0, round(score_float * 100, 1) if score_float > 0.88 else 92.0),
-                    "tier": "Direct Match",
-                    "tier_badge": "Directly Covered in Syllabus",
-                    "badge_color": "#15803d",
-                    "status": "Verified in Completed Coursework"
-                })
-            elif score_float >= 0.38:
-                # Foundational transferable competency
-                foundational_competencies.append({
-                    "competency": comp_text,
-                    "affinity_score": round(max(40.0, score_float * 100), 1),
-                    "tier": "Foundational",
-                    "tier_badge": "Foundational Transferable",
-                    "badge_color": "#b45309",
-                    "status": "Transferable Baseline (Hands-on Practice Advised)"
-                })
-            else:
-                extension_gaps.append({
-                    "competency": comp_text,
-                    "affinity_score": round(score_float * 100, 1),
-                    "tier": "Industry Gap",
-                    "tier_badge": "Specialized Gap",
-                    "badge_color": "#475569",
-                    "status": "Requires Dedicated Practice or Certification"
-                })
-
-        acquired_competencies = direct_competencies + foundational_competencies
-        skill_gaps = extension_gaps
-        total_comp = len(core_competencies)
-
-        # Multi-Criteria Differential Calibration Formula
-        prim_list = cluster.get("primary_tracks", [cluster.get("primary_track", selected_benchmark["sop_track"])])
-        prim_list_upper = [t.upper() for t in prim_list]
-        is_exact_primary = any(any(pt in p or p in pt for pt in prim_list_upper) for p in user_programs)
-        is_allied_match = any(any(a in p or p in a for a in allied_tracks) for p in user_programs)
-
-        if len(acquired_competencies) == 0:
-            calibrated_score = 0.0
-            tier_badge = "Different Field (0% Overlap)"
-            badge_color = "#64748b"
-            tier = f"Unrelated Discipline: Your completed training in {', '.join(user_programs) if user_programs else 'your program'} belongs to a different industry cluster than {selected_benchmark['title']}."
-            action_plan = f"Cross-Career Pivot: To switch from {user_programs[0] if user_programs else 'your current field'} to {selected_benchmark['title']}, enroll in the EARIST CSOP '{selected_benchmark['sop_track']}' module (120 Hours) to acquire all {len(core_competencies)} required trade skills."
-        elif len(direct_competencies) == total_comp and is_exact_primary:
-            if req.has_tesda:
-                calibrated_score = 95.0
-                tier_badge = "Certified Specialist (95%)"
-                badge_color = "#15803d"
-                tier = f"Full Curricular Alignment: Your EARIST coursework in {selected_benchmark['sop_track']} and TESDA National Certification fully qualify you for {selected_benchmark['title']}."
-                action_plan = f"You hold both academic completion and TESDA National Certification for {selected_benchmark['title']}. You are industry-ready; feature these verified skills on your resume."
-            else:
-                calibrated_score = 88.0
-                tier_badge = "Academic Training Complete (88%)"
-                badge_color = "#15803d"
-                tier = f"Direct Curricular Match: Your EARIST courses cover 100% of the primary practical duties for {selected_benchmark['title']}."
-                action_plan = f"You have mastered all {total_comp} competencies. Taking the 1-day TESDA assessment will elevate your credentials to 95%."
-        else:
-            # Multi-Criteria Specialization & Competency Formulation
-            comp_ratio = (len(direct_competencies) * 1.0 + len(foundational_competencies) * 0.5) / total_comp
-            spec_factor = 1.00 if is_exact_primary else (0.92 if is_allied_match else 0.80)
-            base_score = comp_ratio * spec_factor * 88.0
-            tesda_bonus = 8.0 if req.has_tesda else 0.0
-            calibrated_score = round(min(90.0, base_score + tesda_bonus), 1)
-
-            if calibrated_score >= 70.0:
-                tier_badge = f"Allied Competency Transfer ({calibrated_score}%)"
-                badge_color = "#15803d" if calibrated_score >= 80.0 else "#b45309"
-                tier = f"Transferable Technical Alignment: Your training in {', '.join(user_programs)} covers {len(direct_competencies)} of {total_comp} skills for {selected_benchmark['title']}. Bridge the remaining {len(extension_gaps)} unit(s) to achieve full specialization."
-            elif calibrated_score >= 40.0:
-                tier_badge = f"Foundational Vocational Overlap ({calibrated_score}%)"
-                badge_color = "#b45309"
-                tier = f"Transferable Baseline: You have strong foundational skills; practice the remaining {len(extension_gaps)} specialized techniques."
-            else:
-                tier_badge = f"Partial Trade Overlap ({calibrated_score}%)"
-                badge_color = "#64748b"
-                tier = f"Limited Curricular Overlap: Focus on acquiring the {len(extension_gaps)} missing competencies."
-
-            if len(extension_gaps) > 0:
-                action_plan = f"You cover {len(acquired_competencies)} of {total_comp} skills. Practice '{extension_gaps[0]['competency']}' via EARIST CSOP '{selected_benchmark['sop_track']}' to bridge this gap."
-            else:
-                action_plan = f"All core competencies covered. Taking the TESDA assessment will confirm your practical industry certification."
-
-        # Compute Recommended Aligned Careers (careers matching user's actual completed programs!)
-        recommended_aligned_careers = []
-        for b in VOCATIONAL_CAREER_BENCHMARKS:
-            b_cluster = VOCATIONAL_PROGRAM_CLUSTERS.get(b["id"], {})
-            b_prim_list = b_cluster.get("primary_tracks", [b_cluster.get("primary_track", b["sop_track"])])
-            b_prim_upper = [t.upper() for t in b_prim_list]
-            b_allied = [t.upper() for t in b_cluster.get("allied_tracks", [])]
-
-            is_b_prim = any(any(pt in p or p in pt for pt in b_prim_upper) for p in user_programs)
-            is_b_allied = any(any(a in p or p in a for a in b_allied) for p in user_programs)
-
-            if is_b_prim:
-                score = calibrated_score if b["id"] == selected_benchmark["id"] else (95.0 if req.has_tesda else 85.0)
-                recommended_aligned_careers.append({
-                    "id": b["id"],
-                    "title": b["title"],
-                    "sop_track": b["sop_track"],
-                    "category": b["category"],
-                    "match_score": score,
-                    "match_type": "Direct Curricular Match"
-                })
-            elif is_b_allied:
-                score = calibrated_score if b["id"] == selected_benchmark["id"] else (75.0 if req.has_tesda else 68.0)
-                recommended_aligned_careers.append({
-                    "id": b["id"],
-                    "title": b["title"],
-                    "sop_track": b["sop_track"],
-                    "category": b["category"],
-                    "match_score": score,
-                    "match_type": "Allied Transferable"
-                })
-
-        # Calculate alternative pathways with honest scoring (no 25% floor)
-        sorted_indices = cos_scores.argsort()[::-1]
-        alternative_pathways = []
-        for i in sorted_indices:
-            alt_b = VOCATIONAL_CAREER_BENCHMARKS[i]
-            if alt_b["id"] != selected_benchmark["id"]:
-                alt_cluster = VOCATIONAL_PROGRAM_CLUSTERS.get(alt_b["id"], {})
-                alt_primary = alt_cluster.get("primary_track", alt_b["sop_track"]).upper()
-                alt_allied = [t.upper() for t in alt_cluster.get("allied_tracks", [])]
-
-                if any(alt_primary in p or p in alt_primary for p in user_programs):
-                    alt_score = 95.0 if req.has_tesda else 85.0
-                elif any(any(a in p or p in a for a in alt_allied) for p in user_programs):
-                    alt_score = 75.0 if req.has_tesda else 68.0
-                elif has_programs:
-                    alt_score = round(float(cos_scores[i]) * 15.0, 1)
-                else:
-                    alt_score = 0.0
-
-                alternative_pathways.append({
-                    "id": alt_b["id"],
-                    "title": alt_b["title"],
-                    "sop_track": alt_b["sop_track"],
-                    "match_score": alt_score,
-                    "category": alt_b["category"],
-                    "psoc_code": alt_b.get("psoc_code", "")
-                })
-
-        alternative_pathways.sort(key=lambda x: x["match_score"], reverse=True)
-
-        return {
-            "target_role": {
-                "id": selected_benchmark["id"],
-                "title": selected_benchmark["title"],
-                "category": selected_benchmark["category"],
-                "sop_track": selected_benchmark["sop_track"],
-                "sop_credential": selected_benchmark["sop_credential"],
-                "psoc_code": selected_benchmark.get("psoc_code", "PSOC Classification"),
-                "tesda_tr_code": selected_benchmark.get("tesda_tr_code", "TESDA Training Regulations"),
-                "aligned_jobs": selected_benchmark.get("aligned_jobs", [])
-            },
-            "direct_competencies": direct_competencies,
-            "foundational_competencies": foundational_competencies,
-            "extension_gaps": extension_gaps,
-            "direct_count": len(direct_competencies),
-            "foundational_count": len(foundational_competencies),
-            "extension_count": len(extension_gaps),
-            "threshold_rationale": "Multi-Program Curricular Union + SentenceTransformer Semantic Evaluation (all-MiniLM-L6-v2).",
-            "match_percentage": calibrated_score,
-            "raw_cosine_similarity": round(raw_match, 4),
-            "embedding_model": "SentenceTransformer all-MiniLM-L6-v2 (384-dimensional dense semantic vectors)",
-            "formula_breakdown": {
-                "role_affinity": round(raw_match * 100, 1) if has_programs else 0.0,
-                "curriculum_union": f"{len(direct_competencies)} Direct Matches verified across {len(user_programs)} completed programs.",
-                "tesda_boost": "+10.0% (TESDA Certified)" if req.has_tesda else "None"
-            },
-            "alignment_tier": tier,
-            "tier_badge": tier_badge,
-            "badge_color": badge_color,
-            "acquired_competencies": acquired_competencies,
-            "skill_gaps": skill_gaps,
-            "acquired_count": len(acquired_competencies),
-            "total_competencies": total_comp,
-            "action_plan": action_plan,
-            "upskilling_pathways": selected_benchmark.get("upskilling_pathways", {}),
-            "alternative_pathways": alternative_pathways[:3],
-            "recommended_aligned_careers": recommended_aligned_careers,
-            "is_exact_match": is_exact_match,
-            "is_allied_match": is_allied_match,
-            "user_programs": user_programs
+        match_score, bonus = alignment_score(len(strong), len(foundational), len(skills), direct, allied, credential)
+        recommendation = {
+            "id": benchmark["id"], "title": benchmark["title"], "sop_track": benchmark["sop_track"],
+            "category": benchmark["category"], "psoc_code": benchmark.get("psoc_code", ""),
+            "match_score": match_score,
+            "match_type": "Direct Curricular Match" if direct else "Allied Transferable" if allied else "Exploratory"
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Career match calculation failed: {str(e)}")
+        candidates.append({
+            "benchmark": benchmark, "recommendation": recommendation, "score": match_score,
+            "raw": float(raw_match), "direct": direct, "allied": allied, "strong": strong,
+            "foundational": foundational, "gaps": gaps, "bonus": bonus, "credential": credential
+        })
+
+    ranked = sorted(candidates, key=lambda item: (
+        0 if item["direct"] else 1 if item["allied"] else 2,
+        -item["score"], -item["raw"], item["benchmark"]["id"]
+    ))
+    scoring_matches = [item for item in ranked if item["score"] > 0]
+    featured = next(iter(scoring_matches), None)
+    selected = featured
+    if req.target_career_id:
+        selected = next(item for item in candidates if item["benchmark"]["id"] == req.target_career_id)
+    elif req.target_career_title and (title := req.target_career_title.strip().lower()):
+        words = [word for word in title.replace("/", " ").split() if len(word) >= 3]
+        query_embedding = embed_model.encode(title, convert_to_tensor=True)
+        query_scores = util.cos_sim(query_embedding, role_embeddings)[0].cpu().numpy()
+
+        def title_relevance(item, cosine):
+            benchmark = item["benchmark"]
+            jobs = " ".join(benchmark.get("aligned_jobs", [])).lower()
+            track = f"{benchmark['title']} {benchmark['sop_track']}".lower()
+            keywords = benchmark.get("keywords", "").lower()
+            return float(cosine) * 2 + (10 if title in jobs or title in track else 0) + sum(
+                3 if word in jobs or word in track else 1 if word in keywords else 0 for word in words
+            )
+
+        selected = max(zip(candidates, query_scores), key=lambda pair: title_relevance(*pair))[0]
+
+    if selected is None:
+        return {"status": "no_matching_careers", "user_programs": sorted(courses)}
+
+    benchmark = selected["benchmark"]
+    strong, foundational, gaps = selected["strong"], selected["foundational"], selected["gaps"]
+    acquired = strong + foundational
+    if not acquired:
+        badge = "No matching competency evidence found"
+        action = "Review the listed competencies or explore a role closer to your recorded training."
+        color = "#64748b"
+    elif gaps:
+        badge = selected["recommendation"]["match_type"]
+        action = f"Explore training or practice for {gaps[0]['competency']}."
+        color = "#15803d" if selected["direct"] else "#b45309"
+    else:
+        badge = selected["recommendation"]["match_type"]
+        action = "Review the source of each match and compare it with the role’s documented requirements."
+        color = "#15803d" if selected["direct"] else "#b45309"
+
+    return {
+        "target_role": {
+            **{key: benchmark.get(key, "") for key in ("id", "title", "category", "sop_track", "sop_credential", "psoc_code", "tesda_tr_code")},
+            "aligned_jobs": benchmark.get("aligned_jobs", [])
+        },
+        "direct_competencies": strong,
+        "foundational_competencies": foundational,
+        "extension_gaps": gaps,
+        "direct_count": len(strong),
+        "foundational_count": len(foundational),
+        "extension_count": len(gaps),
+        "threshold_rationale": "Course mappings, reported skills, and text similarity are scored separately from employment outcomes.",
+        "match_percentage": selected["score"],
+        "raw_cosine_similarity": round(selected["raw"], 4),
+        "embedding_model": "SentenceTransformer all-MiniLM-L6-v2",
+        "formula_breakdown": {
+            "curriculum_matches": sum(skill["evidence_source"] == "curriculum" for skill in strong),
+            "self_reported_matches": sum(skill["evidence_source"] == "reported" for skill in strong),
+            "semantic_matches": sum(skill["evidence_source"] == "semantic" for skill in strong),
+            "foundational_matches": len(foundational),
+            "tesda_bonus_points": selected["bonus"],
+            "related_certification_recorded": selected["credential"],
+            "scoring_rule": "full_direct" if selected["direct"] and len(strong) == len(benchmark["core_competencies"]) else "weighted_coverage"
+        },
+        "alignment_tier": f"{len(acquired)} of {len(benchmark['core_competencies'])} competencies have some matching evidence.",
+        "tier_badge": badge,
+        "badge_color": color,
+        "acquired_competencies": acquired,
+        "skill_gaps": gaps,
+        "acquired_count": len(acquired),
+        "total_competencies": len(benchmark["core_competencies"]),
+        "action_plan": action,
+        "upskilling_pathways": benchmark.get("upskilling_pathways", {}),
+        "featured_pathway": {
+            "role": featured["recommendation"],
+            **pathway_guidance(featured["strong"] + featured["foundational"], featured["gaps"])
+        } if featured else None,
+        "alternative_pathways": [item["recommendation"] for item in scoring_matches if item is not selected][:3],
+        "recommended_aligned_careers": [
+            item["recommendation"] for item in scoring_matches if item["direct"] or item["allied"]
+        ],
+        "is_exact_match": selected["direct"],
+        "is_allied_match": selected["allied"],
+        "user_programs": sorted(courses)
+    }

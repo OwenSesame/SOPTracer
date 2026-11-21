@@ -1,9 +1,12 @@
+const { getProgramImpactLeaderboard } = require('../services/programImpact');
+const { markCurrentJob, syncEmploymentSummary } = require('../utils/employment');
 const express = require('express');
 const router = express.Router();
 const auth = require('../middleware/auth');
 const Alumni = require('../models/Alumni');
 const AlumniProgram = require('../models/AlumniProgram');
 const Program = require('../models/Program');
+const ProgramAlias = require('../models/ProgramAlias');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -79,61 +82,35 @@ router.put('/profile', auth, async (req, res) => {
     }
 
     if (employment_status) {
-      alumni.employmentStatus = employment_status;
+      if (!['Employed', 'Unemployed'].includes(employment_status)) {
+        return res.status(400).json({ message: 'Invalid employment status' });
+      }
       if (employment_status === 'Unemployed') {
-        alumni.employmentForm = '';
-        alumni.employmentStage = '';
-        alumni.timeframeToJob = 'N/A';
-        alumni.salaryRange = 'N/A';
-        alumni.jobStability = 3;
-        alumni.employmentType = 'N/A';
-        alumni.fieldRelevance = 3;
-        alumni.companyName = '';
-        alumni.jobTitle = '';
-        if (alumni.employmentHistory && alumni.employmentHistory.length > 0) {
-          alumni.employmentHistory.forEach(r => { r.isCurrent = false; });
-        }
+        markCurrentJob(alumni, null);
       } else {
-        if (companyName) alumni.companyName = companyName.trim();
-        if (jobTitle) alumni.jobTitle = jobTitle.trim();
-        if (employment_form) alumni.employmentForm = employment_form;
-        if (employment_stage) alumni.employmentStage = employment_stage;
-        if (timeframeToJob) alumni.timeframeToJob = timeframeToJob;
-        if (salaryRange) alumni.salaryRange = salaryRange;
-        if (jobStability !== undefined) alumni.jobStability = Number(jobStability);
-        if (employmentType) alumni.employmentType = employmentType;
-        if (fieldRelevance !== undefined) alumni.fieldRelevance = Number(fieldRelevance);
-
-        // Sync with active employmentHistory record if company & title are specified
-        if (companyName && jobTitle) {
-          if (!alumni.employmentHistory) alumni.employmentHistory = [];
-          const currentRecord = alumni.employmentHistory.find(r => r.isCurrent);
-          if (currentRecord) {
-            currentRecord.companyName = companyName.trim();
-            currentRecord.jobTitle = jobTitle.trim();
-            if (employment_form) currentRecord.employmentForm = employment_form;
-            if (employment_stage) currentRecord.employmentStage = employment_stage;
-            if (employmentType) currentRecord.employmentType = employmentType;
-            if (salaryRange) currentRecord.salaryRange = salaryRange;
-            if (jobStability !== undefined) currentRecord.jobStability = Number(jobStability);
-            if (fieldRelevance !== undefined) currentRecord.fieldRelevance = Number(fieldRelevance);
-          } else {
-            alumni.employmentHistory.forEach(r => { r.isCurrent = false; });
-            alumni.employmentHistory.unshift({
-              companyName: companyName.trim(),
-              jobTitle: jobTitle.trim(),
-              employmentForm: employment_form || 'Private Sector',
-              employmentStage: employment_stage || 'Local',
-              employmentType: employmentType || 'Regular',
-              salaryRange: salaryRange || '20k_35k',
-              startDate: new Date().getFullYear().toString(),
-              endDate: 'Present',
-              isCurrent: true,
-              jobStability: jobStability !== undefined ? Number(jobStability) : 4,
-              fieldRelevance: fieldRelevance !== undefined ? Number(fieldRelevance) : 4
-            });
-          }
+        const current = alumni.employmentHistory.find(record => record.isCurrent);
+        const details = {
+          companyName: companyName?.trim() || current?.companyName || alumni.companyName,
+          jobTitle: jobTitle?.trim() || current?.jobTitle || alumni.jobTitle,
+          employmentForm: employment_form || current?.employmentForm || alumni.employmentForm,
+          employmentStage: employment_stage || current?.employmentStage || alumni.employmentStage,
+          employmentType: employmentType || current?.employmentType || alumni.employmentType,
+          salaryRange: salaryRange || current?.salaryRange || alumni.salaryRange,
+          jobStability: jobStability != null ? Number(jobStability) : (current ? current.jobStability : alumni.jobStability),
+          fieldRelevance: fieldRelevance != null ? Number(fieldRelevance) : (current ? current.fieldRelevance : alumni.fieldRelevance)
+        };
+        if (current) {
+          Object.assign(current, details);
+          markCurrentJob(alumni, current);
+        } else if (details.companyName && details.jobTitle) {
+          alumni.employmentHistory.unshift({
+            ...details, startDate: new Date().getFullYear().toString(), endDate: 'Present', isCurrent: true
+          });
+          markCurrentJob(alumni, alumni.employmentHistory[0]);
+        } else {
+          syncEmploymentSummary(alumni, details);
         }
+        if (timeframeToJob) alumni.timeframeToJob = timeframeToJob;
       }
     }
 
@@ -284,29 +261,14 @@ router.post('/employment-history', auth, async (req, res) => {
       employmentType: employmentType || 'Regular',
       salaryRange: salaryRange || '20k_35k',
       startDate: startDate || '',
-      endDate: isCurrent ? 'Present' : (endDate || ''),
-      isCurrent: isCurrent !== undefined ? isCurrent : true,
-      jobStability: jobStability !== undefined ? Number(jobStability) : 4,
-      fieldRelevance: fieldRelevance !== undefined ? Number(fieldRelevance) : 4
+      endDate: isCurrent !== false ? 'Present' : (endDate || ''),
+      isCurrent: isCurrent !== false,
+      jobStability: jobStability != null ? Number(jobStability) : null,
+      fieldRelevance: fieldRelevance != null ? Number(fieldRelevance) : null
     };
 
-    if (newRecord.isCurrent) {
-      if (alumni.employmentHistory && alumni.employmentHistory.length > 0) {
-        alumni.employmentHistory.forEach(record => {
-          record.isCurrent = false;
-        });
-      }
-      alumni.employmentStatus = 'Employed';
-      alumni.employmentForm = newRecord.employmentForm;
-      alumni.employmentStage = newRecord.employmentStage;
-      alumni.employmentType = newRecord.employmentType;
-      alumni.salaryRange = newRecord.salaryRange;
-      alumni.jobStability = newRecord.jobStability;
-      alumni.fieldRelevance = newRecord.fieldRelevance;
-    }
-
-    if (!alumni.employmentHistory) alumni.employmentHistory = [];
     alumni.employmentHistory.unshift(newRecord);
+    if (newRecord.isCurrent) markCurrentJob(alumni, alumni.employmentHistory[0]);
     await alumni.save();
 
     res.json(alumni.employmentHistory);
@@ -339,26 +301,15 @@ router.put('/employment-history/:id', auth, async (req, res) => {
     if (employmentType) historyItem.employmentType = employmentType;
     if (salaryRange) historyItem.salaryRange = salaryRange;
     if (startDate !== undefined) historyItem.startDate = startDate;
-    if (endDate !== undefined) historyItem.endDate = isCurrent ? 'Present' : endDate;
-    if (jobStability !== undefined) historyItem.jobStability = Number(jobStability);
-    if (fieldRelevance !== undefined) historyItem.fieldRelevance = Number(fieldRelevance);
+    if (endDate !== undefined) historyItem.endDate = endDate;
+    if (jobStability !== undefined) historyItem.jobStability = jobStability === null ? null : Number(jobStability);
+    if (fieldRelevance !== undefined) historyItem.fieldRelevance = fieldRelevance === null ? null : Number(fieldRelevance);
 
-    if (isCurrent !== undefined) {
-      historyItem.isCurrent = isCurrent;
-      if (isCurrent) {
-        alumni.employmentHistory.forEach(record => {
-          if (record._id.toString() !== req.params.id) {
-            record.isCurrent = false;
-          }
-        });
-        alumni.employmentStatus = 'Employed';
-        alumni.employmentForm = historyItem.employmentForm;
-        alumni.employmentStage = historyItem.employmentStage;
-        alumni.employmentType = historyItem.employmentType;
-        alumni.salaryRange = historyItem.salaryRange;
-        alumni.jobStability = historyItem.jobStability;
-        alumni.fieldRelevance = historyItem.fieldRelevance;
-      }
+    if (isCurrent === true || (isCurrent === undefined && historyItem.isCurrent)) {
+      markCurrentJob(alumni, historyItem);
+    } else if (isCurrent === false && historyItem.isCurrent) {
+      if (historyItem.endDate === 'Present') historyItem.endDate = '';
+      markCurrentJob(alumni, null);
     }
 
     await alumni.save();
@@ -378,24 +329,11 @@ router.delete('/employment-history/:id', auth, async (req, res) => {
       return res.status(404).json({ message: 'Alumni not found' });
     }
 
-    alumni.employmentHistory = alumni.employmentHistory.filter(
-      record => record._id.toString() !== req.params.id
-    );
-
-    if (alumni.employmentHistory.length > 0) {
-      const hasCurrent = alumni.employmentHistory.some(r => r.isCurrent);
-      if (!hasCurrent) {
-        alumni.employmentHistory[0].isCurrent = true;
-        const current = alumni.employmentHistory[0];
-        alumni.employmentStatus = 'Employed';
-        alumni.employmentForm = current.employmentForm;
-        alumni.employmentStage = current.employmentStage;
-        alumni.employmentType = current.employmentType;
-        alumni.salaryRange = current.salaryRange;
-        alumni.jobStability = current.jobStability;
-        alumni.fieldRelevance = current.fieldRelevance;
-      }
-    }
+    const historyItem = alumni.employmentHistory.id(req.params.id);
+    if (!historyItem) return res.status(404).json({ message: 'Employment record not found' });
+    const wasCurrent = historyItem.isCurrent;
+    historyItem.deleteOne();
+    if (wasCurrent) markCurrentJob(alumni, null);
 
     await alumni.save();
     res.json(alumni.employmentHistory);
@@ -405,14 +343,14 @@ router.delete('/employment-history/:id', auth, async (req, res) => {
   }
 });
 
-const axios = require('axios');
+const analytics = require('../utils/analyticsClient');
 
 // @route   GET /api/alumni/analytics
 // @desc    Get ML predictions and recommendations from Python Microservice
 router.get('/analytics', auth, async (req, res) => {
   try {
     // 1. Get current alumni's programs to build their skill string
-    const currentPrograms = await AlumniProgram.find({ alumniId: req.user.id });
+    const currentPrograms = await AlumniProgram.find({ alumniId: req.user.id, isCompleted: { $ne: false } }).sort({ addedAt: -1, _id: -1 });
 
     // If alumni has no programs, we can't really recommend anything based on skills
     if (currentPrograms.length === 0) {
@@ -442,10 +380,9 @@ router.get('/analytics', auth, async (req, res) => {
     }).filter(profile => profile.length > 0);
 
     // 3. Call Python FastAPI Microservice via Axios Proxy (with fault-tolerant fallback)
-    const pythonApiUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
 
-    const hasTesda = currentPrograms.some(p => p.tesdaCertification && p.tesdaCertification !== 'None' && p.tesdaCertification !== 'N/A') ? 1 : 0;
-    const latestProgram = currentPrograms.length > 0 ? currentPrograms[currentPrograms.length - 1].programTaken : 'SOP Program';
+    const hasTesda = currentPrograms.some(p => (!p.batchId || p.tracerSource === 'spreadsheet') && p.tesdaCertification && !['none', 'n/a', 'unknown', 'null'].includes(p.tesdaCertification.trim().toLowerCase())) ? 1 : 0;
+    const latestProgram = currentPrograms[0].programTaken;
     const avgSatisfaction = currentPrograms.length > 0
       ? (currentPrograms.reduce((acc, p) => acc + (p.trainingSatisfaction || 4), 0) / currentPrograms.length)
       : 4;
@@ -453,7 +390,7 @@ router.get('/analytics', auth, async (req, res) => {
     let recommendations = [];
     if (historicalProfiles.length > 0) {
       try {
-        const recRes = await axios.post(`${pythonApiUrl}/recommend`, {
+        const recRes = await analytics.post('/recommend', {
           alumni_skills: alumniSkills,
           historical_profiles: historicalProfiles
         }, { timeout: 3500 });
@@ -467,23 +404,17 @@ router.get('/analytics', auth, async (req, res) => {
           recommendations = recommendations.filter((v, i, a) => a.findIndex(t => (t.title === v.title)) === i);
         }
       } catch (recErr) {
-        console.warn('[RECOMMENDATION WARNING] Python semantic matching service unreachable, using fallback:', recErr.message);
-        recommendations = [
-          {
-            title: `${latestProgram} Specialist`,
-            matchScore: 82,
-            reason: "Curricular alignment with verified vocational competencies."
-          }
-        ];
+        console.warn('[RECOMMENDATION WARNING] Analytics service unavailable:', recErr.message);
       }
     }
 
     // Call Predict API (Adaptive Machine Learning Inference)
-    let employabilityRate = 72.5;
+    let employabilityRate = null;
+    let scoreSource = "unavailable";
     let hirabilityRecommendations = [];
 
     try {
-      const predRes = await axios.post(`${pythonApiUrl}/analytics/alumni-hirability`, {
+      const predRes = await analytics.post('/analytics/alumni-hirability', {
         program_name: latestProgram,
         has_tesda: hasTesda,
         completed_modules: currentPrograms.length || 1,
@@ -491,27 +422,15 @@ router.get('/analytics', auth, async (req, res) => {
       }, { timeout: 3500 });
 
       employabilityRate = predRes.data.hirability_rate;
+      scoreSource = predRes.data.score_source;
       hirabilityRecommendations = predRes.data.recommendations;
     } catch (predErr) {
-      console.warn('[HIRABILITY WARNING] Python ML service unreachable, computing mathematical baseline:', predErr.message);
-      // Fault-tolerant mathematical baseline: guarantees student profile NEVER crashes if microservice is offline
-      const baseYield = 0.70;
-      const tesdaAdd = hasTesda ? 0.167 : 0.0;
-      const modAdd = Math.min((currentPrograms.length || 1) * 0.03, 0.06);
-      employabilityRate = Math.round((baseYield + tesdaAdd + modAdd) * 1000) / 10;
-
-      if (!hasTesda) {
-        hirabilityRecommendations.push({
-          action: `Acquire TESDA National Certification for ${latestProgram}`,
-          boost: '+16.7%',
-          reason: `Certified alumni achieve higher placement rates because employers prioritize National Certificate (NC) holders.`,
-          source: 'EARIST SOP Historical Tracer & TESDA Benchmark'
-        });
-      }
+      console.warn('[HIRABILITY WARNING] Analytics service unavailable:', predErr.message);
     }
 
     return res.json({
       employabilityRate,
+      scoreSource,
       hirabilityRecommendations,
       recommendations
     });
@@ -526,186 +445,12 @@ router.get('/analytics', auth, async (req, res) => {
 // @desc    Get aggregated metrics (Ep, Ap, Up, Tp) for MCPII calculation (Alumni view)
 router.get('/leaderboard', auth, async (req, res) => {
   try {
-    const pipeline = [
-      {
-        $lookup: {
-          from: 'alumnis',
-          localField: 'alumniId',
-          foreignField: '_id',
-          as: 'alumniData'
-        }
-      },
-      { $unwind: '$alumniData' },
-      {
-        $group: {
-          _id: '$programTaken',
-          totalAlumni: { $sum: 1 },
-          employedCount: {
-            $sum: { $cond: [{ $eq: ['$alumniData.employmentStatus', 'Employed'] }, 1, 0] }
-          },
-          fastHiredCount: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                    { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months']] }
-                  ]
-                },
-                1,
-                0
-              ]
-            }
-          },
-          within6MonthsCount: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                    { $in: ['$alumniData.timeframeToJob', ['<1_month', '1-3_months', '3-6_months']] }
-                  ]
-                },
-                1,
-                0
-              ]
-            }
-          },
-          // Academic Standard: Field relevance and timeframe velocity are evaluated exclusively among Employed graduates
-          employedFieldRelevanceSum: {
-            $sum: {
-              $cond: [
-                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                { $ifNull: ['$alumniData.fieldRelevance', 3.8] },
-                0
-              ]
-            }
-          },
-          tesdaCount: {
-            $sum: { $cond: [{ $and: [{ $ne: ['$tesdaCertification', null] }, { $ne: ['$tesdaCertification', 'None'] }, { $ne: ['$tesdaCertification', ''] }] }, 1, 0] }
-          },
-          timeframeScoreSum: {
-            $sum: {
-              $cond: [
-                { $eq: ['$alumniData.employmentStatus', 'Employed'] },
-                {
-                  $switch: {
-                    branches: [
-                      { case: { $eq: ['$alumniData.timeframeToJob', '<1_month'] }, then: 1.0 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '1-3_months'] }, then: 0.75 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '3-6_months'] }, then: 0.50 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '6-12_months'] }, then: 0.25 },
-                      { case: { $eq: ['$alumniData.timeframeToJob', '12+_months'] }, then: 0.0 }
-                    ],
-                    default: 0.50
-                  }
-                },
-                0
-              ]
-            }
-          }
-        }
-      },
-      {
-        $project: {
-          program_name: '$_id',
-          total_takers: '$totalAlumni',
-          employed_count: '$employedCount',
-          fast_hired_count: '$fastHiredCount',
-          within_6months_count: '$within6MonthsCount',
-          employment_rate: {
-            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$employedCount', '$totalAlumni'] }, 0]
-          },
-          field_alignment: {
-            $cond: [
-              { $gt: ['$employedCount', 0] },
-              { $divide: [{ $divide: ['$employedFieldRelevanceSum', '$employedCount'] }, 5] },
-              0
-            ]
-          },
-          tesda_rate: {
-            $cond: [{ $gt: ['$totalAlumni', 0] }, { $divide: ['$tesdaCount', '$totalAlumni'] }, 0]
-          },
-          avg_timeframe: {
-            $cond: [
-              { $gt: ['$employedCount', 0] },
-              { $divide: ['$timeframeScoreSum', '$employedCount'] },
-              0
-            ]
-          },
-          _id: 0
-        }
-      }
-    ];
-
-    const results = await AlumniProgram.aggregate(pipeline);
-    const Program = require('../models/Program');
-    const allCatalogPrograms = await Program.find({}).select('name isActive');
-    const catalogMap = new Map(
-      allCatalogPrograms
-        .filter(c => c && c.name)
-        .map(c => [c.name.trim().toUpperCase(), Boolean(c.isActive)])
-    );
-    const attachCatalogFlags = (row) => {
-      const key = (row.program_name || '').trim().toUpperCase();
-      const hasEntry = catalogMap.has(key);
-      const isActive = hasEntry ? catalogMap.get(key) : false;
-      return {
-        ...row,
-        in_catalog: hasEntry,
-        is_active: isActive,
-        catalog_status: hasEntry ? (isActive ? 'active' : 'historical') : 'legacy_unregistered'
-      };
-    };
-
-    const pythonApiUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
-    try {
-      // 1. Call Python batched explainability endpoint (single server-to-server request)
-      const batchPayload = results.map(p => ({
-        program_name: p.program_name,
-        employment_rate: p.employment_rate || 0,
-        field_alignment: p.field_alignment || 0,
-        tesda_rate: p.tesda_rate || 0,
-        avg_timeframe: p.avg_timeframe || 0,
-        total_takers: p.total_takers,
-        employed_count: p.employed_count,
-        fast_hired_count: p.fast_hired_count,
-        within_6months_count: p.within_6months_count
-      }));
-
-      const expRes = await axios.post(`${pythonApiUrl}/analytics/batch-program-explainability`, batchPayload, { timeout: 4000 });
-      const enriched = results.map((p, idx) => attachCatalogFlags({ ...p, ...(expRes.data[idx] || {}) }));
-      enriched.sort((a, b) => (b.mcpii_score || 0) - (a.mcpii_score || 0));
-      return res.json(enriched);
-    } catch (pythonErr) {
-      console.warn('[LEADERBOARD WARNING] Python batch service unavailable, using mathematical fallback:', pythonErr.message);
-      // Mathematical fallback so system NEVER crashes if microservice is offline
-      const enriched = results.map(p => {
-        const e = p.employment_rate || 0;
-        const a = p.field_alignment || 0;
-        const u = p.tesda_rate || 0;
-        const t = p.avg_timeframe || 0;
-        const mcpii = (0.35 * e) + (0.30 * a) + (0.15 * u) + (0.20 * t);
-        const rawScore = Math.round(mcpii * 1000) / 10;
-        const empDelta = Math.round(((e - 0.642) * 100) * 10) / 10;
-        return attachCatalogFlags({
-          ...p,
-          mcpii_score: rawScore,
-          impact_tier: rawScore >= 72.0 ? "Tier 1: High Market Velocity" : (rawScore >= 55.0 ? "Tier 2: Core Vocational Track" : "Tier 3: Specialized Pathway"),
-          tier_badge: rawScore >= 72.0 ? "High Market Velocity" : (rawScore >= 55.0 ? "Core Vocational Track" : "Specialized Pathway"),
-          tier_code: rawScore >= 72.0 ? "high" : (rawScore >= 55.0 ? "core" : "specialized"),
-          emp_delta: empDelta,
-          comparative_summary: empDelta > 0
-            ? `Outperforms EARIST campus benchmark by +${empDelta}% in employment yield.`
-            : `Specialized vocational track aligned with technical trades.`,
-          unique_aspects: "Hands-on competency training, safety protocols, and direct trade execution.",
-          hiring_advantage: "Graduates demonstrate day-one tool competence.",
-          human_advice: "Target industry partners seeking verified competency credentials."
-        });
-      });
-      enriched.sort((a, b) => (b.mcpii_score || 0) - (a.mcpii_score || 0));
-      return res.json(enriched);
-    }
+    const leaderboard = await getProgramImpactLeaderboard();
+    res.json(leaderboard.map(({ totalAlumni, employedCount, ...program }) => ({
+      ...program,
+      total_takers: totalAlumni,
+      employed_count: employedCount
+    })));
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');
@@ -759,8 +504,7 @@ router.put('/resume-draft', auth, async (req, res) => {
 // @desc    Retrieve standard vocational benchmarks for semantic career matching
 router.get('/career-benchmarks', auth, async (req, res) => {
   try {
-    const pythonUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
-    const bRes = await axios.get(`${pythonUrl}/analytics/career-benchmarks`, { timeout: 3500 });
+    const bRes = await analytics.get('/analytics/career-benchmarks', { timeout: 3500 });
     res.json(bRes.data);
   } catch (err) {
     console.warn('[CAREER BENCHMARKS WARN]', err.message);
@@ -779,83 +523,48 @@ router.post('/career-match', auth, async (req, res) => {
       return res.status(404).json({ message: 'Alumni not found' });
     }
 
+    const clean = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toUpperCase() : '';
+    const isReported = value => !['', 'N/A', 'NA', 'NONE', 'NULL', 'UNKNOWN'].includes(clean(value));
     const programs = await AlumniProgram.find({ alumniId: req.user.id });
-    const progSet = new Set(programs.map(p => p.programTaken).filter(Boolean));
-    if (progSet.size === 0 && alumni.programTaken && alumni.programTaken.trim()) {
-      progSet.add(alumni.programTaken.trim());
+    const completed = programs.filter(program => program.isCompleted !== false && isReported(program.programTaken));
+    if (!programs.length && alumni.userType !== 'present_taker' && isReported(alumni.programTaken)) {
+      completed.push({ programTaken: alumni.programTaken, tesdaCertification: alumni.tesdaCertification, batchId: alumni.batchId });
     }
-    const programsTaken = Array.from(progSet);
+    if (!completed.length) return res.json({ status: 'insufficient_profile' });
 
-    // Extract all attained skills across enrolled programs and enrich with official curriculum competencies
-    let skillsList = [];
-    programs.forEach(p => {
-      if (Array.isArray(p.attainedSkills)) {
-        skillsList.push(...p.attainedSkills);
-      }
-    });
+    const rawNames = [...new Set(completed.map(program => clean(program.programTaken)))];
+    const savedAliases = await ProgramAlias.find({ alias: { $in: rawNames } }).select('alias targetProgramName');
+    const aliases = new Map(savedAliases.map(({ alias, targetProgramName }) => [clean(alias), clean(targetProgramName)]));
+    const canonicalName = name => aliases.get(clean(name)) || clean(name);
+    const programsTaken = [...new Set(completed.map(program => canonicalName(program.programTaken)))];
+    const namePatterns = programsTaken.map(name => new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i'));
+    const catalog = await Program.find({ name: { $in: namePatterns } }).select('name competencies defaultTesdaCert');
+    const catalogByName = new Map(catalog.map(program => [clean(program.name), program]));
+    const curriculum = catalog.flatMap(program => Array.isArray(program.competencies)
+      ? program.competencies.filter(isReported) : []);
+    const reportedSkills = completed.flatMap(program => Array.isArray(program.attainedSkills)
+      ? program.attainedSkills.filter(isReported) : []);
 
-    if (programsTaken.length > 0) {
-      const progDocs = await Program.find({ name: { $in: programsTaken } }).select('name brief details competencies');
-      progDocs.forEach(d => {
-        if (d.brief) skillsList.push(d.brief);
-        if (d.details) skillsList.push(d.details);
-        if (Array.isArray(d.competencies)) skillsList.push(...d.competencies);
-      });
-    }
+    const certifiedCourses = completed.filter(program => {
+      const expected = catalogByName.get(canonicalName(program.programTaken))?.defaultTesdaCert;
+      return (!program.batchId || program.tracerSource === 'spreadsheet') &&
+        isReported(expected) && clean(program.tesdaCertification) === clean(expected);
+    }).map(program => canonicalName(program.programTaken));
 
-    if (alumni.jobTitle) skillsList.push(alumni.jobTitle);
-    if (alumni.companyName) skillsList.push(alumni.companyName);
-
-    const PROGRAM_TO_BENCHMARK_MAP = {
-      'WEB PAGE DEVELOPMENT': 'it_dev',
-      'COMPUTER PROGRAMMING': 'it_dev',
-      'COMPUTER SYSTEM SERVICING': 'it_support',
-      'BASIC COMPUTER': 'it_support',
-      'BASIC ELECTRONICS': 'it_support',
-      'ARDUINO PROGRAMMING': 'it_support',
-      'COOKERY': 'culinary_chef',
-      'FOOD PROCESSING': 'culinary_chef',
-      'BREAD AND PASTRY PRODUCTION': 'baking_pastry',
-      'ADVANCE BAKING': 'baking_pastry',
-      'FOOD AND BEVERAGE SERVICES': 'fb_hospitality',
-      'BARTENDING': 'mixologist_bar',
-      'AUTOMOTIVE SERVICING': 'automotive_mech',
-      'MOTORCYCLE AND SMALL ENGINE SERVICING': 'automotive_mech',
-      'SHIELDED METAL ARC WELDING': 'welding_smaw',
-      'ELECTRICAL INSTALLATION AND MAINTENANCE': 'electrical_inst',
-      'MOTOR AND MOTOR CONTROL': 'electrical_inst',
-      'REFRIGERATION AND AIR - CONDITIONING SERVICES': 'hvac_r',
-      'GARMENTS AND FASHION DESIGN': 'garment_design',
-      'COMPUTER AIDED DESIGN W/ APPLICATION': 'cad_drafting',
-      'BASIC COMPUTER AIDED DESIGN W/ DRAFTING': 'cad_drafting'
-    };
-
-    let resolvedTargetId = (!target_career_title && target_career_id) ? target_career_id : null;
-    if (!target_career_title && !resolvedTargetId && programsTaken.length > 0) {
-      for (const p of programsTaken) {
-        if (PROGRAM_TO_BENCHMARK_MAP[p]) {
-          resolvedTargetId = PROGRAM_TO_BENCHMARK_MAP[p];
-          break;
-        }
-      }
-    }
-
-    const hasTesda = programs.some(p => p.tesdaCertification && p.tesdaCertification !== 'None' && p.tesdaCertification !== 'N/A') ||
-      Boolean(alumni.tesdaCertification && alumni.tesdaCertification !== 'None' && alumni.tesdaCertification !== 'N/A');
-
-    const alumniSkillsStr = skillsList.length > 0 ? skillsList.join(', ') : programsTaken.join(', ');
-
-    const pythonUrl = process.env.PYTHON_API_URL || 'http://127.0.0.1:8000';
-    const matchRes = await axios.post(`${pythonUrl}/analytics/career-match`, {
-      alumni_skills: alumniSkillsStr,
-      target_career_id: resolvedTargetId,
+    const matchRes = await analytics.post('/analytics/career-match', {
+      alumni_skills: [...new Set(reportedSkills)].join(', '),
+      curriculum_competencies: [...new Set(curriculum)],
+      target_career_id: !target_career_title && target_career_id ? target_career_id : null,
       target_career_title: target_career_title || null,
       programs_taken: programsTaken,
-      has_tesda: hasTesda
+      matching_certification_courses: [...new Set(certifiedCourses)]
     }, { timeout: 15000 });
 
     res.json(matchRes.data);
   } catch (err) {
+    if (err.response?.status === 422) {
+      return res.status(422).json({ message: 'Choose a valid career track or search for a job title.' });
+    }
     console.error('Career match error:', err.message);
     res.status(500).json({ message: 'Career match calculation failed. Python Analytics microservice returned an error.' });
   }

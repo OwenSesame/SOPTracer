@@ -5,17 +5,27 @@ const jwt = require('jsonwebtoken');
 const Alumni = require('../models/Alumni');
 const Admin = require('../models/Admin');
 const Announcement = require('../models/Announcement');
+const Program = require('../models/Program');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
 const { sendOtpEmail, sendPasswordResetEmail } = require('../utils/mailer');
+const { createEmailCode, resendWait } = require('../utils/emailCodes');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   console.error('FATAL: JWT_SECRET environment variable is not set. Server cannot start securely.');
   process.exit(1);
 }
+
+const verificationEmailResponse = (result, otpCode, successMessage) => ({
+  message: result.status === 'failed'
+    ? 'We could not send the verification email. Use Resend code to try again after the cooldown.'
+    : result.status === 'simulated' ? 'A development verification code is available below.' : successMessage,
+  emailDelivery: result.status,
+  ...(result.status === 'simulated' ? { devOtp: otpCode } : {})
+});
 
 // Multer storage for institutional affiliation proof documents
 const proofDir = path.join(__dirname, '..', 'uploads', 'proofs');
@@ -127,7 +137,7 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
     const cleanMiddleName = sanitize(middle_name);
     const cleanStudentNumber = sanitize(student_number);
     const cleanContact = sanitize(contact_number);
-    const cleanProgram = sanitize(program_taken);
+    let cleanProgram = sanitize(program_taken);
     const cleanYear = sanitize(year_completed);
     const cleanSemester = sanitize(semester) || '1st Semester';
 
@@ -141,6 +151,14 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       cleanupUploadedFile();
       return res.status(400).json({ message: 'Please select the SOP Program you completed or attended.' });
     }
+
+    const programName = cleanProgram.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const program = await Program.findOne({ name: new RegExp(`^${programName}$`, 'i') }).select('name').lean();
+    if (!program) {
+      cleanupUploadedFile();
+      return res.status(400).json({ message: 'This program is no longer in the registration catalog. Select another program or contact the SOP office.' });
+    }
+    cleanProgram = program.name;
 
     // Validate email format
     const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
@@ -277,33 +295,25 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
         existingAlumni.requiresPasswordChange = false;
 
         // On resubmission, always dispatch a fresh verification OTP to verify the user's email
-        const otpCode = crypto.randomInt(100000, 1000000).toString();
-        const otpExpires = new Date(Date.now() + 10 * 60 * 1000);
-        const hashedOtp = await bcrypt.hash(otpCode, 10);
-        existingAlumni.otpCode = hashedOtp;
-        existingAlumni.otpExpires = otpExpires;
-        existingAlumni.otpAttempts = 0;
-        existingAlumni.otpLastSent = new Date();
+        const { code: otpCode, challenge } = await createEmailCode(10);
+        existingAlumni.emailVerificationCode = challenge;
         existingAlumni.isVerified = false; // require OTP re-confirmation
         await existingAlumni.save();
         const mailRes = await sendOtpEmail(cleanEmail, otpCode, cleanFirstName);
         return res.status(200).json({
-          message: 'Application resubmitted! Please enter the 6-digit verification code sent to your email.',
+          ...verificationEmailResponse(mailRes, otpCode, 'Application resubmitted! Please enter the 6-digit verification code sent to your email.'),
           email: cleanEmail,
           username: existingAlumni.username,
           requiresVerification: true,
           pendingApproval: true,
-          resubmitted: true,
-          ...(mailRes?.simulated || mailRes?.fallback ? { devOtp: otpCode } : {})
+          resubmitted: true
         });
       }
 
       const salt = await bcrypt.genSalt(12);
       const hashedPassword = await bcrypt.hash(cleanPassword, salt);
 
-      const otpCode = crypto.randomInt(100000, 1000000).toString();
-      const otpExpires = new Date(Date.now() + 10 * 60 * 1000);
-      const hashedOtp = await bcrypt.hash(otpCode, 10);
+      const { code: otpCode, challenge } = await createEmailCode(10);
 
       existingAlumni.firstName = cleanFirstName;
       existingAlumni.middleName = cleanMiddleName;
@@ -324,10 +334,7 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
           message: 'Proof of affiliation (Certificate of Completion, Student ID, or Enrollment Form) is required.' 
         });
       }
-      existingAlumni.otpCode = hashedOtp;
-      existingAlumni.otpExpires = otpExpires;
-      existingAlumni.otpAttempts = 0;
-      existingAlumni.otpLastSent = new Date();
+      existingAlumni.emailVerificationCode = challenge;
       existingAlumni.approvalStatus = 'pending';
       existingAlumni.requiresPasswordChange = false;
 
@@ -335,12 +342,11 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       const mailRes = await sendOtpEmail(cleanEmail, otpCode, cleanFirstName);
 
       return res.status(200).json({ 
-        message: 'Registration details updated! Please check your email for your 6-digit verification code.',
+        ...verificationEmailResponse(mailRes, otpCode, 'Registration details updated! Please check your email for your 6-digit verification code.'),
         email: cleanEmail,
         username: existingAlumni.username,
         requiresVerification: true,
-        pendingApproval: true,
-        ...(mailRes?.simulated || mailRes?.fallback ? { devOtp: otpCode } : {})
+        pendingApproval: true
       });
     }
 
@@ -359,9 +365,7 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
     const hashedPassword = await bcrypt.hash(rawPassword, salt);
 
     // Generate cryptographically secure 6-digit OTP (valid for 10 minutes)
-    const otpCode = crypto.randomInt(100000, 1000000).toString();
-    const otpExpires = new Date(Date.now() + 10 * 60 * 1000);
-    const hashedOtp = await bcrypt.hash(otpCode, 10);
+    const { code: otpCode, challenge } = await createEmailCode(10);
 
     const newAlumni = new Alumni({
       firstName: cleanFirstName,
@@ -374,11 +378,8 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       contactNumber: cleanContact,
       password: hashedPassword,
       isVerified: false,
-      otpCode: hashedOtp,
-      otpExpires: otpExpires,
-      otpAttempts: 0,
-      otpLastSent: new Date(),
-      employmentStatus: 'Unemployed',
+      emailVerificationCode: challenge,
+      employmentStatus: 'Unknown',
       proofDocumentPath: `/uploads/proofs/${req.file.filename}`,
       programTaken: cleanProgram,
       yearCompleted: cleanYear || new Date().getFullYear().toString(),
@@ -393,12 +394,11 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
     const mailRes = await sendOtpEmail(cleanEmail, otpCode, cleanFirstName);
 
     res.status(201).json({ 
-      message: 'Account created! Please check your email for the 6-digit verification code.',
+      ...verificationEmailResponse(mailRes, otpCode, 'Account created! Please check your email for the 6-digit verification code.'),
       email: cleanEmail,
       username: newAlumni.username,
       requiresVerification: true,
-      pendingApproval: true,
-      ...(mailRes?.simulated || mailRes?.fallback ? { devOtp: otpCode } : {})
+      pendingApproval: true
     });
 
   } catch (err) {
@@ -427,7 +427,7 @@ router.post('/verify-otp', async (req, res) => {
     otp = (otp || '').trim();
 
     const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const alumni = await Alumni.findOne({ email: new RegExp(`^${escapedEmail}$`, 'i') });
+    const alumni = await Alumni.findOne({ email: new RegExp(`^${escapedEmail}$`, 'i') }).select('+emailVerificationCode');
 
     if (!alumni) {
       return res.status(404).json({ message: 'No account found with this email address.' });
@@ -437,34 +437,29 @@ router.post('/verify-otp', async (req, res) => {
       return res.status(200).json({ message: 'Account is already verified. You can sign in directly.', alreadyVerified: true });
     }
 
-    if (!alumni.otpCode || !alumni.otpExpires) {
+    const challenge = alumni.emailVerificationCode;
+    if (!challenge?.hash) {
       return res.status(400).json({ message: 'No active verification code found. Please request a new code.' });
     }
 
     // 1. Expiration check
-    if (new Date() > new Date(alumni.otpExpires)) {
-      alumni.otpCode = null;
-      alumni.otpExpires = null;
-      alumni.otpAttempts = 0;
+    if (new Date() > challenge.expiresAt) {
+      alumni.emailVerificationCode = null;
       await alumni.save();
       return res.status(400).json({ message: 'Verification code has expired. Please request a new code.' });
     }
 
     // 2. Brute-force lockout check (max 5 failed attempts per OTP)
-    if ((alumni.otpAttempts || 0) >= 5) {
-      alumni.otpCode = null;
-      alumni.otpExpires = null;
-      alumni.otpAttempts = 0;
-      await alumni.save();
+    if ((challenge.attempts || 0) >= 5) {
       return res.status(429).json({ message: 'Too many incorrect attempts. For your security, this verification code has been invalidated. Please request a new code.' });
     }
 
     // 3. Cryptographic hash comparison
-    const isMatch = await bcrypt.compare(otp, alumni.otpCode);
+    const isMatch = await bcrypt.compare(otp, challenge.hash);
     if (!isMatch) {
-      alumni.otpAttempts = (alumni.otpAttempts || 0) + 1;
+      challenge.attempts = (challenge.attempts || 0) + 1;
       await alumni.save();
-      const remaining = Math.max(0, 5 - alumni.otpAttempts);
+      const remaining = Math.max(0, 5 - challenge.attempts);
       return res.status(400).json({ 
         message: remaining > 0 
           ? `Invalid verification code. You have ${remaining} attempt(s) remaining.` 
@@ -476,9 +471,7 @@ router.post('/verify-otp', async (req, res) => {
     alumni.isVerified = true;
     alumni.approvalStatus = 'pending';
     alumni.requiresPasswordChange = false;
-    alumni.otpCode = null;
-    alumni.otpExpires = null;
-    alumni.otpAttempts = 0;
+    alumni.emailVerificationCode = null;
     await alumni.save();
 
     // Check if account is still awaiting institutional proof approval
@@ -529,7 +522,7 @@ router.post('/resend-otp', async (req, res) => {
 
     email = (email || '').trim().toLowerCase();
     const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const alumni = await Alumni.findOne({ email: new RegExp(`^${escapedEmail}$`, 'i') });
+    const alumni = await Alumni.findOne({ email: new RegExp(`^${escapedEmail}$`, 'i') }).select('+emailVerificationCode');
 
     if (!alumni) {
       return res.status(404).json({ message: 'No account found with this email.' });
@@ -539,33 +532,23 @@ router.post('/resend-otp', async (req, res) => {
       return res.status(400).json({ message: 'This account is already verified. You can sign in directly.' });
     }
 
-    // Cooldown check (prevent email flooding / mail bombing: min 60 seconds)
-    if (alumni.otpLastSent) {
-      const elapsed = Date.now() - new Date(alumni.otpLastSent).getTime();
-      if (elapsed < 60000) {
-        const remainingSeconds = Math.ceil((60000 - elapsed) / 1000);
-        return res.status(429).json({ 
-          message: `Please wait ${remainingSeconds} second(s) before requesting another code.` 
-        });
-      }
+    const remainingSeconds = resendWait(alumni.emailVerificationCode);
+    if (remainingSeconds) {
+      return res.status(429).json({
+        message: `Please wait ${remainingSeconds} second(s) before requesting another verification code.`,
+        retryAfterSeconds: remainingSeconds
+      });
     }
 
-    // Generate fresh cryptographically secure OTP
-    const otpCode = crypto.randomInt(100000, 1000000).toString();
-    const otpExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-    const hashedOtp = await bcrypt.hash(otpCode, 10);
-
-    alumni.otpCode = hashedOtp;
-    alumni.otpExpires = otpExpires;
-    alumni.otpAttempts = 0;
-    alumni.otpLastSent = new Date();
+    const { code: otpCode, challenge } = await createEmailCode(10);
+    alumni.emailVerificationCode = challenge;
     await alumni.save();
 
     const mailRes = await sendOtpEmail(alumni.email, otpCode, alumni.firstName);
 
-    return res.json({ 
-      message: 'A fresh 6-digit verification code has been dispatched to your email.',
-      ...(mailRes?.simulated || mailRes?.fallback ? { devOtp: otpCode } : {})
+    return res.status(mailRes.status === 'failed' ? 503 : 200).json({
+      ...verificationEmailResponse(mailRes, otpCode, 'A new verification code was submitted for email delivery.'),
+      retryAfterSeconds: 60
     });
   } catch (err) {
     console.error('Resend OTP error:', err.message);
@@ -765,7 +748,7 @@ router.post('/forgot-password', async (req, res) => {
         { email: cleanId },
         { username: cleanId }
       ]
-    });
+    }).select('+passwordResetCode');
 
     if (!alumni) {
       return res.status(404).json({ 
@@ -773,19 +756,24 @@ router.post('/forgot-password', async (req, res) => {
       });
     }
 
-    // Generate secure 6-digit OTP and store hashed
-    const otpCode = crypto.randomInt(100000, 999999).toString();
-    const otpExpires = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes validity
-    const hashedOtp = await bcrypt.hash(otpCode, 10);
+    const remainingSeconds = resendWait(alumni.passwordResetCode);
+    if (remainingSeconds) {
+      return res.status(429).json({
+        message: `Please wait ${remainingSeconds} second(s) before requesting another reset code.`,
+        retryAfterSeconds: remainingSeconds
+      });
+    }
 
-    alumni.otpCode = hashedOtp;
-    alumni.otpExpires = otpExpires;
-    alumni.otpAttempts = 0;
-    alumni.otpLastSent = new Date();
+    const { code: otpCode, challenge } = await createEmailCode(15);
+    alumni.passwordResetCode = challenge;
     await alumni.save();
 
     // Dispatch email
     const mailResult = await sendPasswordResetEmail(alumni.email, otpCode, alumni.firstName);
+
+    if (mailResult.status === 'failed') {
+      return res.status(503).json({ message: 'We could not send the password reset email. Please try again later.' });
+    }
 
     // Masked email for display: j***e@example.com
     const emailParts = alumni.email.split('@');
@@ -795,10 +783,11 @@ router.post('/forgot-password', async (req, res) => {
     const maskedEmail = `${maskedName}@${emailParts[1]}`;
 
     return res.json({
-      message: `A 6-digit password reset code has been sent to ${maskedEmail}.`,
+      message: mailResult.status === 'simulated' ? 'A development reset code is available below.'
+        : `A 6-digit password reset code was submitted for delivery to ${maskedEmail}.`,
       targetEmail: alumni.email,
       maskedEmail,
-      devOtp: (process.env.NODE_ENV === 'development' && mailResult.simulated) ? otpCode : undefined
+      devOtp: mailResult.status === 'simulated' ? otpCode : undefined
     });
 
   } catch (err) {
@@ -820,33 +809,24 @@ router.post('/reset-password', async (req, res) => {
       return res.status(400).json({ message: 'Email, verification code, and new password are required.' });
     }
 
-    const alumni = await Alumni.findOne({ email: cleanEmail });
+    const alumni = await Alumni.findOne({ email: cleanEmail }).select('+passwordResetCode');
     if (!alumni) {
       return res.status(404).json({ message: 'Account not found.' });
     }
 
-    // Check attempt limits (strict brute-force lockout)
-    if ((alumni.otpAttempts || 0) >= 5) {
-      alumni.otpCode = null;
-      alumni.otpExpires = null;
-      await alumni.save();
-      return res.status(429).json({ message: 'Too many failed verification attempts. For your security, this code has been revoked. Please request a new code.' });
+    const challenge = alumni.passwordResetCode;
+    if (!challenge?.hash || new Date() > challenge.expiresAt) {
+      return res.status(400).json({ message: 'No active password reset code. Please request a new one.' });
     }
-
-    // Verify expiration
-    if (!alumni.otpExpires || new Date() > new Date(alumni.otpExpires)) {
-      return res.status(400).json({ message: 'Verification code has expired. Please request a new one.' });
+    if ((challenge.attempts || 0) >= 5) {
+      return res.status(429).json({ message: 'Too many failed attempts. Please request a new reset code.' });
     }
-
-    // Verify OTP code using secure bcrypt / constant-time comparison
-    const isMatch = alumni.otpCode 
-      ? (alumni.otpCode.startsWith('$2') ? await bcrypt.compare(cleanOtp, alumni.otpCode) : alumni.otpCode === cleanOtp)
-      : false;
+    const isMatch = await bcrypt.compare(cleanOtp, challenge.hash);
 
     if (!isMatch) {
-      alumni.otpAttempts = (alumni.otpAttempts || 0) + 1;
+      challenge.attempts = (challenge.attempts || 0) + 1;
       await alumni.save();
-      const remaining = 5 - alumni.otpAttempts;
+      const remaining = 5 - challenge.attempts;
       return res.status(400).json({ 
         message: remaining > 0 
           ? `Invalid 6-digit verification code. ${remaining} attempt(s) remaining.` 
@@ -873,13 +853,9 @@ router.post('/reset-password', async (req, res) => {
     const hashedPassword = await bcrypt.hash(cleanPass, salt);
 
     alumni.password = hashedPassword;
-    alumni.otpCode = null;
-    alumni.otpExpires = null;
-    alumni.otpAttempts = 0;
+    alumni.passwordResetCode = null;
     alumni.requiresPasswordChange = false;
     await alumni.save();
-
-    console.log(`[AUTH] Password successfully reset for user: ${alumni.username} (${alumni.email})`);
 
     return res.json({
       success: true,
@@ -908,7 +884,10 @@ router.get('/announcements', async (req, res) => {
 // @desc    Get active programs for landing page
 router.get('/public-programs', async (req, res) => {
   try {
-    const Program = require('../models/Program');
+    if (req.query.scope === 'registration') {
+      const programs = await Program.find().select('name categoryLabel isActive').sort({ isActive: -1, name: 1 });
+      return res.json(programs);
+    }
     const activePrograms = await Program.find({ isActive: true }).sort({ name: 1 });
     res.json(activePrograms);
   } catch (err) {

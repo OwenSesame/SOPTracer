@@ -1,0 +1,27 @@
+Loading all-MiniLM-L6-v2 embedding model...
+Model loaded successfully!
+INFO:     127.0.0.1:59887 - "GET / HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:59896 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59896 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62162 - "POST /analytics/batch-program-explainability HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62161 - "POST /recommend HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62161 - "POST /analytics/alumni-hirability HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62161 - "GET /analytics/career-benchmarks HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62161 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62161 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62161 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62161 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62161 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62161 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62161 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63951 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63951 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63955 - "GET /analytics/career-benchmarks HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63955 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63955 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63955 - "POST /analytics/career-match HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56952 - "POST /recommend HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56953 - "POST /analytics/batch-program-explainability HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56952 - "POST /analytics/alumni-hirability HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56952 - "GET /analytics/career-benchmarks HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56952 - "POST /analytics/career-match HTTP/1.1" 200 OK

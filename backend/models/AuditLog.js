@@ -17,6 +17,8 @@ const AuditLogSchema = new mongoose.Schema({
     enum: [
       'APPROVE_REGISTRATION',
       'REJECT_REGISTRATION',
+      'APPROVE_IMPORTED_CLAIM',
+      'REJECT_IMPORTED_CLAIM',
       'BULK_APPROVE',
       'BULK_DELETE',
       'DELETE_ALUMNI',
