@@ -1,6 +1,6 @@
 import unittest
 
-from career_alignment import alignment_score, competency_evidence, course_relationship, normalize_name, pathway_guidance
+from career_alignment import alignment_score, competency_evidence, course_relationship, normalize_name, pathway_guidance, suggested_steps
 
 
 class CareerAlignmentTests(unittest.TestCase):
@@ -44,6 +44,23 @@ class CareerAlignmentTests(unittest.TestCase):
         self.assertEqual(alignment_score(4, 0, 4, True, False, False), (88.0, 0.0))
         self.assertEqual(alignment_score(4, 0, 4, True, False, True), (95.0, 7.0))
         self.assertEqual(alignment_score(0, 0, 4, True, False, True), (0.0, 0.0))
+
+    def test_suggested_steps_use_the_selected_roles_evidence(self):
+        role = {"id": "software_dev"}
+        matches = [{
+            "competency": "Software testing", "evidence_source": "curriculum",
+            "tier_badge": "Mapped curriculum", "affinity_score": 80
+        }]
+        gaps = [{"competency": "Database design", "affinity_score": 33}]
+
+        practice_first = suggested_steps(role, matches, gaps)
+        portfolio_first = suggested_steps(role, matches, [])
+        self.assertEqual(len(practice_first), 3)
+        self.assertIn("Database design", practice_first[0]["text"])
+        self.assertIn("portfolio", practice_first[1]["text"])
+        self.assertIn("Software testing", portfolio_first[0]["text"])
+        self.assertIn("walkthrough", portfolio_first[2]["text"])
+        self.assertEqual(suggested_steps(role, [], gaps), [])
 
 
 if __name__ == '__main__':

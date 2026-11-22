@@ -4,7 +4,6 @@ import axios from 'axios';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement, LineElement, PointElement } from 'chart.js';
 import { Bar, Pie, Line } from 'react-chartjs-2';
 import toast, { Toaster } from 'react-hot-toast';
-import { PROGRAM_TO_TESDA_MAP } from './AlumniProfile';
 import { SOP_PROGRAMS_METADATA } from '../data/programsData';
 import CareerPathwaysPicker from '../components/dashboard/CareerPathwaysPicker';
 import useAdminRegistry from '../components/dashboard/useAdminRegistry';
@@ -91,6 +90,7 @@ const Dashboard = () => {
   // Registry Edit State
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingAlumni, setEditingAlumni] = useState(null);
+  const registryEditOriginal = useRef(null);
 
   // Registry Export State (Feature 1)
   const [exportingRegistry, setExportingRegistry] = useState(false);
@@ -109,6 +109,7 @@ const Dashboard = () => {
   const [programForm, setProgramForm] = useState({
     name: '',
     defaultTesdaCert: '',
+    previousTesdaQualificationsText: '',
     brief: '',
     details: '',
     icon: 'bi-book-half',
@@ -583,7 +584,8 @@ const Dashboard = () => {
     setIsEditingProgram(prog);
     setProgramForm({
       name: prog.name,
-      defaultTesdaCert: prog.defaultTesdaCert || metaProg?.defaultTesdaCert || '',
+      defaultTesdaCert: prog.defaultTesdaCert || '',
+      previousTesdaQualificationsText: (prog.previousTesdaQualifications || []).join('\n'),
       brief: prog.brief || metaProg?.brief || '',
       details: prog.details || metaProg?.details || '',
       icon: prog.icon || metaProg?.icon || 'bi-book-half',
@@ -624,6 +626,8 @@ const Dashboard = () => {
       const payload = {
         name: programForm.name,
         defaultTesdaCert: programForm.defaultTesdaCert,
+        previousTesdaQualifications: programForm.previousTesdaQualificationsText.split('\n')
+          .map(name => name.trim()).filter(Boolean),
         brief: programForm.brief,
         details: programForm.details,
         icon: programForm.icon || 'bi-book-half',
@@ -715,13 +719,16 @@ const Dashboard = () => {
       await axios.put(`${API_BASE_URL}/api/admin/registry/${editingAlumni._id}`, editingAlumni, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (editingAlumni.programs && editingAlumni.programs.length > 0) {
-        for (let prog of editingAlumni.programs) {
-          if (prog._id) {
-            await axios.put(`${API_BASE_URL}/api/admin/registry/program/${prog._id}`, prog, {
-              headers: { Authorization: `Bearer ${token}` }
-            });
-          }
+      for (const program of editingAlumni.programs || []) {
+        const original = registryEditOriginal.current?.programs?.find(item => item._id === program._id);
+        if (!original) continue;
+        const changes = {};
+        if (program.programTaken !== original.programTaken) changes.programTaken = program.programTaken;
+        if (program.tesdaCertification !== original.tesdaCertification) changes.tesdaCertification = program.tesdaCertification;
+        if (Object.keys(changes).length) {
+          await axios.put(`${API_BASE_URL}/api/admin/registry/program/${program._id}`, changes, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
         }
       }
       refreshRegistry();
@@ -2111,6 +2118,7 @@ const Dashboard = () => {
                                         <button type="button" onClick={() => setSelectedCareerAlumni(alumni)} className="btn btn-outline-success btn-sm p-1 border-0 hover-bg-light" title="View Employed History"><i className="bi bi-briefcase"></i></button>
                                       )}
                                       <button onClick={() => {
+                                        registryEditOriginal.current = alumni;
                                         setEditingAlumni(alumni);
                                         setShowEditModal(true);
                                       }} className="btn btn-outline-primary btn-sm p-1 border-0 hover-bg-light" title="Edit record"><i className="bi bi-pencil"></i></button>
@@ -2291,6 +2299,7 @@ const Dashboard = () => {
                                   )}
                                   <button
                                     onClick={() => {
+                                      registryEditOriginal.current = alumni;
                                       setEditingAlumni(alumni);
                                       setShowEditModal(true);
                                     }}
@@ -2458,6 +2467,7 @@ const Dashboard = () => {
                       setProgramForm({
                         name: '',
                         defaultTesdaCert: '',
+                        previousTesdaQualificationsText: '',
                         brief: '',
                         details: '',
                         icon: 'bi-book-half',
@@ -3487,8 +3497,18 @@ const Dashboard = () => {
                       <input type="text" className="form-control" required value={programForm.name} onChange={e => setProgramForm({ ...programForm, name: e.target.value.toUpperCase() })} placeholder="E.g., COMPUTER PROGRAMMING" />
                     </div>
                     <div className="col-md-5">
-                      <label className="form-label fw-bold text-secondary">Default TESDA Certification</label>
-                      <input type="text" className="form-control" value={programForm.defaultTesdaCert} onChange={e => setProgramForm({ ...programForm, defaultTesdaCert: e.target.value })} placeholder="E.g., Programming NC IV" />
+                      <label htmlFor="program-qualification" className="form-label fw-bold text-secondary">Suggested TESDA Qualification</label>
+                      <input id="program-qualification" type="text" className="form-control" value={programForm.defaultTesdaCert} onChange={e => setProgramForm({ ...programForm, defaultTesdaCert: e.target.value })} placeholder="E.g., Contact Center Services NC II" />
+                    </div>
+                    <div className="col-12">
+                      <label htmlFor="program-previous-qualifications" className="form-label fw-bold text-secondary">Previous qualifications accepted for Career Alignment</label>
+                      <textarea id="program-previous-qualifications" className="form-control" rows={2}
+                        value={programForm.previousTesdaQualificationsText}
+                        aria-describedby="program-previous-qualifications-help"
+                        onChange={e => setProgramForm({ ...programForm, previousTesdaQualificationsText: e.target.value })} />
+                      <div id="program-previous-qualifications-help" className="form-text">
+                        Enter one qualification per line. Add a former qualification here before replacing the suggestion if alumni who earned it should keep the Career Alignment bonus.
+                      </div>
                     </div>
                   </div>
 
@@ -3674,12 +3694,6 @@ const Dashboard = () => {
                               const newProgramName = e.target.value;
                               updatedPrograms[index] = { ...updatedPrograms[index], programTaken: newProgramName };
 
-                              // Auto-match certification
-                              const cleanName = (newProgramName || '').trim().toUpperCase();
-                              const foundProgram = programsList.find(p => p.name.trim().toUpperCase() === cleanName);
-                              const autoCert = PROGRAM_TO_TESDA_MAP[cleanName] || (foundProgram ? foundProgram.defaultTesdaCert : 'None');
-                              updatedPrograms[index].tesdaCertification = autoCert || 'None';
-
                               setEditingAlumni({ ...editingAlumni, programs: updatedPrograms });
                             }}>
                               <option value="">Select a program...</option>
@@ -3689,8 +3703,8 @@ const Dashboard = () => {
                             </select>
                           </div>
                           <div className="col-md-6">
-                            <label className="form-label small fw-semibold text-secondary mb-1">TESDA Certification</label>
-                            <input type="text" className="form-control form-control-sm" value={prog.tesdaCertification || 'None'} onChange={(e) => {
+                            <label htmlFor={`registry-qualification-${index}`} className="form-label small fw-semibold text-secondary mb-1">TESDA qualification earned</label>
+                            <input id={`registry-qualification-${index}`} type="text" className="form-control form-control-sm" value={prog.tesdaCertification ?? ''} placeholder="None" onChange={(e) => {
                               const updatedPrograms = [...editingAlumni.programs];
                               updatedPrograms[index] = { ...updatedPrograms[index], tesdaCertification: e.target.value };
                               setEditingAlumni({ ...editingAlumni, programs: updatedPrograms });

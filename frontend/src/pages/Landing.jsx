@@ -554,7 +554,9 @@ const Landing = () => {
             <LandingModals
                 selectedAnnouncement={selectedAnnouncement}
                 onCloseAnnouncement={() => setSelectedAnnouncement(null)}
-                detailProgramModal={detailProgramModal}
+                detailProgramModal={detailProgramModal
+                    ? displayPrograms.find(program => program._id === detailProgramModal._id) || detailProgramModal
+                    : null}
                 onCloseProgram={() => setDetailProgramModal(null)}
                 modalImageIndex={modalImageIndex}
                 setModalImageIndex={setModalImageIndex}

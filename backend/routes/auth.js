@@ -12,6 +12,7 @@ const fs = require('fs');
 const multer = require('multer');
 const { sendOtpEmail, sendPasswordResetEmail } = require('../utils/mailer');
 const { createEmailCode, resendWait } = require('../utils/emailCodes');
+const { programQualifications } = require('../utils/qualifications');
 const emailRequestLimit = require('../middleware/emailRequestLimit');
 const { normalizeContactEmail, canRouteEmail, isPlaceholderEmail, EMAIL_FORMAT_MESSAGE, EMAIL_DOMAIN_MESSAGE } = require('../utils/emailAddress');
 
@@ -923,8 +924,11 @@ router.get('/public-programs', async (req, res) => {
       const programs = await Program.find().select('name categoryLabel isActive').sort({ isActive: -1, name: 1 });
       return res.json(programs);
     }
-    const activePrograms = await Program.find({ isActive: true }).sort({ name: 1 });
-    res.json(activePrograms);
+    const activePrograms = await Program.find({ isActive: true }).sort({ name: 1 }).lean();
+    res.json(activePrograms.map(program => {
+      const { suggestion, options } = programQualifications(program);
+      return { ...program, qualificationSuggestion: suggestion, qualificationOptions: options };
+    }));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Server error' });

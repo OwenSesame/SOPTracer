@@ -1,5 +1,6 @@
 const { getProgramImpactLeaderboard } = require('../services/programImpact');
 const { markCurrentJob, syncEmploymentSummary } = require('../utils/employment');
+const { namedQualification, qualificationKey, programQualifications } = require('../utils/qualifications');
 const express = require('express');
 const router = express.Router();
 const auth = require('../middleware/auth');
@@ -538,18 +539,29 @@ router.post('/career-match', auth, async (req, res) => {
     const canonicalName = name => aliases.get(clean(name)) || clean(name);
     const programsTaken = [...new Set(completed.map(program => canonicalName(program.programTaken)))];
     const namePatterns = programsTaken.map(name => new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i'));
-    const catalog = await Program.find({ name: { $in: namePatterns } }).select('name competencies defaultTesdaCert');
+    const catalog = await Program.find({ name: { $in: namePatterns } })
+      .select('name competencies defaultTesdaCert previousTesdaQualifications');
     const catalogByName = new Map(catalog.map(program => [clean(program.name), program]));
     const curriculum = catalog.flatMap(program => Array.isArray(program.competencies)
       ? program.competencies.filter(isReported) : []);
     const reportedSkills = completed.flatMap(program => Array.isArray(program.attainedSkills)
       ? program.attainedSkills.filter(isReported) : []);
+    const recordedByCourse = new Map();
+    const certifiedCourses = new Set();
+    for (const program of completed) {
+      const course = canonicalName(program.programTaken);
+      const earned = namedQualification(program.tesdaCertification);
+      if (!earned) continue;
 
-    const certifiedCourses = completed.filter(program => {
-      const expected = catalogByName.get(canonicalName(program.programTaken))?.defaultTesdaCert;
-      return (!program.batchId || program.tracerSource === 'spreadsheet') &&
-        isReported(expected) && clean(program.tesdaCertification) === clean(expected);
-    }).map(program => canonicalName(program.programTaken));
+      if (!recordedByCourse.has(course)) recordedByCourse.set(course, new Map());
+      const key = qualificationKey(earned);
+      recordedByCourse.get(course).set(key, earned);
+
+      if ((!program.batchId || program.tracerSource === 'spreadsheet') &&
+          programQualifications(catalogByName.get(course)).options.some(option => qualificationKey(option) === key)) {
+        certifiedCourses.add(course);
+      }
+    }
 
     const matchRes = await analytics.post('/analytics/career-match', {
       alumni_skills: [...new Set(reportedSkills)].join(', '),
@@ -557,10 +569,23 @@ router.post('/career-match', auth, async (req, res) => {
       target_career_id: !target_career_title && target_career_id ? target_career_id : null,
       target_career_title: target_career_title || null,
       programs_taken: programsTaken,
-      matching_certification_courses: [...new Set(certifiedCourses)]
+      matching_certification_courses: [...certifiedCourses]
     }, { timeout: 15000 });
+    const track = clean(matchRes.data?.target_role?.sop_track);
+    if (!track) return res.json(matchRes.data);
 
-    res.json(matchRes.data);
+    const targetProgram = programsTaken.includes(track)
+      ? catalogByName.get(track)
+      : await Program.findOne({ name: new RegExp('^' + track.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') })
+        .select('defaultTesdaCert previousTesdaQualifications');
+    const { suggestion } = programQualifications(targetProgram);
+    res.json({
+      ...matchRes.data,
+      qualification_guidance: {
+        suggestion,
+        recorded: [...(recordedByCourse.get(track)?.values() || [])]
+      }
+    });
   } catch (err) {
     if (err.response?.status === 422) {
       return res.status(422).json({ message: 'Choose a valid career track or search for a job title.' });

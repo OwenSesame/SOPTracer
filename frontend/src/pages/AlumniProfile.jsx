@@ -5,6 +5,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { toast, Toaster } from 'react-hot-toast';
 import { API_BASE_URL, resolveFileUrl } from '../utils/api';
+import useProgramCatalog from '../utils/useProgramCatalog';
 
 const HIRABILITY_SCORE_LABELS = {
   heuristic: 'Tracer-based heuristic score',
@@ -12,35 +13,8 @@ const HIRABILITY_SCORE_LABELS = {
 };
 
 const RESUME_TOAST_OPTIONS = { position: 'bottom-right' };
-
-export const PROGRAM_TO_TESDA_MAP = {
-  'ADVANCE BAKING': 'Bread and Pastry Production NC II',
-  'AUTOMOTIVE SERVICING': 'Automotive Servicing NC II',
-  'BARTENDING': 'Bartending NC II',
-  'BASIC COMPUTER': 'Computer Systems Servicing NC II',
-  'BASIC COMPUTER AIDED DESIGN W/ DRAFTING': 'Technical Drafting NC II',
-  'BASIC ELECTRONICS': 'Electronic Products Assembly and Servicing NC II',
-  'BOOKKEEPING': 'Bookkeeping NC III',
-  'BREAD AND PASTRY PRODUCTION': 'Bread and Pastry Production NC II',
-  'COMPUTER AIDED DESIGN W/ APPLICATION': 'Technical Drafting NC II',
-  'COMPUTER PROGRAMMING': 'Programming NC IV',
-  'COMPUTER SYSTEM SERVICING': 'Computer Systems Servicing NC II',
-  'COOKERY': 'Cookery NC II',
-  'ELECTRICAL INSTALLATION AND MAINTENANCE': 'Electrical Installation and Maintenance NC II',
-  'EMERGENCY SERVICES': 'Emergency Medical Services NC II',
-  'EVENTS MANAGEMENT': 'Events Management Services NC III',
-  'FOOD AND BEVERAGE SERVICES': 'Food and Beverage Services NC II',
-  'FOOD PROCESSING': 'Food Processing NC II',
-  'GARMENTS AND FASHION DESIGN': 'Dressmaking NC II',
-  'HOUSEHOLD SERVICES / HOUSEKEEPING WITH HOTEL OPERATION': 'Housekeeping NC II',
-  'MOTOR AND MOTOR CONTROL': 'Electronic Products Assembly and Servicing NC II',
-  'MOTORCYCLE AND SMALL ENGINE SERVICING': 'Motorcycle/Small Engine Servicing NC II',
-  'REFLEXOLOGY': 'Massage Therapy NC II',
-  'REFRIGERATION AND AIR - CONDITIONING SERVICES': 'RAC Servicing NC II',
-  'SHIELDED METAL ARC WELDING': 'SMAW NC II',
-  'WEB PAGE DEVELOPMENT': 'Web Development NC III',
-  'ARDUINO PROGRAMMING': 'None'
-};
+const OTHER_TESDA_OPTION = '__other__';
+const escapeHtmlText = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 const hasProgramName = name => typeof name === 'string' &&
     !['', 'N/A', 'NA', 'NONE', 'NULL', 'UNKNOWN'].includes(name.trim().toUpperCase());
@@ -54,7 +28,7 @@ const AlumniProfile = () => {
 
   const [profile, setProfile] = useState(cachedUser);
   const [programs, setPrograms] = useState([]);
-  const [activePrograms, setActivePrograms] = useState([]);
+  const { programs: activePrograms } = useProgramCatalog();
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [profileError, setProfileError] = useState(false);
@@ -376,7 +350,7 @@ const AlumniProfile = () => {
           </div>
           <div style="font-style: italic; color: #334155; margin-bottom: 3px;">Eulogio "Amang" Rodriguez Institute of Science and Technology (EARIST)</div>
           <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
-            ${prog.tesdaCertification && prog.tesdaCertification !== 'None' ? `<li><strong>National Certification:</strong> ${prog.tesdaCertification}</li>` : ''}
+            ${prog.tesdaCertification && prog.tesdaCertification !== 'None' ? `<li><strong>National Certification:</strong> ${escapeHtmlText(prog.tesdaCertification)}</li>` : ''}
             ${prog.attainedSkills ? `<li><strong>Core Skills Attained:</strong> ${prog.attainedSkills}</li>` : ''}
             ${prog.assessmentResult && prog.assessmentResult !== 'N/A' ? `<li><strong>Assessment Rating:</strong> ${prog.assessmentResult}</li>` : ''}
           </ul>
@@ -566,6 +540,7 @@ const AlumniProfile = () => {
     program_name: '', year_graduated: `${currentAcademicYear - 1}-${currentAcademicYear}`, semester: '1st Semester', tesda_certification: '',
     timeSpentSOP: 'N/A', isCompleted: true, attainedSkills: '', assessmentResult: 'N/A', trainingSatisfaction: 5
   });
+  const [usesOtherQualification, setUsesOtherQualification] = useState(false);
   const [historyFormData, setHistoryFormData] = useState({
     companyName: '',
     jobTitle: '',
@@ -681,15 +656,6 @@ const AlumniProfile = () => {
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    const fetchPublicPrograms = async () => {
-      try {
-        const res = await axios.get(`${API_BASE_URL}/api/auth/public-programs`);
-        setActivePrograms(res.data);
-      } catch (err) {
-        console.error("Failed to fetch public programs", err);
-      }
-    };
-
     // Fetch analytics separately (depends on Python service, may be slower)
     const fetchAnalytics = async () => {
       setAnalyticsLoading(true);
@@ -727,7 +693,6 @@ const AlumniProfile = () => {
       }
     };
 
-    fetchPublicPrograms();
     fetchAnalytics();
     fetchLeaderboard();
   }, []);
@@ -878,22 +843,20 @@ const AlumniProfile = () => {
         }
       };
 
+      const selectedTraining = activePrograms.find(program => program.name === progFormData.program_name);
       const handleProgramChange = (e) => {
-        const selectedProgram = e.target.value;
-        const cleanKey = (selectedProgram || '').trim().toUpperCase();
-        const foundProgram = activePrograms.find(p => p.name.trim().toUpperCase() === cleanKey);
-
-        // Auto-match certification: check explicit dictionary first, then foundProgram's defaultTesdaCert
-        let mappedCert = PROGRAM_TO_TESDA_MAP[cleanKey] || (foundProgram ? foundProgram.defaultTesdaCert : '');
-        if (!mappedCert || mappedCert === 'NC II' || mappedCert === 'NC III' || mappedCert === 'NC I / NC II') {
-          mappedCert = PROGRAM_TO_TESDA_MAP[cleanKey] || 'None';
-        }
-
+        setUsesOtherQualification(false);
         setProgFormData({
           ...progFormData,
-          program_name: selectedProgram,
-          tesda_certification: mappedCert || 'None'
+          program_name: e.target.value,
+          tesda_certification: ''
         });
+      };
+
+      const handleQualificationChange = (e) => {
+        const value = e.target.value;
+        setUsesOtherQualification(value === OTHER_TESDA_OPTION);
+        setProgFormData({ ...progFormData, tesda_certification: value === OTHER_TESDA_OPTION ? '' : value });
       };
 
       const refreshAnalytics = async () => {
@@ -976,7 +939,7 @@ const AlumniProfile = () => {
         }
 
         if (!progFormData.tesda_certification || !progFormData.tesda_certification.trim()) {
-          toast.error('Please select TESDA Certification status (choose "None" if uncertified).');
+          toast.error('Select or enter the qualification you earned, or choose None.');
           return;
         }
 
@@ -1002,6 +965,7 @@ const AlumniProfile = () => {
           setPrograms(prev => [...prev, res.data]);
           setCareerMatchData(null);
           setShowProgModal(false);
+          setUsesOtherQualification(false);
           setProgFormData({
             program_name: '', year_graduated: `${currentAcademicYear - 1}-${currentAcademicYear}`, semester: '1st Semester', tesda_certification: '',
             timeSpentSOP: 'N/A', isCompleted: true, attainedSkills: '', assessmentResult: 'N/A', trainingSatisfaction: 5
@@ -1708,9 +1672,9 @@ const AlumniProfile = () => {
                             </div>
 
                             <div className="col-md-7 text-start ps-md-4">
-                              {analytics.hirabilityRecommendations && analytics.hirabilityRecommendations.length > 0 && (
+                              {analytics.hirabilityRecommendations?.length > 0 ? (
                                 <div>
-                                  <h5 className="fw-bold text-dark mb-3"><i className="bi bi-mortarboard-fill text-primary me-2"></i>Personalized Career Pathway & Advice</h5>
+                                  <h5 className="fw-bold text-dark mb-3"><i className="bi bi-mortarboard-fill text-primary me-2"></i>Certification Score Simulation</h5>
                                   <div className="accordion" id="actionPlanAccordion">
                                     {analytics.hirabilityRecommendations.map((rec, i) => (
                                       <div key={i} className="accordion-item position-relative bg-light rounded-4 border border-light shadow-sm mb-3 overflow-hidden" style={{ transition: 'all 0.2s ease', border: 'none' }} onMouseOver={e => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={e => e.currentTarget.style.transform = 'translateY(0)'}>
@@ -1718,7 +1682,7 @@ const AlumniProfile = () => {
                                         <h2 className="accordion-header" id={`headingAction${i}`}>
                                           <button className="accordion-button collapsed bg-transparent shadow-none fw-bold text-dark ps-4 py-3" type="button" data-bs-toggle="collapse" data-bs-target={`#collapseAction${i}`} aria-expanded="false" aria-controls={`collapseAction${i}`} style={{ border: 'none' }}>
                                             <div className="d-flex justify-content-between align-items-center w-100 pe-2">
-                                              <span className="pe-3"><i className="bi bi-check2-circle text-primary me-2"></i>Action Step {i + 1}</span>
+                                              <span className="pe-3"><i className="bi bi-check2-circle text-primary me-2"></i>{rec.action}</span>
                                               {rec.boost && <span className="badge bg-primary text-white shadow-sm" style={{ fontSize: '0.75rem' }}>{rec.boost}</span>}
                                             </div>
                                           </button>
@@ -1726,18 +1690,13 @@ const AlumniProfile = () => {
                                         <div id={`collapseAction${i}`} className="accordion-collapse collapse" aria-labelledby={`headingAction${i}`} data-bs-parent="#actionPlanAccordion">
                                           <div className="accordion-body border-top ps-4 py-3 small text-muted bg-white" style={{ lineHeight: '1.6' }}>
                                             <div className="mb-3">
-                                              <strong className="text-dark d-block mb-1"><i className="bi bi-bullseye text-danger me-2"></i>Recommended Action:</strong>
-                                              <span className="text-dark fw-medium">{rec.action}</span>
-                                            </div>
-                                            <div className="mb-3">
-                                              <strong className="text-dark d-block mb-1"><i className="bi bi-clock-history text-warning me-2"></i>Tracer Evidence & Hiring Impact:</strong>
                                               <span className="text-secondary">{rec.reason}</span>
                                             </div>
                                             {rec.source && (
                                               <div className="mt-2 pt-2 border-top border-dashed">
                                                 <span className="badge bg-secondary bg-opacity-10 text-secondary border d-inline-flex align-items-center gap-1 px-2 py-1">
                                                   <i className="bi bi-shield-check text-success"></i>
-                                                  Verified Source: {rec.source}
+                                                  Calculation · {rec.source}
                                                 </span>
                                               </div>
                                             )}
@@ -1747,6 +1706,16 @@ const AlumniProfile = () => {
                                     ))}
                                   </div>
                                 </div>
+                              ) : (
+                                <div>
+                                  <h5 className="fw-bold text-dark mb-2">Plan your next step</h5>
+                                  <p className="small text-secondary mb-3">
+                                    Explore roles that fit your training and get practical suggestions for building and showing your skills.
+                                  </p>
+                                  <button type="button" className="btn btn-sm btn-outline-danger fw-semibold" onClick={() => setActiveTab('skills')}>
+                                    <i className="bi bi-compass me-2" aria-hidden="true"></i>Open Career Navigator
+                                  </button>
+                                </div>
                               )}
                             </div>
                           </div>
@@ -1754,7 +1723,7 @@ const AlumniProfile = () => {
                           <div className="py-5 text-muted">
                             <i className="bi bi-clock-history d-block mb-3 text-secondary" style={{ fontSize: '3rem', opacity: 0.3 }}></i>
                             <h5 className="fw-medium">Awaiting Data</h5>
-                            <p className="small mb-0">Register a program to generate your personalized MCPII rating.</p>
+                            <p className="small mb-0">A Hirability score requires recorded training and sufficient program tracer data.</p>
                           </div>
                         )}
                       </div>
@@ -2043,11 +2012,6 @@ const AlumniProfile = () => {
                             <i className="bi bi-shield-check text-success me-1"></i>{careerMatchData.target_role.psoc_code}
                           </span>
                         )}
-                        {careerMatchData.target_role?.tesda_tr_code && (
-                          <span className="badge bg-light text-dark border rounded-1 px-2 py-0.5" style={{ fontSize: '0.68rem' }}>
-                            <i className="bi bi-award text-danger me-1"></i>{careerMatchData.target_role.tesda_tr_code}
-                          </span>
-                        )}
                       </div>
                       <div className="p-2.5 rounded-3 mb-2" style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}>
                         <div className="text-muted text-uppercase fw-bold mb-0.5" style={{ fontSize: '0.66rem' }}>Corresponding EARIST Credential</div>
@@ -2056,12 +2020,34 @@ const AlumniProfile = () => {
                           <span>{careerMatchData.target_role?.sop_credential || 'EARIST Certificate of Training'}</span>
                         </div>
                       </div>
+                      <div className="small text-secondary mb-2">
+                        Suggested TESDA qualification · <strong className="text-dark">
+                          {careerMatchData.qualification_guidance?.suggestion || 'Qualification not specified'}
+                        </strong>
+                        {careerMatchData.qualification_guidance?.recorded?.length > 0 && (
+                          <div>On your record · {careerMatchData.qualification_guidance.recorded.join(', ')}</div>
+                        )}
+                      </div>
                       <div className="small text-secondary mt-auto">
                         SOP Track: <strong className="text-dark">{careerMatchData.target_role?.sop_track}</strong>
                       </div>
                     </div>
                   </div>
                 </div>
+
+                {careerMatchData.suggested_steps?.length > 0 && (
+                  <section className="card shadow-sm border-0 rounded-4 bg-white p-4 mb-4" aria-labelledby="career-next-steps">
+                    <h5 id="career-next-steps" className="fw-bold text-dark mb-3">Suggested next steps</h5>
+                    <ol className="text-secondary small ps-3 mb-0">
+                      {careerMatchData.suggested_steps.map(step => (
+                        <li key={step.label} className="mb-2">
+                          <strong className="text-dark d-block">{step.label}</strong>
+                          {step.text}
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                )}
 
                 {/* Side-by-Side Competencies Matrix */}
                 <div className="row g-4 mb-4">
@@ -2203,18 +2189,9 @@ const AlumniProfile = () => {
                                         </div>
                                       </div>
                                       <div className="d-flex align-items-start gap-2">
-                                        <i className="bi bi-award text-warning mt-0.5 fs-6"></i>
-                                        <div>
-                                          <strong className="text-dark d-block">2. National Certification (TESDA):</strong>
-                                          <span className="text-secondary">
-                                            Core assessment unit evaluated under the <strong>{careerMatchData.target_role?.sop_credential?.replace('EARIST Certificate of Training: ', '') || 'TESDA National Certificate'}</strong> standard.
-                                          </span>
-                                        </div>
-                                      </div>
-                                      <div className="d-flex align-items-start gap-2">
                                         <i className="bi bi-laptop text-primary mt-0.5 fs-6"></i>
                                         <div>
-                                          <strong className="text-dark d-block">3. Self-Paced Practice:</strong>
+                                          <strong className="text-dark d-block">2. Self-Paced Practice:</strong>
                                           <span className="text-secondary">
                                             Study free technical reference materials to prepare for practical trade tests and interviews.
                                           </span>
@@ -3017,69 +2994,31 @@ const AlumniProfile = () => {
                         </div>
                       </div>
                       <div className="mb-3">
-                        <div className="d-flex justify-content-between align-items-center mb-1">
-                          <label className="form-label small fw-bold text-dark m-0">
-                            TESDA Certification <span className="text-danger">*</span>
-                          </label>
-                          {progFormData.tesda_certification && progFormData.tesda_certification !== 'None' && (
-                            <span className="badge bg-success-subtle text-success border border-success-subtle fw-medium" style={{ fontSize: '0.75rem' }}>
-                              <i className="bi bi-check-circle-fill me-2"></i>Auto-assigned from Track
-                            </span>
-                          )}
-                        </div>
-                        <select className="form-select" value={progFormData.tesda_certification} onChange={(e) => setProgFormData({ ...progFormData, tesda_certification: e.target.value })} required>
+                        <label htmlFor="earned-tesda-qualification" className="form-label small fw-bold text-dark mb-1">
+                          TESDA qualification earned <span className="text-danger">*</span>
+                        </label>
+                        <select id="earned-tesda-qualification" className="form-select" aria-describedby="earned-tesda-help"
+                          value={usesOtherQualification ? OTHER_TESDA_OPTION : progFormData.tesda_certification}
+                          onChange={handleQualificationChange} required>
                           <option value="">Select certification...</option>
                           <option value="None">None</option>
-                          <option value="Automotive Servicing NC II">Automotive Servicing NC II</option>
-                          <option value="Bartending NC II">Bartending NC II</option>
-                          <option value="Bookkeeping NC III">Bookkeeping NC III</option>
-                          <option value="Bread and Pastry Production NC II">Bread and Pastry Production NC II</option>
-                          <option value="Computer Systems Servicing NC II">Computer Systems Servicing NC II</option>
-                          <option value="Cookery NC II">Cookery NC II</option>
-                          <option value="Dressmaking NC II">Dressmaking NC II</option>
-                          <option value="Electrical Installation and Maintenance NC II">Electrical Installation and Maintenance NC II</option>
-                          <option value="Electronic Products Assembly and Servicing NC II">Electronic Products Assembly and Servicing NC II</option>
-                          <option value="Emergency Medical Services NC II">Emergency Medical Services NC II</option>
-                          <option value="Events Management Services NC III">Events Management Services NC III</option>
-                          <option value="Food Processing NC II">Food Processing NC II</option>
-                          <option value="Food and Beverage Services NC II">Food and Beverage Services NC II</option>
-                          <option value="Housekeeping NC II">Housekeeping NC II</option>
-                          <option value="Massage Therapy NC II">Massage Therapy NC II</option>
-                          <option value="Motorcycle/Small Engine Servicing NC II">Motorcycle/Small Engine Servicing NC II</option>
-                          <option value="Programming NC IV">Programming NC IV</option>
-                          <option value="RAC Servicing NC II">RAC Servicing NC II</option>
-                          <option value="SMAW NC II">SMAW NC II</option>
-                          <option value="Technical Drafting NC II">Technical Drafting NC II</option>
-                          <option value="Visual Graphics Design NC III">Visual Graphics Design NC III</option>
-                          <option value="Web Development NC III">Web Development NC III</option>
-                          {progFormData.tesda_certification && ![
-                            'None',
-                            'Automotive Servicing NC II',
-                            'Bartending NC II',
-                            'Bookkeeping NC III',
-                            'Bread and Pastry Production NC II',
-                            'Computer Systems Servicing NC II',
-                            'Cookery NC II',
-                            'Dressmaking NC II',
-                            'Electrical Installation and Maintenance NC II',
-                            'Electronic Products Assembly and Servicing NC II',
-                            'Emergency Medical Services NC II',
-                            'Events Management Services NC III',
-                            'Food Processing NC II',
-                            'Food and Beverage Services NC II',
-                            'Housekeeping NC II',
-                            'Massage Therapy NC II',
-                            'Motorcycle/Small Engine Servicing NC II',
-                            'Programming NC IV',
-                            'RAC Servicing NC II',
-                            'SMAW NC II',
-                            'Technical Drafting NC II',
-                            'Visual Graphics Design NC III',
-                            'Web Development NC III'
-                          ].includes(progFormData.tesda_certification) && (
-                              <option value={progFormData.tesda_certification}>{progFormData.tesda_certification}</option>
-                            )}
+                          {selectedTraining?.qualificationOptions?.map(name => <option key={name} value={name}>{name}</option>)}
+                          <option value={OTHER_TESDA_OPTION}>Other qualification</option>
                         </select>
+                        {usesOtherQualification && (
+                          <div className="mt-2">
+                            <label htmlFor="other-tesda-qualification" className="form-label small fw-bold text-dark mb-1">Qualification name</label>
+                            <input id="other-tesda-qualification" type="text" className="form-control"
+                              value={progFormData.tesda_certification}
+                              onChange={(e) => setProgFormData({ ...progFormData, tesda_certification: e.target.value })} required />
+                          </div>
+                        )}
+                        <div id="earned-tesda-help" className="form-text">
+                          {selectedTraining && (
+                            <div>Catalog suggestion · {selectedTraining.qualificationSuggestion || 'Qualification not specified'}</div>
+                          )}
+                          Choose None if you have no certificate.
+                        </div>
                       </div>
 
                       <hr className="text-muted opacity-25 mt-4" />

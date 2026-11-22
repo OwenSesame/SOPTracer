@@ -322,20 +322,15 @@ const LandingModals = ({
 
                                     {/* Right Curriculum Details */}
                                     <div className="col-lg-7 d-flex flex-column" style={{ gap: '16px' }}>
-                                        {detailProgramModal.defaultTesdaCert && (
-                                            <div className="rounded-3 p-3" style={{ backgroundColor: '#faf8f5', border: '1px solid #e5e7eb' }}>
-                                                <div className="d-flex align-items-center gap-2 fw-bold text-uppercase" style={{ fontSize: '11px', letterSpacing: '0.05em', color: '#881313' }}>
-                                                    <Award size={15} strokeWidth={2.2} />
-                                                    <span>National Certification Standard</span>
-                                                </div>
-                                                <div className="font-editorial fw-bold mt-1" style={{ fontSize: '17px', color: '#111827' }}>
-                                                    {detailProgramModal.defaultTesdaCert}
-                                                </div>
-                                                <div className="mt-1" style={{ fontSize: '12.5px', color: '#475569' }}>
-                                                    Accredited by the Technical Education and Skills Development Authority (TESDA).
-                                                </div>
+                                        <div className="rounded-3 p-3" style={{ backgroundColor: '#faf8f5', border: '1px solid #e5e7eb' }}>
+                                            <div className="d-flex align-items-center gap-2 fw-bold text-uppercase" style={{ fontSize: '11px', letterSpacing: '0.05em', color: '#881313' }}>
+                                                <Award size={15} strokeWidth={2.2} />
+                                                <span>Suggested TESDA Qualification</span>
                                             </div>
-                                        )}
+                                            <div className="font-editorial fw-bold mt-1" style={{ fontSize: '17px', color: '#111827' }}>
+                                                {detailProgramModal.qualificationSuggestion || 'Qualification not specified'}
+                                            </div>
+                                        </div>
 
                                         <div>
                                             <h6 className="fw-bold text-uppercase mb-2 d-flex align-items-center gap-2" style={{ fontSize: '12px', letterSpacing: '0.05em', color: '#881313' }}>

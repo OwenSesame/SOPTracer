@@ -229,22 +229,20 @@ const ProgramCatalogSection = ({
                                                 {prog.name}
                                             </h3>
 
-                                            {prog.defaultTesdaCert && (
-                                                <div>
-                                                    <span
-                                                        className="badge rounded-pill d-inline-flex align-items-center gap-1 px-2.5 py-1 fw-semibold"
-                                                        style={{
-                                                            backgroundColor: '#fef3c7',
-                                                            color: '#92400e',
-                                                            border: '1px solid #fde68a',
-                                                            fontSize: '11px'
-                                                        }}
-                                                    >
-                                                        <i className="bi bi-patch-check-fill"></i>
-                                                        <span>{prog.defaultTesdaCert}</span>
-                                                    </span>
-                                                </div>
-                                            )}
+                                            <div>
+                                                <span
+                                                    className="badge rounded-pill d-inline-flex align-items-center gap-1 px-2.5 py-1 fw-semibold"
+                                                    style={{
+                                                        backgroundColor: '#fef3c7',
+                                                        color: '#92400e',
+                                                        border: '1px solid #fde68a',
+                                                        fontSize: '11px'
+                                                    }}
+                                                >
+                                                    <i className="bi bi-award" aria-hidden="true"></i>
+                                                    <span>{prog.qualificationSuggestion || 'Qualification not specified'}</span>
+                                                </span>
+                                            </div>
 
                                             <p className="mb-1" style={{ fontSize: '13.5px', lineHeight: '1.58', color: '#4b5563' }}>
                                                 {prog.brief}

@@ -14,7 +14,7 @@ import os
 from pymongo import MongoClient
 from dotenv import load_dotenv
 from model_evaluation import DEFAULT_WEIGHTS, evaluate_model, load_observations, program_features
-from career_alignment import alignment_score, competency_evidence, course_relationship, has_name, normalize_name, pathway_guidance
+from career_alignment import alignment_score, competency_evidence, course_relationship, has_name, normalize_name, pathway_guidance, suggested_steps
 
 # Ensure we always load the correct .env regardless of starting directory
 dotenv_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'backend', '.env')
@@ -534,96 +534,22 @@ def calculate_personal_hirability(profile: AlumniProfile):
         probability = model.predict_proba([model_features + [has_tesda, modules]])[0][1]
         return (0.60 * baseline + 0.40 * probability) * 100
 
-    current_score = min(max(round(score(profile.has_tesda), 1), 15.0), 98.0)
+    def displayed_score(has_tesda):
+        return min(max(round(score(has_tesda), 1), 15.0), 98.0)
+
+    current_score = displayed_score(profile.has_tesda)
     recommendations = []
     if profile.has_tesda == 0:
-        difference = round(score(1) - score(0), 1)
+        difference = round(displayed_score(1) - current_score, 1)
         recommendations.append({
-            "action": f"Explore TESDA National Certification for {profile.program_name}",
+            "action": "Compare the score with certification recorded",
             "boost": f"{difference:+.1f} score points",
-            "reason": "Estimated change in the scoring formula when certification is selected.",
+            "reason": "Estimated change in the displayed Hirability score if certification is recorded. The other inputs stay the same.",
             "source": "SOPTracer scoring model" if model is not None else "SOPTracer scoring heuristic",
         })
 
-    # Semantic Recommendation using all-MiniLM-L6-v2
-    ACTION_DB = [
-        {
-            "desc": "Food processing, preservation, packaging, culinary, kitchen prep",
-            "action": "Acquire Food Processing NC II Certification",
-            "reason": "Demonstrates strict adherence to sanitary and quality food production standards.",
-            "source": "TESDA National Tracer Study"
-        },
-        {
-            "desc": "Culinary, chef, restaurant, cooking, hospitality, kitchen",
-            "action": "Join the LTB Philippines Chefs Association",
-            "reason": "Networking with industry professionals dramatically increases high-end hotel placements.",
-            "source": "Philippine Culinary Industry Standard"
-        },
-        {
-            "desc": "Basic computer, hardware, networking, troubleshooting, IT",
-            "action": "Acquire Computer Systems Servicing NC II",
-            "reason": "Mandatory benchmark for entry-level IT hardware support roles.",
-            "source": "TESDA National Tracer Study"
-        },
-        {
-            "desc": "Web page development, coding, programming, HTML, CSS, frontend, backend",
-            "action": "Build a Public GitHub Portfolio with 3 Live Projects",
-            "reason": "Tech recruiters prioritize demonstrable code over academic credentials.",
-            "source": "Global Tech Industry Hiring Standards"
-        },
-        {
-            "desc": "Automotive, small engine mechanic, repair, cars",
-            "action": "Complete Hybrid/Electric Vehicle Servicing Course",
-            "reason": "EV mechanics command a higher starting salary due to transitioning market demands.",
-            "source": "Department of Energy (DOE) & TESDA"
-        },
-        {
-            "desc": "Housekeeping, hotel operation, room cleaning, hospitality, service",
-            "action": "Complete a Foreign Language Basic Course (e.g., Mandarin or Japanese)",
-            "reason": "Bilingual hospitality staff have a significantly higher overseas deployment rate.",
-            "source": "POEA / DMW Deployment Statistics"
-        },
-        {
-            "desc": "Electrical, wiring, maintenance, technician",
-            "action": "Pass the Registered Master Electrician (RME) Licensure Exam",
-            "reason": "Legally permits signing of electrical plans, elevating employment grade.",
-            "source": "Professional Regulation Commission (PRC)"
-        },
-        {
-            "desc": "Bookkeeping, accounting, finance, clerical",
-            "action": "Acquire Certified Bookkeeper (CB) Designation",
-            "reason": "Raises trust for freelance and corporate bookkeeping roles.",
-            "source": "National Institute of Accounting Technicians (NIAT)"
-        },
-        {
-            "desc": "Events coordinator, planning, hospitality, management",
-            "action": "Learn specialized Event Management CRM Software (e.g., Cvent)",
-            "reason": "Digital tool proficiency is highly sought after in modern event planning.",
-            "source": "Philippine Association of Convention/Exhibition Organizers (PACEOS)"
-        }
-    ]
-    
-    action_descs = [item["desc"] for item in ACTION_DB]
-    
-    prog_emb = embed_model.encode(profile.program_name, convert_to_tensor=True)
-    action_embs = embed_model.encode(action_descs, convert_to_tensor=True)
-    
-    # Cosine Similarity between Alumni Program and Action Descriptions
-    scores = util.cos_sim(prog_emb, action_embs)[0].cpu().numpy()
-    best_idx = scores.argmax()
-    match_score = float(scores[best_idx])
-    best_action = ACTION_DB[best_idx]
-    
-    
-    recommendations.append({
-        "action": best_action["action"],
-        "boost": None,
-        "reason": f"{best_action['reason']} (Curriculum Alignment: {round(match_score * 100, 1)}%)",
-        "source": best_action["source"]
-    })
-    
     return {
-        "hirability_rate": round(current_score, 1),
+        "hirability_rate": current_score,
         "score_source": "model_assisted" if model is not None else "heuristic",
         "recommendations": recommendations,
         "program_tracer_stats": tracer
@@ -2018,6 +1944,7 @@ def analyze_career_match(req: CareerMatchRequest):
         "acquired_count": len(acquired),
         "total_competencies": len(benchmark["core_competencies"]),
         "action_plan": action,
+        "suggested_steps": suggested_steps(benchmark, acquired, gaps),
         "upskilling_pathways": benchmark.get("upskilling_pathways", {}),
         "featured_pathway": {
             "role": featured["recommendation"],
