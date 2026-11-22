@@ -18,6 +18,14 @@ import api, { API_BASE_URL, resolveFileUrl } from '../utils/api';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement, LineElement, PointElement);
 
+const needsRosterReview = application => Boolean(application?.rosterReview && application.rosterReview.kind !== 'new');
+
+function RosterReviewBadge({ application }) {
+  if (!needsRosterReview(application)) return null;
+  const labels = { match: 'Roster match', linking: 'Link in progress', missing: 'Student number unavailable' };
+  return <span className="badge bg-warning-subtle text-warning-emphasis mt-1">{labels[application.rosterReview.kind]}</span>;
+}
+
 const Dashboard = () => {
   const navigate = useNavigate();
   const [adminUser, setAdminUser] = useState('');
@@ -124,9 +132,19 @@ const Dashboard = () => {
   const programImageInputRef = useRef(null);
 
   const [pendingRegistrations, setPendingRegistrations] = useState([]);
+  const bulkReviewable = pendingRegistrations.filter(application => !needsRosterReview(application));
   const [pendingLoading, setPendingLoading] = useState(false);
   const [inspectProofModal, setInspectProofModal] = useState(null);
+  const [rosterTargetId, setRosterTargetId] = useState('');
+  const [rosterProofReviewed, setRosterProofReviewed] = useState(false);
   const proofPreview = useAdminProofPreview(inspectProofModal?.proofDocumentPath);
+  const rosterReview = inspectProofModal?.rosterReview;
+  const linkingRoster = rosterReview?.kind === 'linking';
+  const availableRosterTargets = rosterReview?.candidates?.filter(candidate => candidate.canLink) || [];
+  const rosterProofRequired = needsRosterReview(inspectProofModal) && !linkingRoster;
+  const rosterSelectionRequired = rosterReview?.kind === 'match' || linkingRoster;
+  const rosterDecisionReady = (!rosterProofRequired || (proofPreview?.url && rosterProofReviewed)) &&
+    (!rosterSelectionRequired || availableRosterTargets.some(candidate => candidate._id === rosterTargetId));
   const [rejectModalAlumni, setRejectModalAlumni] = useState(null);
   const [rejectionReasonInput, setRejectionReasonInput] = useState('');
   const [actionProcessing, setActionProcessing] = useState(false);
@@ -339,7 +357,10 @@ const Dashboard = () => {
       const res = await axios.get(`${API_BASE_URL}/api/admin/pending-registrations`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      setPendingRegistrations(res.data || []);
+      const pending = res.data || [];
+      setPendingRegistrations(pending);
+      const bulkIds = new Set(pending.filter(application => !needsRosterReview(application)).map(application => application._id));
+      setSelectedPendingIds(ids => ids.filter(id => bulkIds.has(id)));
     } catch (err) {
       console.error('Error fetching pending registrations:', err);
     } finally {
@@ -347,11 +368,18 @@ const Dashboard = () => {
     }
   };
 
-  const handleApproveRegistration = async (id) => {
+  const openRegistrationProof = application => {
+    const candidates = application.rosterReview?.candidates?.filter(candidate => candidate.canLink) || [];
+    setRosterTargetId(candidates.length === 1 ? candidates[0]._id : '');
+    setRosterProofReviewed(false);
+    setInspectProofModal(application);
+  };
+
+  const handleApproveRegistration = async (id, decision = {}) => {
     try {
       setActionProcessing(true);
       const token = localStorage.getItem('token');
-      const { data } = await axios.post(`${API_BASE_URL}/api/admin/approve-registration/${id}`, {}, {
+      const { data } = await axios.post(`${API_BASE_URL}/api/admin/approve-registration/${id}`, decision, {
         headers: { Authorization: `Bearer ${token}` }
       });
       toast.success(data.message);
@@ -2675,79 +2703,109 @@ const Dashboard = () => {
           )}
 
           {activeTab === 'approvals' && (
-            <div className="tab-pane fade show active" role="tabpanel">
-              <ImportedClaimReview onApproved={refreshRegistry} />
-              <div className="card glass-card shadow-sm p-4 rounded-4 mb-4">
-                <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+            <div className="tab-pane fade show active" role="tabpanel" id="verification-queue-panel">
+              <div className="card table-card verification-panel overflow-hidden mb-4">
+                <header className="d-flex flex-wrap align-items-center justify-content-between gap-3 border-bottom px-3 px-lg-4 py-3">
                   <div>
-                    <h5 className="fw-bold text-dark mb-1 d-flex align-items-center gap-2">
-                      <i className="bi bi-shield-check text-danger"></i>
-                      Institutional Affiliation Verification Queue
-                    </h5>
-                    <p className="text-muted small mb-0">
-                      Review uploaded Certificates of Completion, Student IDs, and Enrollment forms from applicants before granting access to SOPTracer.
+                    <h2 className="h5 fw-bold text-dark d-flex align-items-center gap-2 mb-1">
+                      <i className="bi bi-people-fill text-danger" aria-hidden="true"></i>
+                      New registrations
+                    </h2>
+                    <p className="small text-secondary mb-0">
+                      Review proof of SOP affiliation before approving a registration.
                     </p>
                   </div>
                   <div className="d-flex align-items-center gap-2">
-                    <span className="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle px-3 py-2 fw-semibold">
-                      {pendingRegistrations.length} Pending Application{pendingRegistrations.length === 1 ? '' : 's'}
+                    <span className="badge rounded-pill bg-light border text-dark">
+                      {pendingRegistrations.length} pending
                     </span>
                     <button
                       type="button"
-                      className="btn btn-outline-secondary btn-sm"
+                      className="btn btn-sm btn-outline-secondary"
                       onClick={fetchPendingRegistrations}
                       disabled={pendingLoading}
                       title="Refresh Queue"
                     >
-                      <i className={`bi bi-arrow-clockwise ${pendingLoading ? 'spin' : ''}`}></i> Refresh
+                      <i className={`bi bi-arrow-clockwise me-1 ${pendingLoading ? 'spin' : ''}`} aria-hidden="true"></i>
+                      Refresh
                     </button>
                   </div>
-                </div>
+                </header>
 
                 {pendingRegistrations.length === 0 ? (
                   <div className="text-center py-5">
                     <i className="bi bi-check2-circle text-success" style={{ fontSize: '3.5rem' }}></i>
                     <h6 className="fw-bold text-dark mt-2">All Caught Up!</h6>
-                    <p className="text-muted small">There are currently no alumni registrations awaiting verification.</p>
+                    <p className="text-muted small mb-0">There are currently no alumni registrations awaiting verification.</p>
                   </div>
                 ) : (
                   <>
-                    <div className="table-responsive d-none d-md-block">
+                    <div className="d-flex flex-wrap align-items-center gap-2 px-3 px-lg-4 py-2 border-bottom">
+                      <label className="d-inline-flex align-items-center gap-2 py-2 small fw-semibold cursor-pointer mb-0">
+                        <input
+                          type="checkbox"
+                          className="form-check-input m-0 cursor-pointer"
+                          checked={bulkReviewable.length > 0 && bulkReviewable.every(a => selectedPendingIds.includes(a._id))}
+                          disabled={bulkReviewable.length === 0}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedPendingIds(bulkReviewable.map(a => a._id));
+                            } else {
+                              setSelectedPendingIds([]);
+                            }
+                          }}
+                          title="Select / Deselect all pending"
+                        />
+                        Select all eligible for bulk approval
+                      </label>
+                      {selectedPendingIds.length > 0 && (
+                        <div className="d-flex flex-wrap align-items-center gap-2 ms-md-auto">
+                          <span className="small text-secondary" role="status">
+                            {selectedPendingIds.length} selected
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-sm text-white px-3 py-1"
+                            style={{ backgroundColor: '#7f1d1d', borderColor: '#7f1d1d' }}
+                            onClick={handleBulkApprove}
+                            disabled={actionProcessing || bulkActionLoading}
+                          >
+                            {bulkActionLoading ? 'Approving…' : 'Approve selected'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary"
+                            onClick={() => setSelectedPendingIds([])}
+                            disabled={actionProcessing || bulkActionLoading}
+                          >
+                            Clear selection
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="table-responsive d-none d-lg-block">
                       <table className="table table-hover align-middle mb-0">
-                        <thead className="table-light text-secondary small text-uppercase">
+                        <thead className="table-light">
                           <tr>
-                            <th style={{ width: '42px' }}>
-                              <input
-                                type="checkbox"
-                                className="form-check-input cursor-pointer"
-                                checked={pendingRegistrations.length > 0 && pendingRegistrations.every(a => selectedPendingIds.includes(a._id))}
-                                onChange={(e) => {
-                                  if (e.target.checked) {
-                                    setSelectedPendingIds(pendingRegistrations.map(a => a._id));
-                                  } else {
-                                    setSelectedPendingIds([]);
-                                  }
-                                }}
-                                title="Select / Deselect all pending"
-                              />
+                            <th scope="col" className="ps-3 ps-lg-4" style={{ width: '42px' }}>
+                              <span className="visually-hidden">Select</span>
                             </th>
-                            <th>Applicant Name</th>
-                            <th>Student / Control #</th>
-                            <th>SOP Program &amp; Year</th>
-                            <th>Email &amp; Contact</th>
-                            <th>Email Status</th>
-                            <th>Proof Document</th>
-                            <th className="text-end">Actions</th>
+                            <th scope="col">Applicant</th>
+                            <th scope="col">Program</th>
+                            <th scope="col">Contact</th>
+                            <th scope="col" className="verification-actions text-end pe-3 pe-lg-4">Review actions</th>
                           </tr>
                         </thead>
                         <tbody>
                           {pendingRegistrations.map((alumnus) => (
                             <tr key={alumnus._id} className={selectedPendingIds.includes(alumnus._id) ? 'table-warning' : ''}>
-                              <td>
+                              <td className="ps-3 ps-lg-4">
                                 <input
                                   type="checkbox"
                                   className="form-check-input cursor-pointer"
                                   checked={selectedPendingIds.includes(alumnus._id)}
+                                  disabled={needsRosterReview(alumnus)}
                                   onChange={(e) => {
                                     if (e.target.checked) {
                                       setSelectedPendingIds([...selectedPendingIds, alumnus._id]);
@@ -2755,65 +2813,69 @@ const Dashboard = () => {
                                       setSelectedPendingIds(selectedPendingIds.filter(id => id !== alumnus._id));
                                     }
                                   }}
+                                  aria-label={`Select ${alumnus.firstName} ${alumnus.lastName}`}
                                 />
                               </td>
-                              <td>
-                                <div className="fw-bold text-dark">
+                              <th scope="row" className="fw-normal">
+                                <div className="fw-semibold text-dark text-break">
                                   {alumnus.firstName} {alumnus.middleName ? alumnus.middleName + ' ' : ''}{alumnus.lastName}
                                 </div>
-                                <small className="text-muted">@{alumnus.username}</small>
-                              </td>
+                                <div className="small text-secondary text-break">
+                                  @{alumnus.username} &bull; Student no. {alumnus.studentNumber || '—'}
+                                </div>
+                                <RosterReviewBadge application={alumnus} />
+                              </th>
                               <td>
-                                <code className="text-dark bg-light px-2 py-1 rounded border">
-                                  {alumnus.studentNumber || 'N/A'}
-                                </code>
-                              </td>
-                              <td>
-                                <div className="fw-semibold text-dark small">{alumnus.programTaken || 'SOP General Track'}</div>
-                                <small className="text-muted">Batch {alumnus.yearCompleted || 'Recent'}</small>
-                              </td>
-                              <td>
-                                <div className="small text-dark">{alumnus.email}</div>
-                                <small className="text-muted">{alumnus.contactNumber}</small>
-                              </td>
-                              <td>
-                                {alumnus.isVerified ? (
-                                  <span className="badge bg-success-subtle text-success border border-success-subtle">
-                                    <i className="bi bi-check-circle-fill me-2"></i>OTP Verified
-                                  </span>
-                                ) : (
-                                  <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
-                                    <i className="bi bi-clock me-2"></i>Awaiting OTP
-                                  </span>
+                                <div className="fw-semibold text-dark">{alumnus.programTaken || 'SOP General Track'}</div>
+                                {alumnus.yearCompleted && (
+                                  <div className="small text-secondary">Batch {alumnus.yearCompleted}</div>
                                 )}
                               </td>
                               <td>
-                                {alumnus.proofDocumentPath ? (
-                                  <button
-                                    type="button"
-                                    className="btn btn-sm btn-outline-primary fw-medium"
-                                    onClick={() => setInspectProofModal(alumnus)}
-                                  >
-                                    <i className="bi bi-file-earmark-image me-2"></i> Inspect Document
-                                  </button>
-                                ) : (
-                                  <span className="text-muted small">No Document</span>
+                                <div className="small text-dark text-break">{alumnus.email}</div>
+                                {alumnus.contactNumber && (
+                                  <div className="small text-secondary">{alumnus.contactNumber}</div>
                                 )}
+                                <div className="mt-1">
+                                  {alumnus.isVerified ? (
+                                    <span className="badge rounded-pill bg-success-subtle text-success-emphasis border border-success-subtle" style={{ fontSize: '0.72rem' }}>
+                                      <i className="bi bi-check-circle me-1" aria-hidden="true"></i>Email verified
+                                    </span>
+                                  ) : (
+                                    <span className="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle" style={{ fontSize: '0.72rem' }}>
+                                      <i className="bi bi-clock me-1" aria-hidden="true"></i>Awaiting OTP
+                                    </span>
+                                  )}
+                                </div>
                               </td>
-                              <td className="text-end">
-                                <div className="d-flex justify-content-end gap-2">
+                              <td className="pe-3 pe-lg-4 text-end">
+                                <div className="verification-row-actions gap-2 justify-content-lg-end d-flex align-items-center">
+                                  {alumnus.proofDocumentPath ? (
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center"
+                                      onClick={() => openRegistrationProof(alumnus)}
+                                    >
+                                      <i className="bi bi-file-earmark-text me-1" aria-hidden="true"></i>
+                                      View proof
+                                    </button>
+                                  ) : (
+                                    <span className="small text-secondary align-self-center">No proof uploaded</span>
+                                  )}
                                   <button
                                     type="button"
-                                    className="btn btn-sm btn-success fw-bold px-3 shadow-sm"
+                                    className="btn btn-sm text-white px-3 py-1"
+                                    style={{ backgroundColor: '#7f1d1d', borderColor: '#7f1d1d' }}
                                     disabled={actionProcessing}
-                                    onClick={() => handleApproveRegistration(alumnus._id)}
+                                    onClick={() => needsRosterReview(alumnus) ? openRegistrationProof(alumnus) : handleApproveRegistration(alumnus._id)}
                                     title="Approve and activate account"
                                   >
-                                    <i className="bi bi-check-lg me-2"></i>Approve
+                                    {needsRosterReview(alumnus) ? 'Review roster' : 'Approve'}
                                   </button>
                                   <button
                                     type="button"
-                                    className="btn btn-sm btn-outline-danger fw-medium"
+                                    className="btn btn-sm btn-outline-danger"
+                                    style={{ borderColor: '#7f1d1d', color: '#7f1d1d' }}
                                     disabled={actionProcessing}
                                     onClick={() => {
                                       setRejectModalAlumni(alumnus);
@@ -2821,7 +2883,7 @@ const Dashboard = () => {
                                     }}
                                     title="Reject registration"
                                   >
-                                    <i className="bi bi-x-lg me-2"></i>Reject
+                                    Reject
                                   </button>
                                 </div>
                               </td>
@@ -2831,46 +2893,19 @@ const Dashboard = () => {
                       </table>
                     </div>
 
-                    <div className="d-block d-md-none mt-2">
-                      {/* Select All Bar */}
-                      <div className="d-flex align-items-center justify-content-between p-2.5 mb-3 bg-light rounded-3 border">
-                        <div className="form-check d-flex align-items-center gap-2 mb-0">
-                          <input
-                            type="checkbox"
-                            id="mobile-pending-select-all"
-                            className="form-check-input cursor-pointer"
-                            checked={pendingRegistrations.length > 0 && pendingRegistrations.every(a => selectedPendingIds.includes(a._id))}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedPendingIds(pendingRegistrations.map(a => a._id));
-                              } else {
-                                setSelectedPendingIds([]);
-                              }
-                            }}
-                          />
-                          <label htmlFor="mobile-pending-select-all" className="form-check-label small fw-semibold text-dark cursor-pointer">
-                            Select All ({pendingRegistrations.length})
-                          </label>
-                        </div>
-                        {selectedPendingIds.length > 0 && (
-                          <span className="badge bg-warning text-dark border fw-bold small">
-                            {selectedPendingIds.length} selected
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="d-flex flex-column gap-3">
+                    <div className="d-block d-lg-none p-3">
+                      <div className="row g-3 row-cols-1 row-cols-md-2">
                         {pendingRegistrations.map((alumnus) => (
-                          <div
-                            key={alumnus._id}
-                            className={`card p-3 rounded-3 shadow-sm border ${selectedPendingIds.includes(alumnus._id) ? 'border-warning bg-warning bg-opacity-10' : 'bg-white'}`}
-                          >
-                            <div className="d-flex align-items-center justify-content-between mb-2">
-                              <div className="d-flex align-items-center gap-2 overflow-hidden">
+                          <div key={alumnus._id} className="col">
+                            <article
+                              className={`h-100 rounded-3 border p-3 ${selectedPendingIds.includes(alumnus._id) ? 'border-danger bg-danger-subtle' : 'bg-body-tertiary'}`}
+                            >
+                              <div className="d-flex align-items-start gap-2 mb-3">
                                 <input
                                   type="checkbox"
                                   className="form-check-input cursor-pointer flex-shrink-0"
                                   checked={selectedPendingIds.includes(alumnus._id)}
+                                  disabled={needsRosterReview(alumnus)}
                                   onChange={(e) => {
                                     if (e.target.checked) {
                                       setSelectedPendingIds([...selectedPendingIds, alumnus._id]);
@@ -2878,81 +2913,84 @@ const Dashboard = () => {
                                       setSelectedPendingIds(selectedPendingIds.filter(id => id !== alumnus._id));
                                     }
                                   }}
+                                  aria-label={`Select ${alumnus.firstName} ${alumnus.lastName}`}
                                 />
-                                <div>
-                                  <div className="fw-bold text-dark small text-truncate">
+                                <div className="overflow-hidden">
+                                  <div className="fw-semibold text-dark text-truncate">
                                     {alumnus.firstName} {alumnus.middleName ? alumnus.middleName + ' ' : ''}{alumnus.lastName}
                                   </div>
-                                  <small className="text-muted">@{alumnus.username}</small>
+                                  <div className="small text-secondary text-truncate">
+                                    @{alumnus.username} &bull; {alumnus.studentNumber || 'No student #'}
+                                  </div>
+                                  <RosterReviewBadge application={alumnus} />
                                 </div>
                               </div>
-                              <code className="text-dark bg-light px-2 py-0.5 rounded border small flex-shrink-0">
-                                {alumnus.studentNumber || 'N/A'}
-                              </code>
-                            </div>
 
-                            <div className="p-2 bg-light rounded-2 border mb-2 small">
-                              <div className="fw-semibold text-dark text-truncate">
-                                <i className="bi bi-mortarboard me-1 text-primary"></i>{alumnus.programTaken || 'SOP General Track'}
+                              <div className="p-2 bg-white rounded-2 border mb-2 small">
+                                <div className="fw-semibold text-dark text-truncate">
+                                  <i className="bi bi-mortarboard me-1 text-primary"></i>{alumnus.programTaken || 'SOP General Track'}
+                                </div>
+                                <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+                                  Batch {alumnus.yearCompleted || 'Recent'}
+                                </div>
                               </div>
-                              <div className="text-muted" style={{ fontSize: '0.75rem' }}>
-                                Batch {alumnus.yearCompleted || 'Recent'}
+
+                              <div className="d-flex flex-column gap-1 small text-muted mb-2">
+                                <div className="text-truncate"><i className="bi bi-envelope me-2"></i>{alumnus.email}</div>
+                                {alumnus.contactNumber && (
+                                  <div><i className="bi bi-telephone me-2"></i>{alumnus.contactNumber}</div>
+                                )}
                               </div>
-                            </div>
 
-                            <div className="d-flex flex-column gap-1 small text-muted mb-2">
-                              <div className="text-truncate"><i className="bi bi-envelope me-2"></i>{alumnus.email}</div>
-                              {alumnus.contactNumber && (
-                                <div><i className="bi bi-telephone me-2"></i>{alumnus.contactNumber}</div>
-                              )}
-                            </div>
+                              <div className="d-flex align-items-center justify-content-between mb-3">
+                                {alumnus.isVerified ? (
+                                  <span className="badge rounded-pill bg-success-subtle text-success-emphasis border border-success-subtle" style={{ fontSize: '0.7rem' }}>
+                                    <i className="bi bi-check-circle me-1" aria-hidden="true"></i>Email verified
+                                  </span>
+                                ) : (
+                                  <span className="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle" style={{ fontSize: '0.7rem' }}>
+                                    <i className="bi bi-clock me-1" aria-hidden="true"></i>Awaiting OTP
+                                  </span>
+                                )}
 
-                            <div className="d-flex align-items-center justify-content-between mb-3">
-                              {alumnus.isVerified ? (
-                                <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1" style={{ fontSize: '0.7rem' }}>
-                                  <i className="bi bi-check-circle-fill me-2"></i>OTP Verified
-                                </span>
-                              ) : (
-                                <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1" style={{ fontSize: '0.7rem' }}>
-                                  <i className="bi bi-clock me-2"></i>Awaiting OTP
-                                </span>
-                              )}
+                                {alumnus.proofDocumentPath ? (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center py-1 px-2.5 rounded-pill"
+                                    style={{ fontSize: '0.75rem' }}
+                                    onClick={() => openRegistrationProof(alumnus)}
+                                  >
+                                    <i className="bi bi-file-earmark-text me-1" aria-hidden="true"></i>View proof
+                                  </button>
+                                ) : (
+                                  <span className="text-muted small">No proof</span>
+                                )}
+                              </div>
 
-                              {alumnus.proofDocumentPath ? (
+                              <div className="d-flex gap-2 pt-2 border-top">
                                 <button
                                   type="button"
-                                  className="btn btn-sm btn-outline-primary py-1 px-2.5 rounded-pill fw-medium"
-                                  style={{ fontSize: '0.75rem' }}
-                                  onClick={() => setInspectProofModal(alumnus)}
+                                  className="btn btn-sm text-white flex-grow-1 fw-bold py-1.5 rounded-pill shadow-sm"
+                                  style={{ backgroundColor: '#7f1d1d', borderColor: '#7f1d1d' }}
+                                  disabled={actionProcessing}
+                                  onClick={() => needsRosterReview(alumnus) ? openRegistrationProof(alumnus) : handleApproveRegistration(alumnus._id)}
                                 >
-                                  <i className="bi bi-file-earmark-image me-2"></i>Inspect Proof
+                                  {needsRosterReview(alumnus) ? 'Review roster' : 'Approve'}
                                 </button>
-                              ) : (
-                                <span className="text-muted small">No Document</span>
-                              )}
-                            </div>
-
-                            <div className="d-flex gap-2 pt-2 border-top">
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-success flex-grow-1 fw-bold py-1.5 rounded-pill shadow-sm"
-                                disabled={actionProcessing}
-                                onClick={() => handleApproveRegistration(alumnus._id)}
-                              >
-                                <i className="bi bi-check-lg me-2"></i>Approve
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-outline-danger flex-grow-1 fw-medium py-1.5 rounded-pill"
-                                disabled={actionProcessing}
-                                onClick={() => {
-                                  setRejectModalAlumni(alumnus);
-                                  setRejectionReasonInput('');
-                                }}
-                              >
-                                <i className="bi bi-x-lg me-2"></i>Reject
-                              </button>
-                            </div>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-danger flex-grow-1 fw-medium py-1.5 rounded-pill"
+                                  style={{ borderColor: '#7f1d1d', color: '#7f1d1d' }}
+                                  disabled={actionProcessing}
+                                  onClick={() => {
+                                    setRejectModalAlumni(alumnus);
+                                    setRejectionReasonInput('');
+                                  }}
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            </article>
                           </div>
                         ))}
                       </div>
@@ -2960,6 +2998,9 @@ const Dashboard = () => {
                   </>
                 )}
               </div>
+
+              {/* Imported Account Claims Review Queue */}
+              <ImportedClaimReview onApproved={refreshRegistry} />
             </div>
           )}
         </div>
@@ -3814,19 +3855,23 @@ const Dashboard = () => {
 
       {/* Inspect Proof Document Modal */}
       {inspectProofModal && (
-        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }} data-bs-backdrop="static" data-bs-keyboard="false">
+        <div className="modal fade show d-block" tabIndex="-1" role="dialog" aria-modal="true"
+          aria-labelledby="registration-proof-heading" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}
+          onKeyDown={event => { if (event.key === 'Escape' && !actionProcessing) setInspectProofModal(null); }}
+        >
           <div className="modal-dialog modal-dialog-centered modal-lg mx-2 mx-sm-auto" onClick={(e) => e.stopPropagation()}>
             <div className="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
               <div className="modal-header bg-dark text-white border-0 py-3">
                 <div>
-                  <h6 className="modal-title fw-bold mb-0">
+                  <h6 id="registration-proof-heading" className="modal-title fw-bold mb-0">
                     Proof of Affiliation: {inspectProofModal.firstName} {inspectProofModal.lastName}
                   </h6>
                   <small className="text-white-50">
                     {inspectProofModal.programTaken || 'SOP Track'} &bull; Student #{inspectProofModal.studentNumber || 'N/A'}
                   </small>
                 </div>
-                <button type="button" className="btn-close btn-close-white" onClick={() => setInspectProofModal(null)}></button>
+                <button type="button" className="btn-close btn-close-white" aria-label="Close proof"
+                  disabled={actionProcessing} onClick={() => setInspectProofModal(null)}></button>
               </div>
               <div className="modal-body text-center p-4" style={{ backgroundColor: '#0f172a' }}>
                 {proofPreview?.error ? (
@@ -3839,6 +3884,42 @@ const Dashboard = () => {
                   <img src={proofPreview.url} alt="Proof of Affiliation" className="img-fluid rounded shadow" style={{ maxHeight: '65vh', objectFit: 'contain' }} />
                 )}
               </div>
+              {needsRosterReview(inspectProofModal) && (
+                <div className="border-top bg-white p-3">
+                  {linkingRoster ? (
+                    <p className="small text-secondary mb-0">A reviewer confirmed this match. Finish linking to continue.</p>
+                  ) : rosterReview.kind === 'match' ? (
+                    <>
+                      <label className="form-label fw-semibold" htmlFor="registration-roster-target">Matching roster record</label>
+                      <select className="form-select" id="registration-roster-target" value={rosterTargetId} onChange={event => {
+                        setRosterTargetId(event.target.value);
+                        setRosterProofReviewed(false);
+                      }}>
+                        <option value="">Choose a matching record</option>
+                        {rosterReview.candidates.map(candidate => (
+                          <option key={candidate._id} value={candidate._id} disabled={!candidate.canLink}>
+                            {candidate.firstName} {candidate.lastName} · {candidate.programTaken || 'SOP record'}{candidate.canLink ? '' : ' · Requires staff-assisted recovery'}
+                          </option>
+                        ))}
+                      </select>
+                      {availableRosterTargets.length === 0 && <p className="form-text">Refer the applicant to the SOP office to recover access to the existing account.</p>}
+                    </>
+                  ) : (
+                    <p className="small text-secondary">Check the proof and roster manually before approving a new record.</p>
+                  )}
+                  {rosterProofRequired && (
+                    <div className="form-check mt-2">
+                      <input className="form-check-input" type="checkbox" id="registration-roster-confirm"
+                        checked={rosterProofReviewed} disabled={!proofPreview?.url} onChange={event => setRosterProofReviewed(event.target.checked)} />
+                      <label className="form-check-label" htmlFor="registration-roster-confirm">
+                        {rosterReview.kind === 'match'
+                          ? 'I reviewed the proof and confirmed this person owns the selected record.'
+                          : 'I reviewed the proof and confirmed that a new record is needed.'}
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="modal-footer bg-light border-0 d-flex justify-content-between">
                 {proofPreview?.url && (
                   <a href={proofPreview.url} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-outline-secondary">Open full resolution</a>
@@ -3853,11 +3934,15 @@ const Dashboard = () => {
                   </button>
                   <button
                     type="button"
-                    className="btn btn-sm btn-success fw-bold px-3 shadow-sm"
-                    disabled={actionProcessing}
-                    onClick={() => handleApproveRegistration(inspectProofModal._id)}
+                    className="btn btn-sm text-white fw-bold px-3 shadow-sm"
+                    style={{ backgroundColor: '#7f1d1d', borderColor: '#7f1d1d' }}
+                    disabled={actionProcessing || !rosterDecisionReady}
+                    onClick={() => handleApproveRegistration(inspectProofModal._id, {
+                      targetId: rosterTargetId || undefined,
+                      proofReviewed: rosterProofReviewed
+                    })}
                   >
-                    <i className="bi bi-check-lg me-2"></i> Approve Applicant
+                    <i className="bi bi-check-lg me-2" aria-hidden="true"></i> {linkingRoster ? 'Finish linking' : rosterSelectionRequired ? 'Link existing record' : 'Approve applicant'}
                   </button>
                 </div>
               </div>

@@ -7,6 +7,12 @@ const emailCodeSchema = new mongoose.Schema({
   requestedAt: { type: Date, required: true }
 }, { _id: false });
 
+const registrationLinkSchema = new mongoose.Schema({
+  email: { type: String, required: true },
+  targetId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'Alumni' },
+  reviewedBy: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'Admin' }
+}, { _id: false });
+
 const AlumniSchema = new mongoose.Schema({
   username: { type: String, required: true, unique: true },
   studentNumber: { type: String, default: 'N/A' },
@@ -20,6 +26,10 @@ const AlumniSchema = new mongoose.Schema({
   password: { type: String, required: true },
   requiresPasswordChange: { type: Boolean, default: false },
   importedAccountClaimId: { type: mongoose.Schema.Types.ObjectId, select: false },
+  registrationLink: { type: registrationLinkSchema, select: false },
+  registrationSourceId: { type: mongoose.Schema.Types.ObjectId, select: false, ref: 'Alumni' },
+  linkedAlumniId: { type: mongoose.Schema.Types.ObjectId, select: false, ref: 'Alumni' },
+  registrationStudentKey: { type: String, select: false, unique: true, sparse: true },
   isVerified: { type: Boolean, default: false },
   emailVerificationCode: { type: emailCodeSchema, select: false },
   passwordResetCode: { type: emailCodeSchema, select: false },
@@ -41,7 +51,7 @@ const AlumniSchema = new mongoose.Schema({
   semester: { type: String, default: '1st Semester' },
   approvalStatus: { 
     type: String, 
-    enum: ['pending', 'approved', 'rejected'], 
+    enum: ['pending', 'approved', 'rejected', 'linked'],
     default: 'pending' 
   },
   rejectionReason: { type: String, default: null },
@@ -85,5 +95,6 @@ AlumniSchema.index({ approvalStatus: 1 });
 AlumniSchema.index({ isVerified: 1 });
 AlumniSchema.index({ registrationDate: -1 });
 AlumniSchema.index({ studentNumber: 1 });
+AlumniSchema.index({ 'registrationLink.email': 1 }, { sparse: true });
 
 module.exports = mongoose.model('Alumni', AlumniSchema);

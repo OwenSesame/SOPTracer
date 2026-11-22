@@ -470,7 +470,7 @@ const Landing = () => {
                                             padding: 'clamp(12px, 0.85vw, 15px) clamp(20px, 1.5vw, 28px)'
                                         }}
                                     >
-                                        Alumni &amp; Admin Portal
+                                        Alumni Portal
                                     </button>
                                 </div>
                             </div>
@@ -544,15 +544,6 @@ const Landing = () => {
                                 style={{ fontSize: '12px', padding: '8px 16px' }}
                             >
                                 Register Alumni Profile
-                            </Link>
-                            <Link
-                                to="/admin"
-                                className="btn btn-outline-warning rounded-pill fw-semibold d-inline-flex align-items-center gap-1.5"
-                                style={{ fontSize: '12px', padding: '8px 16px' }}
-                                title="Restricted to authorized administrators"
-                            >
-                                <i className="bi bi-shield-lock-fill"></i>
-                                <span>Admin Portal</span>
                             </Link>
                         </div>
                     </div>

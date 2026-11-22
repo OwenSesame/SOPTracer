@@ -5,7 +5,6 @@ import toast, { Toaster, ToastBar } from 'react-hot-toast';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
-import ClaimAccount from './pages/ClaimAccount';
 import NotFound from './pages/NotFound';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -83,8 +82,6 @@ function App() {
       document.title = 'Alumni Profile & Tracer | SOPTracer';
     } else if (path === '/register') {
       document.title = 'Alumni Registration | SOPTracer';
-    } else if (path === '/claim-account') {
-      document.title = 'Claim Alumni Account | SOPTracer';
     } else {
       document.title = 'Page Not Found | SOPTracer';
     }
@@ -173,7 +170,7 @@ function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/admin/login" element={<Login isAdminMode={true} />} />
         <Route path="/register" element={<Register />} />
-        <Route path="/claim-account" element={<ClaimAccount />} />
+        <Route path="/claim-account" element={<Navigate to="/register" replace />} />
         
         {/* Protected Administrator Console Route */}
         <Route 

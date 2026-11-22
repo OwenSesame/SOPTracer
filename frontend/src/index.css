@@ -421,6 +421,43 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
   box-shadow: 0 4px 6px -1px rgba(15, 23, 42, 0.05), 0 10px 22px -3px rgba(15, 23, 42, 0.07) !important;
 }
 
+.registration-help-button {
+  flex: 0 0 auto;
+  min-width: 2rem;
+  min-height: 1.875rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.registration-help-button:hover,
+.registration-help-button:focus-visible {
+  color: var(--primary-color);
+}
+
+.registration-help-button:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.registration-help-tooltip {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  right: 0;
+  width: max-content;
+  max-width: min(19rem, 100%);
+  padding: 0.65rem 0.8rem;
+  border-radius: 8px;
+  background: #1e293b;
+  color: #fff;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  box-shadow: 0 4px 12px rgb(15 23 42 / 20%);
+}
+
 .registry-export {
   position: relative;
 }
@@ -796,6 +833,35 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
 }
 
 /* --- WORD-STYLE ATS RESUME BUILDER & SPOTLESS PRINT STYLES --- */
+.resume-editor-title-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "heading close"
+    "actions actions";
+  align-items: center;
+}
+
+.resume-editor-heading {
+  grid-area: heading;
+}
+
+.resume-editor-actions {
+  grid-area: actions;
+}
+
+.resume-editor-close {
+  grid-area: close;
+  min-height: 44px;
+}
+
+@media (min-width: 1200px) {
+  .resume-editor-title-bar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "heading actions close";
+  }
+}
+
 .word-ribbon-bar {
   background-color: #0f172a;
   border-bottom: 1px solid #334155;

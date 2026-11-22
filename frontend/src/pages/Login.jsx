@@ -320,7 +320,7 @@ const Login = ({ isAdminMode: propIsAdminMode = false }) => {
                         </div>
                         <div className="d-flex align-items-center" style={{ gap: '10px' }}>
                             <span className="rounded-circle flex-shrink-0" style={{ width: '6px', height: '6px', backgroundColor: '#eab308' }} />
-                            <span>{isAdminMode ? 'Role-Based Executive Clearance' : 'Role-Based Alumni & Admin Access'}</span>
+                            <span>{isAdminMode ? 'Role-Based Executive Clearance' : 'Role-Based Alumni Access'}</span>
                         </div>
                     </div>
                 </div>
@@ -471,13 +471,6 @@ const Login = ({ isAdminMode: propIsAdminMode = false }) => {
                                         Register your Alumni Profile
                                     </Link>
                                 </div>
-                                <Link to="/claim-account" className="small fw-semibold text-danger">Claim an imported alumni account</Link>
-                                <div className="pt-2 border-top border-light">
-                                    <Link to="/admin/login" className="text-muted small text-decoration-none d-inline-flex align-items-center gap-1.5" title="Access Administrative Console">
-                                        <i className="bi bi-shield-lock-fill text-danger"></i>
-                                        <span>Administrator Access Portal</span>
-                                    </Link>
-                                </div>
                             </div>
                         )}
                     </div>
@@ -572,6 +565,11 @@ const Login = ({ isAdminMode: propIsAdminMode = false }) => {
                                             )}
                                         </button>
                                     </div>
+                                    {!isAdminMode && (
+                                        <Link to="/register" className="small fw-semibold text-danger">
+                                            Register your alumni profile
+                                        </Link>
+                                    )}
                                 </form>
                             ) : (
                                 <form onSubmit={handleResetPasswordSubmit} className="d-flex flex-column gap-3">

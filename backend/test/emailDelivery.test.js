@@ -58,6 +58,7 @@ test('verification mail uses Brevo SMTP and keeps failed codes out of responses'
   assert.equal(accepted.code, 200);
   assert.equal(accepted.body.emailDelivery, 'accepted');
   assert.equal(sendMail.mock.calls[1].arguments[0].from, environment.EMAIL_FROM);
+  assert.match(sendMail.mock.calls[1].arguments[0].html, /Valid for 10 minutes/);
   assert.equal(accepted.body.devOtp, undefined);
 
   process.env.NODE_ENV = 'development';
@@ -65,4 +66,11 @@ test('verification mail uses Brevo SMTP and keeps failed codes out of responses'
   assert.equal(simulated.body.emailDelivery, 'simulated');
   assert.match(simulated.body.devOtp, /^\d{6}$/);
   assert.equal(sendMail.mock.callCount(), 2);
+
+  process.env.NODE_ENV = 'production';
+  const { sendClaimDeclinedEmail } = require('../utils/mailer');
+  await sendClaimDeclinedEmail(account.email, 'register');
+  assert.match(sendMail.mock.calls.at(-1).arguments[0].html, /Register your Alumni Profile/);
+  await sendClaimDeclinedEmail(account.email, 'contact_office');
+  assert.match(sendMail.mock.calls.at(-1).arguments[0].html, /Contact the EARIST SOP office/);
 });

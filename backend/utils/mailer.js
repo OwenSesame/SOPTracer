@@ -57,14 +57,13 @@ async function deliverMail(kind, message) {
       });
 
       if (res.ok) {
-        console.log(`[MAILER] ${kind} email delivered via Brevo API to ${message.to}`);
+        console.log(`[MAILER] ${kind} email accepted by Brevo.`);
         return { status: 'accepted' };
       }
-      const errBody = await res.json().catch(() => ({}));
-      console.warn(`[MAILER] Brevo API response error (${res.status}):`, errBody.message || errBody);
+      console.warn(`[MAILER] ${kind} email rejected by Brevo (HTTP ${res.status}).`);
       return { status: 'failed' };
-    } catch (err) {
-      console.warn(`[MAILER] Brevo API dispatch exception:`, err.message);
+    } catch {
+      console.warn(`[MAILER] ${kind} email could not reach Brevo.`);
       return { status: 'failed' };
     }
   }
@@ -125,8 +124,7 @@ const sendOtpEmail = async (toEmail, otpCode, recipientName = 'Alumnus') => {
         <div class="content">
           <div class="greeting">Hello, ${recipientName}!</div>
           <div class="text">
-            Thank you for registering your profile with the EARIST SOP Alumni Tracer System.
-            Please use the 6-digit verification code below to verify your email address and activate your account:
+            Use the six-digit code below to verify the email address for your SOPTracer registration.
           </div>
           <div class="otp-container">
             <div class="otp-box">${otpCode}</div>
@@ -134,7 +132,7 @@ const sendOtpEmail = async (toEmail, otpCode, recipientName = 'Alumnus') => {
             <span class="badge">Valid for 10 minutes</span>
           </div>
           <div class="text" style="font-size: 13px; color: #64748b;">
-            If you did not request this registration, please safely disregard this email. Do not share this code with anyone.
+            If you did not request this code, you can ignore this email. Do not share the code.
           </div>
         </div>
         <div class="footer">
@@ -298,9 +296,17 @@ const sendPasswordResetEmail = async (toEmail, otpCode, recipientName = 'Alumnus
 
 const sendClaimApprovedEmail = (to) => deliverMail('account claim approval', {
   to,
-  subject: 'Your SOPTracer imported account claim was approved',
-  html: '<p>SOP staff approved your proof and linked this email to your imported alumni record.</p><p>Open the SOPTracer alumni sign-in page, select <strong>Forgot password</strong>, and enter this email to set your password.</p>'
+  subject: 'Your SOPTracer account recovery was approved',
+  html: '<p>SOP staff approved your proof and linked this email to your alumni record.</p><p>Open the SOPTracer alumni sign-in page, select <strong>Forgot password</strong>, and enter this email to set your password.</p>'
 });
 
-module.exports = { sendOtpEmail, sendApprovalEmail, sendRejectionEmail, sendPasswordResetEmail, sendClaimApprovedEmail };
+const sendClaimDeclinedEmail = (to, nextStep) => deliverMail('account recovery update', {
+  to,
+  subject: 'Update on your SOPTracer account recovery request',
+  html: nextStep === 'register'
+    ? '<p>SOP staff reviewed your request and could not match it to an existing alumni record.</p><p>Open the SOPTracer sign-in page and choose <strong>Register your Alumni Profile</strong>. If you believe you already have a record, contact the SOP office before registering.</p>'
+    : '<p>SOP staff reviewed your request and could not link this email to an alumni record.</p><p>Contact the EARIST SOP office for help with your record.</p>'
+});
+
+module.exports = { sendOtpEmail, sendApprovalEmail, sendRejectionEmail, sendPasswordResetEmail, sendClaimApprovedEmail, sendClaimDeclinedEmail };
 

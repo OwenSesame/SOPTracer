@@ -11,6 +11,8 @@ const HIRABILITY_SCORE_LABELS = {
   model_assisted: 'Random Forest-assisted comparison score'
 };
 
+const RESUME_TOAST_OPTIONS = { position: 'bottom-right' };
+
 export const PROGRAM_TO_TESDA_MAP = {
   'ADVANCE BAKING': 'Bread and Pastry Production NC II',
   'AUTOMOTIVE SERVICING': 'Automotive Servicing NC II',
@@ -209,7 +211,7 @@ const AlumniProfile = () => {
 
   const handleDownloadWordDoc = () => {
     if (!resumeRef.current) {
-      toast.error('Resume preview not ready.');
+      toast.error('Resume preview not ready.', RESUME_TOAST_OPTIONS);
       return;
     }
     const candidateName = `${profile?.firstName || ''}_${profile?.lastName || ''}`.trim().replace(/\s+/g, '_') || 'Alumni';
@@ -284,7 +286,7 @@ const AlumniProfile = () => {
     link.click();
     document.body.removeChild(link);
     window.URL.revokeObjectURL(url);
-    toast.success('Word resume (.doc) generated and downloaded!');
+    toast.success('Word resume (.doc) generated and downloaded!', RESUME_TOAST_OPTIONS);
   };
 
   const insertExperienceBlock = () => {
@@ -452,10 +454,10 @@ const AlumniProfile = () => {
       currentUser.savedResumeHtml = htmlContent;
       localStorage.setItem('user', JSON.stringify(currentUser));
 
-      toast.success('Resume draft saved securely to your account!', { id: 'resume-save-hint' });
+      toast.success('Resume draft saved securely to your account!', { ...RESUME_TOAST_OPTIONS, id: 'resume-save-hint' });
     } catch (err) {
       console.error('Failed to save resume draft:', err);
-      toast.error(err.response?.data?.message || 'Error saving resume draft');
+      toast.error(err.response?.data?.message || 'Error saving resume draft', RESUME_TOAST_OPTIONS);
     } finally {
       setIsSavingResume(false);
     }
@@ -480,7 +482,7 @@ const AlumniProfile = () => {
         } catch (e) {
           console.warn('Could not auto-sync reset draft:', e);
         }
-        toast.success('Resume template reloaded & synchronized!');
+        toast.success('Resume template reloaded & synchronized!', RESUME_TOAST_OPTIONS);
       }
     }
   };
@@ -3469,15 +3471,15 @@ const AlumniProfile = () => {
                 <div className="resume-editor-toolbar sticky-top shadow-sm d-print-none" style={{ zIndex: 100 }}>
                   {/* Main Title Bar */}
                   <div
-                    className="py-2.5 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2"
+                    className="resume-editor-title-bar py-2 px-3 px-md-4 gap-2"
                     style={{ backgroundColor: '#0f172a', borderBottom: '1px solid #1e293b' }}
                   >
-                    <div className="d-flex align-items-center gap-3">
+                    <div className="resume-editor-heading d-flex align-items-center gap-3">
                       <div className="d-flex align-items-center gap-2 text-white">
                         <i className="bi bi-file-earmark-word-fill text-danger fs-4"></i>
                         <div>
                           <div className="fw-bold fs-6 lh-1">SOP Resume Document Editor</div>
-                          <div className="small text-muted" style={{ fontSize: '0.75rem' }}>{profile?.firstName} {profile?.lastName} • Standard A4</div>
+                          <div className="mt-1 text-light text-opacity-75" style={{ fontSize: '0.75rem' }}>{profile?.firstName} {profile?.lastName} • Standard A4</div>
                         </div>
                       </div>
                       <span className="badge bg-secondary bg-opacity-25 text-light border border-secondary border-opacity-50 fw-normal d-none d-lg-inline-flex align-items-center gap-1">
@@ -3485,7 +3487,7 @@ const AlumniProfile = () => {
                       </span>
                     </div>
 
-                    <div className="d-flex align-items-center gap-2 flex-wrap">
+                    <div className="resume-editor-actions d-flex flex-wrap align-items-center justify-content-xl-end gap-2">
                       {/* Canvas Tone Selector */}
                       <div className="btn-group btn-group-sm me-1" role="group" title="Canvas tone">
                         <button
@@ -3536,14 +3538,6 @@ const AlumniProfile = () => {
 
                       <button
                         type="button"
-                        onClick={() => setShowResumeModal(false)}
-                        className="btn btn-sm btn-outline-secondary text-white border-secondary"
-                      >
-                        <i className="bi bi-x-lg me-2"></i> Close
-                      </button>
-
-                      <button
-                        type="button"
                         onClick={handleSaveResumeDraft}
                         disabled={isSavingResume}
                         className="btn btn-sm btn-success fw-bold shadow-sm d-flex align-items-center gap-1.5 px-3"
@@ -3579,6 +3573,14 @@ const AlumniProfile = () => {
                         <span className="d-inline d-sm-none">PDF</span>
                       </button>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowResumeModal(false)}
+                      className="resume-editor-close btn btn-sm btn-outline-secondary text-white border-secondary text-nowrap"
+                    >
+                      <i className="bi bi-x-lg me-2" aria-hidden="true"></i> Close
+                    </button>
                   </div>
 
                   {/* Microsoft Word-Style Ribbon Toolbar */}

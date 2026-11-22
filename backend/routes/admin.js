@@ -1,5 +1,5 @@
 const { readSpreadsheetBirthday, readSpreadsheetYear, withoutSpreadsheetYear, readGraduationYear } = require('../utils/spreadsheetDates');
-const { pendingVerified, approveRegistration, rejectRegistration } = require('../services/registrationReview');
+const { pendingVerified, approveRegistration, rejectRegistration, describeRegistrations } = require('../services/registrationReview');
 const express = require('express');
 const router = express.Router();
 const analytics = require('../utils/analyticsClient');
@@ -1672,9 +1672,9 @@ router.put('/registry/program/:id', adminAuth, async (req, res) => {
 router.get('/pending-registrations', adminAuth, async (req, res) => {
   try {
     const pendingList = await Alumni.find(pendingVerified)
-      .select('firstName middleName lastName username studentNumber email contactNumber birthday programTaken yearCompleted proofDocumentPath isVerified registrationDate createdAt')
-      .sort({ registrationDate: -1 });
-    res.json(pendingList);
+      .select('firstName middleName lastName username studentNumber email contactNumber birthday programTaken yearCompleted proofDocumentPath isVerified registrationDate createdAt +registrationLink')
+      .sort({ registrationDate: -1 }).lean();
+    res.json(await describeRegistrations(pendingList));
   } catch (err) {
     console.error('Error fetching pending registrations:', err);
     res.status(500).json({ message: 'Error retrieving pending registrations' });
@@ -1685,12 +1685,28 @@ router.get('/pending-registrations', adminAuth, async (req, res) => {
 // @desc    Approve alumni registration, activate account, and link program
 router.post('/approve-registration/:id', adminAuth, async (req, res) => {
   try {
-    const alumni = await Alumni.findById(req.params.id);
+    const { targetId, proofReviewed } = req.body || {};
+    if (targetId && (typeof targetId !== 'string' || !mongoose.isObjectIdOrHexString(targetId))) {
+      return res.status(400).json({ message: 'Choose a valid roster record.' });
+    }
+    const alumni = await Alumni.findById(req.params.id).select('+registrationLink');
     if (!alumni) {
       return res.status(404).json({ message: 'Registration not found' });
     }
 
-    const result = await approveRegistration(alumni, req.user.id);
+    const result = await approveRegistration(alumni, req.user.id, { targetId, proofReviewed });
+    if (result.status === 'review_required') {
+      return res.status(409).json({ message: 'Review the proof and resolve the roster match before approving. Refresh to see the latest candidates.' });
+    }
+    if (result.status === 'match_conflict') {
+      return res.status(409).json({ message: 'The matching record has changed or already has an active email. Check the registry before continuing.' });
+    }
+    if (result.status === 'email_conflict') {
+      return res.status(409).json({ message: 'The verified email is now assigned to another account. Resolve the email conflict before continuing.' });
+    }
+    if (result.status === 'already_linked') {
+      return res.json({ message: 'This registration was already linked to an existing record.' });
+    }
     if (result.status === 'ineligible') {
       return res.status(409).json({ message: 'Only verified applications in the review queue can be approved.' });
     }
@@ -1698,19 +1714,21 @@ router.post('/approve-registration/:id', adminAuth, async (req, res) => {
       return res.json({ message: 'Registration was already approved.', alumni: { _id: alumni._id, approvalStatus: 'approved' } });
     }
 
-    // Dispatch approval email
-    const notification = await sendApprovalEmail(alumni.email, alumni.firstName, alumni.username);
+    const active = result.alumni;
+    const notification = await sendApprovalEmail(active.email, active.firstName, active.username);
 
     await logAdminAction({
       req,
       action: 'APPROVE_REGISTRATION',
       targetType: 'REGISTRATION',
       targetId: alumni._id,
-      details: `Approved registration for ${alumni.firstName} ${alumni.lastName} (${alumni.username}).`
+      details: result.status === 'linked'
+        ? `Linked a verified registration to existing alumni record ${active._id}.`
+        : `Approved registration for ${alumni.firstName} ${alumni.lastName} (${alumni.username}).`
     });
 
     res.json({
-      message: 'Alumni registration approved.',
+      message: result.status === 'linked' ? 'Registration linked to the existing alumni record.' : 'Alumni registration approved.',
       emailDelivery: notification.status,
       alumni: { _id: result.alumni._id, approvalStatus: result.alumni.approvalStatus }
     });
@@ -1763,15 +1781,17 @@ router.post('/bulk-approve', adminAuth, async (req, res) => {
     const validIds = ids.filter(id => typeof id === 'string' && mongoose.isObjectIdOrHexString(id));
     const requestedIds = [...new Set(validIds)];
     const candidates = await Alumni.find({ _id: { $in: requestedIds }, isVerified: true,
-      approvalStatus: { $in: ['pending', 'approved'] } });
+      approvalStatus: { $in: ['pending', 'approved'] } }).select('+registrationLink');
 
     const approvedNames = [];
     let alreadyApproved = 0;
+    let needsReview = 0;
     let failed = 0;
     for (const alumni of candidates) {
       try {
         const result = await approveRegistration(alumni, req.user.id);
         if (result.status === 'already_approved') alreadyApproved++;
+        if (result.status === 'review_required') needsReview++;
         if (result.status !== 'approved') continue;
         approvedNames.push(`${alumni.firstName} ${alumni.lastName}`);
         sendApprovalEmail(alumni.email, alumni.firstName, alumni.username).catch(() => {
@@ -1790,12 +1810,13 @@ router.post('/bulk-approve', adminAuth, async (req, res) => {
       details: `Batch approved ${approvedNames.length} alumni registrations: ${approvedNames.slice(0, 5).join(', ')}${approvedNames.length > 5 ? '...' : ''}`
     });
 
-    const skipped = requestedIds.length - approvedNames.length - alreadyApproved - failed;
+    const skipped = requestedIds.length - approvedNames.length - alreadyApproved - needsReview - failed;
     res.json({
       success: failed === 0,
-      message: `Approved ${approvedNames.length}. Already approved: ${alreadyApproved}. Skipped: ${skipped}. Failed: ${failed}.`,
+      message: `Approved ${approvedNames.length}. Already approved: ${alreadyApproved}. Individual review: ${needsReview}. Skipped: ${skipped}. Failed: ${failed}.`,
       count: approvedNames.length,
       alreadyApproved,
+      needsReview,
       skipped,
       failed
     });

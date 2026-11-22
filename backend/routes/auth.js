@@ -12,6 +12,8 @@ const fs = require('fs');
 const multer = require('multer');
 const { sendOtpEmail, sendPasswordResetEmail } = require('../utils/mailer');
 const { createEmailCode, resendWait } = require('../utils/emailCodes');
+const emailRequestLimit = require('../middleware/emailRequestLimit');
+const { normalizeContactEmail, canRouteEmail, isPlaceholderEmail, EMAIL_FORMAT_MESSAGE, EMAIL_DOMAIN_MESSAGE } = require('../utils/emailAddress');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
@@ -110,7 +112,7 @@ const sanitize = (str) => (str || '').replace(/<[^>]*>/g, '').trim();
 
 // @route   POST /api/auth/register
 // @desc    Register new alumni account with proof of affiliation upload
-router.post('/register', uploadProof.single('proof_document'), async (req, res) => {
+router.post('/register', emailRequestLimit, uploadProof.single('proof_document'), async (req, res) => {
   const cleanupUploadedFile = () => {
     if (req.file && fs.existsSync(req.file.path)) {
       try { fs.unlinkSync(req.file.path); } catch (e) { /* ignore cleanup error */ }
@@ -131,7 +133,7 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
 
     // Sanitize all text inputs to strip HTML/script tags
     const cleanUsername = sanitize(username).toLowerCase();
-    const cleanEmail = sanitize(email).toLowerCase();
+    const cleanEmail = normalizeContactEmail(email);
     const cleanFirstName = sanitize(first_name);
     const cleanLastName = sanitize(last_name);
     const cleanMiddleName = sanitize(middle_name);
@@ -142,9 +144,14 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
     const cleanSemester = sanitize(semester) || '1st Semester';
 
     // Validate required fields
-    if (!cleanUsername || !cleanEmail || !cleanFirstName || !cleanLastName) {
+    if (!cleanUsername || !cleanFirstName || !cleanLastName) {
       cleanupUploadedFile();
-      return res.status(400).json({ message: 'First name, last name, username, and email are required.' });
+      return res.status(400).json({ message: 'First name, last name, and username are required.' });
+    }
+
+    if (!cleanEmail) {
+      cleanupUploadedFile();
+      return res.status(400).json({ message: EMAIL_FORMAT_MESSAGE });
     }
 
     if (!cleanProgram) {
@@ -159,13 +166,6 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       return res.status(400).json({ message: 'This program is no longer in the registration catalog. Select another program or contact the SOP office.' });
     }
     cleanProgram = program.name;
-
-    // Validate email format
-    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-    if (!emailRegex.test(cleanEmail)) {
-      cleanupUploadedFile();
-      return res.status(400).json({ message: 'Invalid email format.' });
-    }
 
     // Validate username format (alphanumeric, dots, underscores, 3-30 chars)
     const usernameRegex = /^[a-zA-Z0-9._]{3,30}$/;
@@ -212,17 +212,29 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
       }
     }
 
+    if (!await canRouteEmail(cleanEmail)) {
+      cleanupUploadedFile();
+      return res.status(400).json({ message: EMAIL_DOMAIN_MESSAGE });
+    }
+
     // Check if user already exists (case-insensitive)
-    let existingAlumni = await Alumni.findOne({ 
+    const emailMatch = new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+    const existingAlumni = await Alumni.findOne({
       $or: [
-        { email: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }, 
+        { email: emailMatch },
+        { approvalStatus: 'pending', 'registrationLink.email': emailMatch },
         { username: new RegExp(`^${cleanUsername.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
       ] 
-    });
+    }).select('+emailVerificationCode');
 
     if (existingAlumni) {
+      if (existingAlumni.approvalStatus === 'linked' ||
+          (existingAlumni.approvalStatus === 'approved' && !emailMatch.test(existingAlumni.email))) {
+        cleanupUploadedFile();
+        return res.status(400).json({ message: 'That username is already taken. Choose a different username to register.' });
+      }
       // 1. Account is already approved
-      if (existingAlumni.isVerified && existingAlumni.approvalStatus === 'approved') {
+      if (existingAlumni.approvalStatus === 'approved') {
         cleanupUploadedFile();
         return res.status(400).json({ 
           message: 'An active, approved account already exists with this email or username. Please sign in.',
@@ -236,6 +248,17 @@ router.post('/register', uploadProof.single('proof_document'), async (req, res) 
         return res.status(400).json({ 
           message: 'An application with this email or username is already under review by the EARIST SOP Administration. Please wait for institutional approval or sign in to check your status.',
           approvalStatus: 'pending'
+        });
+      }
+
+      const remainingSeconds = !existingAlumni.isVerified && existingAlumni.email === cleanEmail
+        ? resendWait(existingAlumni.emailVerificationCode)
+        : 0;
+      if (remainingSeconds) {
+        cleanupUploadedFile();
+        return res.status(429).json({
+          message: `Please wait ${remainingSeconds} second(s) before requesting another verification code.`,
+          retryAfterSeconds: remainingSeconds
         });
       }
 
@@ -513,7 +536,7 @@ router.post('/verify-otp', async (req, res) => {
 
 // @route   POST /api/auth/resend-otp
 // @desc    Resend fresh 6-digit OTP to alumni email (with 60-second flood protection)
-router.post('/resend-otp', async (req, res) => {
+router.post('/resend-otp', emailRequestLimit, async (req, res) => {
   try {
     let { email } = req.body;
     if (!email) {
@@ -591,9 +614,11 @@ router.post('/login', checkLoginRateLimit, async (req, res) => {
 
     // 2. Check if Alumni (match username OR email case-insensitively)
     let alumni = await Alumni.findOne({
+      approvalStatus: { $ne: 'linked' },
       $or: [
         { username: userRegex },
-        { email: userRegex }
+        { email: userRegex },
+        { approvalStatus: 'pending', 'registrationLink.email': userRegex }
       ]
     });
 
@@ -733,10 +758,10 @@ router.post('/change-password', auth, async (req, res) => {
 
 // @route   POST /api/auth/forgot-password
 // @desc    Initiate self-service password reset by dispatching a 6-digit OTP to user's registered email
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', emailRequestLimit, async (req, res) => {
   try {
     const { identifier } = req.body;
-    const cleanId = (identifier || '').trim().toLowerCase();
+    const cleanId = typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';
 
     if (!cleanId) {
       return res.status(400).json({ message: 'Please provide your registered email address or username.' });
@@ -744,16 +769,26 @@ router.post('/forgot-password', async (req, res) => {
 
     // Search alumni by email or username
     const alumni = await Alumni.findOne({
+      approvalStatus: { $ne: 'linked' },
       $or: [
         { email: cleanId },
-        { username: cleanId }
+        { username: cleanId },
+        { approvalStatus: 'pending', 'registrationLink.email': cleanId }
       ]
-    }).select('+passwordResetCode');
+    }).select('+passwordResetCode +registrationLink');
 
     if (!alumni) {
       return res.status(404).json({ 
-        message: 'No account found matching that email or username. Please check your spelling or register.' 
+        message: 'No account found with that email or username. Check your spelling or register if you have never signed in.'
       });
+    }
+
+    if (alumni.registrationLink) {
+      return res.status(409).json({ message: 'Your registration is still under staff review. Wait for the approval email before resetting a password.' });
+    }
+
+    if (isPlaceholderEmail(alumni.email)) {
+      return res.status(409).json({ message: 'This account has no recovery email. Register with your student number and an email you can access so SOP staff can review your record.' });
     }
 
     const remainingSeconds = resendWait(alumni.passwordResetCode);

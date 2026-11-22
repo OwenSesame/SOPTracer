@@ -17,7 +17,8 @@ const Register = () => {
 
   const [otpEmail, setOtpEmail] = useState('');
   const [manualEmail, setManualEmail] = useState('');
-  const [isEditingEmail, setIsEditingEmail] = useState(false);
+  const [isChoosingVerificationEmail, setIsChoosingVerificationEmail] = useState(false);
+  const verificationEmailRef = useRef(null);
   const [otpCode, setOtpCode] = useState('');
   const [devOtp, setDevOtp] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -29,6 +30,8 @@ const Register = () => {
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showStudentNumberHelp, setShowStudentNumberHelp] = useState(false);
+  const studentNumberHelpRef = useRef(null);
 
   const [formData, setFormData] = useState({
     first_name: '',
@@ -46,6 +49,22 @@ const Register = () => {
     semester: '1st Semester',
     privacy_consent: false
   });
+
+  useEffect(() => {
+    if (!showStudentNumberHelp) return;
+    const dismissOnEscape = event => {
+      if (event.key === 'Escape') setShowStudentNumberHelp(false);
+    };
+    const dismissOutside = event => {
+      if (!studentNumberHelpRef.current?.contains(event.target)) setShowStudentNumberHelp(false);
+    };
+    document.addEventListener('keydown', dismissOnEscape);
+    document.addEventListener('pointerdown', dismissOutside);
+    return () => {
+      document.removeEventListener('keydown', dismissOnEscape);
+      document.removeEventListener('pointerdown', dismissOutside);
+    };
+  }, [showStudentNumberHelp]);
 
   // If redirected with ?verify=email or ?resubmit=true or saved in localStorage
   useEffect(() => {
@@ -212,7 +231,7 @@ const Register = () => {
       const effectiveEmail = res.data.email || formData.email;
       setOtpEmail(effectiveEmail);
       setManualEmail(effectiveEmail);
-      setIsEditingEmail(false);
+      setIsChoosingVerificationEmail(false);
       localStorage.setItem('pending_verification_email', effectiveEmail);
       navigate(`?verify=${encodeURIComponent(effectiveEmail)}`, { replace: true });
       setStep('otp');
@@ -487,10 +506,37 @@ const Register = () => {
                     </div>
                   </div>
                   <div className="col-md-6">
-                    <label className="form-label fw-medium small">EARIST Student / Control Number</label>
+                    <div
+                      ref={studentNumberHelpRef}
+                      className="position-relative d-flex align-items-center gap-1 mb-1"
+                      onPointerLeave={event => {
+                        if (event.pointerType === 'mouse' && !event.currentTarget.querySelector(':focus-visible')) {
+                          setShowStudentNumberHelp(false);
+                        }
+                      }}
+                    >
+                      <label className="form-label fw-medium small mb-0" htmlFor="registration-student-number">EARIST Student / Control Number</label>
+                      <button
+                        type="button"
+                        className="registration-help-button"
+                        aria-label="About the student number"
+                        aria-describedby="registration-student-number-help"
+                        onPointerEnter={event => {
+                          if (event.pointerType === 'mouse') setShowStudentNumberHelp(true);
+                        }}
+                        onFocus={() => setShowStudentNumberHelp(true)}
+                        onBlur={() => setShowStudentNumberHelp(false)}
+                        onClick={() => setShowStudentNumberHelp(true)}
+                      >
+                        <i className="bi bi-info-circle" aria-hidden="true"></i>
+                      </button>
+                      <span id="registration-student-number-help" className="registration-help-tooltip" role="tooltip" hidden={!showStudentNumberHelp}>
+                        SOP staff use this number to find your training record during review. Enter N/A if you don’t have it.
+                      </span>
+                    </div>
                     <div className="input-group">
                       <span className="input-group-text text-secondary" style={{ backgroundColor: '#f1f5f9' }}><i className="bi bi-hash"></i></span>
-                      <input type="text" name="student_number" className="form-control" placeholder="e.g., 234-03145M or N/A" required autoComplete="off" value={formData.student_number} onChange={handleChange} />
+                      <input type="text" id="registration-student-number" name="student_number" className="form-control" placeholder="e.g., 234-03145M or N/A" required autoComplete="off" value={formData.student_number} onChange={handleChange} aria-describedby="registration-student-number-help" />
                     </div>
                   </div>
                 </div>
@@ -501,8 +547,8 @@ const Register = () => {
                     <input type="date" name="birthday" className="form-control" required value={formData.birthday} onChange={handleChange} />
                   </div>
                   <div className="col-md-4">
-                    <label className="form-label fw-medium small">Email Address</label>
-                    <input type="email" name="email" className="form-control" placeholder="name@example.com" required autoComplete="off" value={formData.email} onChange={handleChange} />
+                    <label htmlFor="registration-email" className="form-label fw-medium small">Email Address</label>
+                    <input id="registration-email" type="email" name="email" className="form-control" placeholder="name@example.com" required maxLength={254} autoComplete="email" aria-describedby="registration-email-hint" value={formData.email} onChange={handleChange} />
                   </div>
                   <div className="col-md-4">
                     <label className="form-label fw-medium small">Contact Number</label>
@@ -557,10 +603,10 @@ const Register = () => {
                         type={showConfirmPassword ? 'text' : 'password'}
                         name="confirm_password"
                         className={`form-control ${formData.confirm_password
-                            ? formData.password === formData.confirm_password
-                              ? 'is-valid'
-                              : 'is-invalid'
-                            : ''
+                          ? formData.password === formData.confirm_password
+                            ? 'is-valid'
+                            : 'is-invalid'
+                          : ''
                           }`}
                         placeholder="Re-enter your password"
                         autoComplete="new-password"
@@ -823,7 +869,7 @@ const Register = () => {
 
               <h4 className="fw-bold text-dark mb-1">Verify Your Email Address</h4>
 
-              {otpEmail && !isEditingEmail ? (
+              {otpEmail && !isChoosingVerificationEmail ? (
                 <div className="mb-4">
                   <p className="text-muted small mb-2">
                     Enter the 6-digit verification code for:
@@ -834,10 +880,10 @@ const Register = () => {
                     <button
                       type="button"
                       className="btn btn-sm btn-link text-muted p-0 ms-1 text-decoration-none"
-                      title="Change email"
+                      aria-label="Use a different registered email"
                       onClick={() => {
                         setManualEmail(otpEmail);
-                        setIsEditingEmail(true);
+                        setIsChoosingVerificationEmail(true);
                       }}
                     >
                       <i className="bi bi-pencil-square"></i>
@@ -846,12 +892,17 @@ const Register = () => {
                 </div>
               ) : (
                 <div className="mb-4 text-start" style={{ maxWidth: '360px', margin: '0 auto' }}>
-                  <label className="form-label small fw-semibold text-muted mb-1">
-                    <i className="bi bi-envelope me-2"></i> Registered Email Address:
+                  <label htmlFor="verification-email" className="form-label small fw-semibold text-muted mb-1">
+                    <i className="bi bi-envelope me-2"></i> Registered email address
                   </label>
                   <div className="input-group">
                     <input
+                      id="verification-email"
+                      ref={verificationEmailRef}
                       type="email"
+                      required
+                      maxLength={254}
+                      autoComplete="email"
                       className="form-control form-control-sm"
                       placeholder="name@example.com"
                       value={manualEmail}
@@ -862,19 +913,24 @@ const Register = () => {
                       className="btn btn-sm btn-outline-danger"
                       disabled={!manualEmail.trim()}
                       onClick={() => {
+                        if (!verificationEmailRef.current.reportValidity()) return;
                         const clean = manualEmail.trim().toLowerCase();
                         setOtpEmail(clean);
-                        setIsEditingEmail(false);
+                        setIsChoosingVerificationEmail(false);
+                        setOtpCode('');
+                        setDevOtp('');
+                        setError('');
+                        setInfoMessage('');
+                        setResendCooldown(0);
                         localStorage.setItem('pending_verification_email', clean);
                         navigate(`?verify=${encodeURIComponent(clean)}`, { replace: true });
-                        toast.success(`Verification email updated to ${clean}`);
                       }}
                     >
-                      Confirm
+                      Use address
                     </button>
                   </div>
                   <div className="form-text small text-muted">
-                    Enter the email you registered with to verify or resend your code.
+                    Use the email already on your application. To correct a typo on the application, choose Edit Details and submit the form again.
                   </div>
                 </div>
               )}
