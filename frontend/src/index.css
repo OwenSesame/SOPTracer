@@ -1124,13 +1124,13 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
   }
 }
 
-/* ML Defense & Diagnostics Bento Card Styles */
+/* ML Analytics & Diagnostics Bento Card Styles */
 .impact-hero-card {
   background: linear-gradient(135deg, #0b1120 0%, #0f172a 60%, #1e293b 100%);
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.defense-metric-tile {
+.analytics-metric-tile {
   background: rgba(255, 255, 255, 0.035);
   backdrop-filter: blur(10px);
   transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
@@ -1138,7 +1138,7 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
   cursor: default;
 }
 
-.defense-metric-tile:hover {
+.analytics-metric-tile:hover {
   background: rgba(255, 255, 255, 0.075);
   transform: translateY(-2px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -1154,7 +1154,7 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
   margin-top: 0 !important;
 }
 
-.defense-metric-tile:hover .tile-hover-reveal {
+.analytics-metric-tile:hover .tile-hover-reveal {
   opacity: 1;
   max-height: 36px;
   margin-top: 0.4rem !important;
@@ -1162,7 +1162,7 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
 }
 
 /* Subtle feature weight pill */
-.defense-weight-pill {
+.analytics-weight-pill {
   background: rgba(30, 41, 59, 0.7);
   border: 1px solid rgba(148, 163, 184, 0.2);
   color: #94a3b8;
@@ -1170,7 +1170,7 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
   transition: all 0.2s ease;
 }
 
-.defense-weight-pill:hover {
+.analytics-weight-pill:hover {
   background: rgba(30, 41, 59, 0.95);
   border-color: rgba(148, 163, 184, 0.4);
   color: #f1f5f9;
@@ -1302,8 +1302,8 @@ h2 { font-size: clamp(2rem, 4vw, 3rem); }
     width: 100% !important;
   }
 
-  /* ML Diagnostics & Defense Inspector on Mobile */
-  .defense-metric-tile {
+  /* ML Diagnostics & Analytics Inspector on Mobile */
+  .analytics-metric-tile {
     padding: 0.85rem 1rem !important;
   }
   /* On touch screens without hover, keep metadata visible and legible */

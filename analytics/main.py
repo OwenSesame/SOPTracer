@@ -458,7 +458,7 @@ def score_program(metrics: ProgramMetrics, scoring_state):
         fast_pct = tracer.get("fast_pct", 0.0)
         w6_pct = tracer.get("w6_pct", 0.0)
 
-    # 2. Multi-Criteria Pillar Breakdown (Mathematical Proof for Thesis Defense)
+    # 2. Multi-Criteria Pillar Breakdown (Institutional Analytical Evaluation)
     # Explains the mathematical contribution of each variable to the final MCPII score
     p_emp = round(w1 * e * 100, 1)
     p_align = round(w2 * a * 100, 1)
