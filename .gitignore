@@ -48,6 +48,7 @@ SOP-Alumni.zip
 # AI Agent Configs / Skills (keep local, do not push to GitHub)
 .agents/
 .claude/
+AGENTS.md
 backend/uploads/*
 !backend/uploads/default-banner.png
 
