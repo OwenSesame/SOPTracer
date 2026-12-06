@@ -1,9 +1,8 @@
 import ProgramImpactEvidence, { ProgramImpactCohortBadge } from '../components/dashboard/ProgramImpactEvidence';
-import CareerPathwaySummary from '../components/alumni/CareerPathwaySummary';
 import { Link, useNavigate } from 'react-router-dom';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import axios from 'axios';
-import { toast, Toaster } from 'react-hot-toast';
+import { toast } from 'react-hot-toast';
 import { API_BASE_URL, resolveFileUrl } from '../utils/api';
 import useProgramCatalog from '../utils/useProgramCatalog';
 
@@ -39,27 +38,8 @@ const AlumniProfile = () => {
 
   const [activeTab, setActiveTab] = useState('profile');
   const [leaderboard, setLeaderboard] = useState([]);
-  const [compareProgA, setCompareProgA] = useState('');
-  const [compareProgB, setCompareProgB] = useState('');
   const [mlError, setMlError] = useState(false);
 
-  // AI Semantic Skill-Gap & Career Match States (SentenceTransformers all-MiniLM-L6-v2)
-  const [careerBenchmarks, setCareerBenchmarks] = useState([]);
-  const [selectedTargetRole, setSelectedTargetRole] = useState('');
-  const [careerMatchData, setCareerMatchData] = useState(null);
-  const featuredPathway = careerMatchData?.featured_pathway;
-  const alternativePathways = (careerMatchData?.alternative_pathways || [])
-    .filter(role => role.id !== featuredPathway?.role.id);
-  const [careerMatchLoading, setCareerMatchLoading] = useState(false);
-  const [careerBenchmarksLoading, setCareerBenchmarksLoading] = useState(false);
-  const [careerError, setCareerError] = useState('');
-  const careerRequest = useRef(null);
-  const lastCareerRequest = useRef([]);
-  const [careerCustomQuery, setCareerCustomQuery] = useState('');
-  const hasCareerProfile = programs.some(program => program.isCompleted !== false && hasProgramName(program.programTaken)) ||
-    (!programs.length && profile?.userType !== 'present_taker' && hasProgramName(profile?.programTaken));
-  const [showTechDetails, setShowTechDetails] = useState(false);
-  const [expandedSkillIdx, setExpandedSkillIdx] = useState(null);
   const [showCsopModal, setShowCsopModal] = useState(false);
   const [showTesdaGuideModal, setShowTesdaGuideModal] = useState(false);
 
@@ -79,24 +59,10 @@ const AlumniProfile = () => {
   const [selectedFontSize, setSelectedFontSize] = useState('11pt');
   const [selectedHeading, setSelectedHeading] = useState('p');
   const [textColor, setTextColor] = useState('#000000');
-  const [highlightColor, setHighlightColor] = useState('transparent');
   const [showColorPalette, setShowColorPalette] = useState(false);
   const [showHighlightPalette, setShowHighlightPalette] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [isSavingResume, setIsSavingResume] = useState(false);
-
-  const resumeSkills = (careerMatchData?.acquired_competencies || [])
-    .filter(skill => ['curriculum', 'reported'].includes(skill.evidence_source));
-
-  const handleExportSkillsToResume = async () => {
-    try {
-      await navigator.clipboard.writeText(resumeSkills.map(skill => `• ${skill.competency}`).join('\n'));
-      toast.success('Skills copied. Review them before adding them to your resume.');
-      setShowResumeModal(true);
-    } catch {
-      toast.error('Could not copy skills to the clipboard.');
-    }
-  };
 
   const executeEditorCommand = (command, value = null) => {
     document.execCommand(command, false, value);
@@ -268,9 +234,9 @@ const AlumniProfile = () => {
       <div class="resume-entry mb-2" style="page-break-inside: avoid;">
         <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 1.05rem;">
           <span>Role / Job Title</span>
-          <span style="font-weight: 500; color: #475569;">Year — Present</span>
+          <span style="font-weight: 500; color: #475569;">Year â€” Present</span>
         </div>
-        <div style="font-style: italic; color: #334155; margin-bottom: 3px;">Company Name • Industry Sector</div>
+        <div style="font-style: italic; color: #334155; margin-bottom: 3px;">Company Name â€¢ Industry Sector</div>
         <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
           <li>Delivered core project deliverables meeting exact client specifications and quality benchmarks.</li>
           <li>Applied technical troubleshooting protocols to streamline team workflows.</li>
@@ -314,10 +280,10 @@ const AlumniProfile = () => {
         <div class="resume-entry mb-2" style="page-break-inside: avoid;">
           <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 1.05rem;">
             <span>${item.jobTitle || 'Role / Position'}</span>
-            <span style="font-weight: 500; color: #475569;">${item.startDate ? new Date(item.startDate).getFullYear() : '2022'} — ${item.isCurrent ? 'Present' : (item.endDate ? new Date(item.endDate).getFullYear() : 'Present')}</span>
+            <span style="font-weight: 500; color: #475569;">${item.startDate ? new Date(item.startDate).getFullYear() : '2022'} â€” ${item.isCurrent ? 'Present' : (item.endDate ? new Date(item.endDate).getFullYear() : 'Present')}</span>
           </div>
           <div style="font-style: italic; color: #334155; margin-bottom: 3px;">
-            ${item.companyName || 'Employer / Company'} • ${item.employmentForm || 'Private Sector'} (${item.employmentType || 'Regular'})
+            ${item.companyName || 'Employer / Company'} â€¢ ${item.employmentForm || 'Private Sector'} (${item.employmentType || 'Regular'})
           </div>
           <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
             <li>Maintained high operational standards, field alignment, and task accuracy.</li>
@@ -329,10 +295,10 @@ const AlumniProfile = () => {
         <div class="resume-entry mb-2" style="page-break-inside: avoid;">
           <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 1.05rem;">
             <span>Vocational Trainee / Apprentice</span>
-            <span style="font-weight: 500; color: #475569;">2023 — Present</span>
+            <span style="font-weight: 500; color: #475569;">2023 â€” Present</span>
           </div>
           <div style="font-style: italic; color: #334155; margin-bottom: 3px;">
-            Industry Practice & Hands-On Apprenticeship • EARIST SOP
+            Industry Practice & Hands-On Apprenticeship â€¢ EARIST SOP
           </div>
           <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
             <li>Applied technical competencies and industry compliance protocols in workplace environment.</li>
@@ -476,7 +442,7 @@ const AlumniProfile = () => {
         });
       });
       return doc.body.innerHTML;
-    } catch (e) {
+    } catch {
       return '';
     }
   };
@@ -594,10 +560,10 @@ const AlumniProfile = () => {
 
   const formatSalary = (code) => {
     switch (code) {
-      case 'under_10k': return 'Under ₱10,000';
-      case '10k_20k': return '₱10,000 - ₱20,000';
-      case '20k_35k': return '₱20,000 - ₱35,000';
-      case 'above_35k': return 'Above ₱35,000';
+      case 'under_10k': return 'Under â‚±10,000';
+      case '10k_20k': return 'â‚±10,000 - â‚±20,000';
+      case '20k_35k': return 'â‚±20,000 - â‚±35,000';
+      case 'above_35k': return 'Above â‚±35,000';
       default: return code || 'N/A';
     }
   };
@@ -683,8 +649,6 @@ const AlumniProfile = () => {
 
         const lbData = Array.isArray(impactRes.data) ? impactRes.data : [];
         setLeaderboard(lbData);
-        if (lbData.length > 0) setCompareProgA(prev => prev || lbData[0].program_name);
-        if (lbData.length > 1) setCompareProgB(prev => prev || lbData[1].program_name);
       } catch (err) {
         console.error("Leaderboard fetch error", err);
         setMlError(true);
@@ -696,69 +660,6 @@ const AlumniProfile = () => {
     fetchAnalytics();
     fetchLeaderboard();
   }, []);
-
-  const fetchCareerMatch = useCallback(async (targetId = null, customTitle = null) => {
-    careerRequest.current?.abort();
-    const controller = new AbortController();
-    careerRequest.current = controller;
-    lastCareerRequest.current = [targetId, customTitle];
-    setCareerError('');
-    try {
-      setCareerMatchLoading(true);
-      const token = localStorage.getItem('token');
-      const payload = {};
-      if (customTitle) {
-        payload.target_career_title = customTitle;
-      } else if (targetId) {
-        payload.target_career_id = targetId;
-      }
-
-      const res = await axios.post(`${API_BASE_URL}/api/alumni/career-match`, payload, {
-        headers: { Authorization: `Bearer ${token}` }, signal: controller.signal
-      });
-      if (controller.signal.aborted) return;
-      if (res.data) {
-        setCareerMatchData(res.data);
-        setSelectedTargetRole(res.data.target_role?.id || '');
-      }
-    } catch (err) {
-      if (!controller.signal.aborted) setCareerError('match');
-    } finally {
-      if (!controller.signal.aborted) setCareerMatchLoading(false);
-    }
-  }, []);
-
-  const fetchCareerBenchmarks = useCallback(async (signal) => {
-    setCareerError('');
-    setCareerBenchmarksLoading(true);
-    try {
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/api/alumni/career-benchmarks`, {
-        headers: { Authorization: `Bearer ${token}` }, signal
-      });
-      if (signal.aborted) return;
-      if (!res.data?.benchmarks?.length) throw new Error('No career benchmarks returned');
-      setCareerBenchmarks(res.data.benchmarks);
-      await fetchCareerMatch();
-    } catch (err) {
-      if (!signal.aborted) setCareerError('benchmarks');
-    } finally {
-      if (!signal.aborted) setCareerBenchmarksLoading(false);
-    }
-  }, [fetchCareerMatch]);
-
-  const [careerRevision, setCareerRevision] = useState(0);
-  useEffect(() => {
-    if (activeTab !== 'skills' || loading || profileError || !hasCareerProfile) return;
-    const controller = new AbortController();
-    setCareerMatchData(null);
-    setCareerMatchLoading(false);
-    fetchCareerBenchmarks(controller.signal);
-    return () => {
-      controller.abort();
-      careerRequest.current?.abort();
-    };
-  }, [activeTab, loading, profileError, hasCareerProfile, programs, careerRevision, fetchCareerBenchmarks]);
 
   const handleLogout = () => {
     localStorage.clear();
@@ -781,7 +682,7 @@ const AlumniProfile = () => {
       });
       setProfile(res.data);
       toast.success('Profile picture updated successfully!');
-    } catch (err) {
+    } catch {
       toast.error('Error uploading profile picture');
     }
   };
@@ -838,7 +739,7 @@ const AlumniProfile = () => {
       setProfile(res.data);
       setShowTestModal(false);
       toast.success('Testimonial saved successfully!');
-    } catch (err) {
+    } catch {
       toast.error('Error updating testimonial');
     }
   };
@@ -987,7 +888,7 @@ const AlumniProfile = () => {
       setPrograms(prev => prev.filter(p => p._id !== id));
       setCareerMatchData(null);
       toast.success('Program record removed');
-    } catch (err) {
+    } catch {
       toast.error('Error deleting program');
       return; // Don't refresh analytics if the delete itself failed
     }
@@ -1104,7 +1005,7 @@ const AlumniProfile = () => {
   if (profileError) {
     return <main className="container py-5">
       <section className="alert alert-warning" role="alert">
-        <h1 className="h5">Your alumni profile couldn’t load</h1>
+        <h1 className="h5">Your alumni profile couldnâ€™t load</h1>
         <p>Check your connection and try again.</p>
         <button type="button" className="btn btn-outline-dark btn-sm" onClick={() => setProfileRevision(value => value + 1)}>Retry profile</button>
       </section>
@@ -1144,17 +1045,6 @@ const AlumniProfile = () => {
               <i className="bi bi-person-badge me-1 me-sm-2"></i>
               <span className="d-none d-sm-inline">My Profile</span>
               <span className="d-inline d-sm-none">Profile</span>
-            </button>
-            <button
-              className={`btn btn-sm rounded-pill fw-bold px-2.5 px-sm-4 py-2 ${activeTab === 'skills' ? 'btn-nav-dark-red shadow' : 'btn-light text-muted border-0'}`}
-              onClick={() => {
-                setActiveTab('skills');
-              }}
-              style={{ whiteSpace: 'nowrap' }}
-            >
-              <i className="bi bi-compass-fill me-1 me-sm-2 text-warning"></i>
-              <span className="d-none d-sm-inline">AI Career Navigator</span>
-              <span className="d-inline d-sm-none">Navigator</span>
             </button>
             <button
               className={`btn btn-sm rounded-pill fw-bold px-2.5 px-sm-4 py-2 ${activeTab === 'leaderboard' ? 'btn-nav-dark-red shadow' : 'btn-light text-muted border-0'}`}
@@ -1344,7 +1234,7 @@ const AlumniProfile = () => {
                     {analyticsLoading ? (
                       <div className="text-center py-4 border border-dashed rounded-3" style={{ backgroundColor: '#f8fafc' }}>
                         <div className="spinner-border spinner-border-sm text-danger mb-2" role="status"></div>
-                        <div className="small text-muted fw-medium">Generating career suggestions…</div>
+                        <div className="small text-muted fw-medium">Generating career suggestionsâ€¦</div>
                       </div>
                     ) : analytics && analytics.recommendations && analytics.recommendations.length > 0 ? (
                       <>
@@ -1360,18 +1250,6 @@ const AlumniProfile = () => {
                             </div>
                           </div>
                         ))}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveTab('skills');
-                          }}
-                          className="btn btn-sm btn-outline-danger w-100 rounded-pill fw-bold py-1.5 mt-2 d-flex align-items-center justify-content-center gap-1.5 shadow-xs"
-                          style={{ fontSize: '0.78rem' }}
-                        >
-                          <i className="bi bi-compass text-danger"></i>
-                          <span>Inspect Detailed Skill Gap Matrix</span>
-                          <i className="bi bi-arrow-right"></i>
-                        </button>
                       </>
                     ) : mlError || analytics?.scoreSource === 'unavailable' ? (
                       <div className="text-center py-3 text-danger small border border-danger border-dashed rounded-3 bg-danger bg-opacity-10">
@@ -1536,7 +1414,7 @@ const AlumniProfile = () => {
                               </td>
                               <td>
                                 <strong className="text-secondary small">
-                                  {hist.startDate ? hist.startDate : '—'} &rarr; {hist.isCurrent ? <span className="text-success">Present</span> : (hist.endDate || '—')}
+                                  {hist.startDate ? hist.startDate : 'â€”'} &rarr; {hist.isCurrent ? <span className="text-success">Present</span> : (hist.endDate || 'â€”')}
                                 </strong>
                               </td>
                               <td>
@@ -1588,7 +1466,7 @@ const AlumniProfile = () => {
                           <div className="d-flex justify-content-between align-items-center pt-2 border-top mt-1">
                             <span className="small text-muted" style={{ fontSize: '0.78rem' }}>
                               <i className="bi bi-calendar3 me-2"></i>
-                              {hist.startDate ? hist.startDate : '—'} &rarr; {hist.isCurrent ? <span className="text-success fw-bold">Present</span> : (hist.endDate || '—')}
+                              {hist.startDate ? hist.startDate : 'â€”'} &rarr; {hist.isCurrent ? <span className="text-success fw-bold">Present</span> : (hist.endDate || 'â€”')}
                             </span>
                             <div className="d-flex gap-2">
                               <button onClick={() => handleOpenEditHistory(hist)} className="btn btn-outline-primary btn-sm py-1 px-2.5 rounded-pill" style={{ fontSize: '0.78rem' }}>
@@ -1696,7 +1574,7 @@ const AlumniProfile = () => {
                                           <div className="mt-2 pt-2 border-top border-dashed">
                                             <span className="badge bg-secondary bg-opacity-10 text-secondary border d-inline-flex align-items-center gap-1 px-2 py-1">
                                               <i className="bi bi-shield-check text-success"></i>
-                                              Calculation · {rec.source}
+                                              Calculation Â· {rec.source}
                                             </span>
                                           </div>
                                         )}
@@ -1709,12 +1587,9 @@ const AlumniProfile = () => {
                           ) : (
                             <div>
                               <h5 className="fw-bold text-dark mb-2">Plan your next step</h5>
-                              <p className="small text-secondary mb-3">
+                              <p className="small text-secondary mb-0">
                                 Explore roles that fit your training and get practical suggestions for building and showing your skills.
                               </p>
-                              <button type="button" className="btn btn-sm btn-outline-danger fw-semibold" onClick={() => setActiveTab('skills')}>
-                                <i className="bi bi-compass me-2" aria-hidden="true"></i>Open Career Navigator
-                              </button>
                             </div>
                           )}
                         </div>
@@ -1731,728 +1606,6 @@ const AlumniProfile = () => {
               )}
             </div>
           </div>
-        )}
-
-        {activeTab === 'skills' && (
-          !hasCareerProfile || careerMatchData?.status === 'insufficient_profile' ? (
-            <section className="card glass-card animate-fade-up shadow-sm border-0 p-4 bg-white">
-              <h4 className="fw-bold text-dark mb-2"><i className="bi bi-compass text-danger me-2" aria-hidden="true"></i>Career Alignment &amp; Skill Guide</h4>
-              <p className="text-secondary mb-3">Add a completed program to see career matches.</p>
-              <div>
-                <button type="button" className="btn btn-primary btn-sm fw-semibold rounded-3 px-3" onClick={() => {
-                  setActiveTab('profile');
-                  setShowProgModal(true);
-                }}>Add program</button>
-              </div>
-            </section>
-          ) : careerBenchmarksLoading || careerError === 'benchmarks' ? (
-            <section className="card glass-card shadow-sm p-4 bg-white">
-              <h4 className="fw-bold text-dark">Career Alignment &amp; Skill Guide</h4>
-              {careerBenchmarksLoading ? <p role="status" className="mb-0">Loading career pathways…</p> : (
-                <div role="alert">
-                  <p>The career pathways couldn’t load.</p>
-                  <button type="button" className="btn btn-outline-dark btn-sm" onClick={() => setCareerRevision(value => value + 1)}>Retry career pathways</button>
-                </div>
-              )}
-            </section>
-          ) : (
-            <div className="animate-fade-up">
-              {/* Clean Career Selector Hero Card */}
-              <div className="card shadow-sm border-0 p-4 mb-4 bg-white" style={{ borderRadius: '16px', border: '1px solid #e2e8f0' }}>
-                <div className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-3">
-                  <div>
-                    <h4 className="fw-bold text-dark m-0 d-flex align-items-center gap-2">
-                      <i className="bi bi-compass text-danger"></i>
-                      Career Alignment &amp; Skill Guide
-                    </h4>
-                    <p className="text-muted small mb-0 mt-1" style={{ maxWidth: '640px', lineHeight: '1.5' }}>
-                      Compare your completed training with industry trade requirements, review acquired skills, and discover practical ways to expand your qualifications.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary btn-sm px-3 py-1.5 rounded-2 d-inline-flex align-items-center gap-1.5 shadow-xs"
-                    onClick={() => fetchCareerMatch(selectedTargetRole)}
-                    disabled={careerMatchLoading}
-                    style={{ fontSize: '0.82rem', whiteSpace: 'nowrap' }}
-                  >
-                    <i className={`bi bi-arrow-clockwise ${careerMatchLoading ? 'spin' : ''}`}></i>
-                    <span>{careerMatchLoading ? 'Checking...' : 'Refresh Match'}</span>
-                  </button>
-                </div>
-
-                {/* Your Training Profile & Aligned Pathways Quick Bar */}
-                <div className="p-3 mb-3 rounded-3" style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                  <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                    <div className="d-flex align-items-center flex-wrap gap-2">
-                      <i className="bi bi-mortarboard-fill text-danger fs-5"></i>
-                      <span className="small fw-bold text-dark">Completed training used</span>
-                      {(careerMatchData?.user_programs || []).map(name => (
-                        <span key={name} className="badge bg-white text-dark border px-2.5 py-1 rounded-pill small fw-semibold">{name}</span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {featuredPathway && (
-                    <CareerPathwaySummary
-                      pathway={featuredPathway}
-                      isSelected={selectedTargetRole === featuredPathway.role.id}
-                      onSelect={() => {
-                        setCareerCustomQuery('');
-                        fetchCareerMatch(featuredPathway.role.id);
-                      }}
-                    />
-                  )}
-
-                  {[
-                    ['Direct Curricular Match', 'Direct curriculum matches'],
-                    ['Allied Transferable', 'Explore related careers']
-                  ].map(([type, label]) => {
-                    const matches = (careerMatchData?.recommended_aligned_careers || [])
-                      .filter(role => role.match_type === type && role.id !== featuredPathway?.role.id);
-                    if (!matches.length) return null;
-                    return (
-                      <div key={type} className="d-flex flex-wrap align-items-center gap-2 py-2 border-top">
-                        <span className="small fw-bold text-secondary">{label}</span>
-                        <div className="d-flex flex-wrap gap-2">
-                          {matches.map(role => (
-                            <button
-                              key={role.id}
-                              type="button"
-                              className={`btn btn-sm rounded-pill fw-semibold d-inline-flex align-items-center gap-2 ${selectedTargetRole === role.id ? 'btn-danger' : 'btn-outline-danger'}`}
-                              aria-pressed={selectedTargetRole === role.id}
-                              onClick={() => {
-                                setCareerCustomQuery('');
-                                fetchCareerMatch(role.id);
-                              }}
-                            >
-                              <span>{role.title}</span>
-                              <span className="small">{role.match_score} pts</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Career Track Selector & Search Input */}
-                <div className="row g-2.5 align-items-center pt-3 border-top" style={{ borderColor: '#f1f5f9' }}>
-                  <div className="col-lg-6 col-12">
-                    <label htmlFor="career-track" className="text-dark small fw-semibold mb-1 d-block">Select career track</label>
-                    <select
-                      id="career-track"
-                      className="form-select form-select-sm text-dark bg-white"
-                      value={selectedTargetRole}
-                      onChange={(e) => {
-                        setSelectedTargetRole(e.target.value);
-                        setCareerCustomQuery('');
-                        fetchCareerMatch(e.target.value);
-                      }}
-                      style={{ border: '1.5px solid #cbd5e1', borderRadius: '8px', fontSize: '0.86rem', padding: '0.45rem 0.75rem' }}
-                    >
-                      <option value="" disabled>Choose a career track</option>
-                      {careerBenchmarks.map(b => (
-                        <option key={b.id} value={b.id}>
-                          {b.title} ({b.category})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="col-lg-6 col-12">
-                    <label htmlFor="career-search" className="text-dark small fw-semibold mb-1 d-block">Search for a job title</label>
-                    <div className="input-group input-group-sm">
-                      <input
-                        id="career-search"
-                        type="text"
-                        list="sop-career-job-datalist"
-                        className="form-control"
-                        placeholder="e.g. Pastry Sous Chef, Bookkeeper, Welder, EMT..."
-                        value={careerCustomQuery}
-                        onChange={(e) => setCareerCustomQuery(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && careerCustomQuery.trim()) {
-                            fetchCareerMatch(null, careerCustomQuery.trim());
-                          }
-                        }}
-                        style={{ border: '1.5px solid #cbd5e1', borderRadius: '8px 0 0 8px', fontSize: '0.86rem' }}
-                      />
-                      <datalist id="sop-career-job-datalist">
-                        {Array.from(new Set(careerBenchmarks.flatMap((b) => b.aligned_jobs || []))).map((job) => (
-                          <option key={job} value={job} />
-                        ))}
-                      </datalist>
-                      <button
-                        className="btn btn-dark px-3 fw-semibold"
-                        type="button"
-                        disabled={careerMatchLoading || !careerCustomQuery.trim()}
-                        onClick={() => fetchCareerMatch(null, careerCustomQuery.trim())}
-                        style={{ borderRadius: '0 8px 8px 0', backgroundColor: '#7f1d1d', borderColor: '#7f1d1d' }}
-                      >
-                        <i className="bi bi-search me-1"></i> Search
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Loading State */}
-              {careerMatchLoading ? (
-                <div className="card shadow-sm border-0 p-5 text-center bg-white mb-4" style={{ borderRadius: '16px', border: '1px solid #e2e8f0' }}>
-                  <div className="spinner-border text-danger mb-3" role="status"></div>
-                  <h6 className="fw-bold text-dark mb-1">Checking Skill Alignment...</h6>
-                  <p className="text-muted small mb-0">Comparing your course training with industry requirements.</p>
-                </div>
-              ) : careerError === 'match' ? (
-                <div role="alert" className="alert alert-warning">
-                  <p>The career match couldn’t load.</p>
-                  <button type="button" className="btn btn-outline-dark btn-sm" onClick={() => fetchCareerMatch(...lastCareerRequest.current)}>Retry career match</button>
-                </div>
-              ) : careerMatchData?.status === 'no_matching_careers' ? (
-                <section className="card shadow-sm border-0 p-4 bg-white" role="status">
-                  <h5 className="fw-bold text-dark mb-2">No matching careers found</h5>
-                  <p className="text-secondary mb-0">Choose a career track or search for a job title to see the skills it requires.</p>
-                </section>
-              ) : careerMatchData ? (
-                <>
-                  {/* Metric Cards Row */}
-                  <div className="row g-3 mb-4">
-                    {/* Card 1: Match Score */}
-                    <div className="col-lg-4 col-12">
-                      <div className="card shadow-sm border-0 p-4 h-100 bg-white" style={{ borderRadius: '16px', border: '1px solid #e2e8f0' }}>
-                        <div className="text-uppercase text-muted fw-bold small mb-2" style={{ fontSize: '0.72rem', letterSpacing: '0.04em' }}>
-                          Course-to-Career Match
-                        </div>
-                        {careerMatchData.match_percentage > 0 && (
-                          <>
-                            <div className="d-flex align-items-baseline gap-2 mb-2">
-                              <span className="display-5 fw-bold" style={{ color: careerMatchData.badge_color || '#15803d', lineHeight: 1 }}>
-                                {careerMatchData.match_percentage} pts
-                              </span>
-                              <span className="text-muted small fw-medium">Rule-based alignment</span>
-                            </div>
-                            <div className="progress mb-3" style={{ height: '7px', backgroundColor: '#f1f5f9', borderRadius: '4px' }}>
-                              <div
-                                className="progress-bar"
-                                role="progressbar"
-                                aria-label="Rule-based career alignment score"
-                                aria-valuenow={careerMatchData.match_percentage}
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                                style={{
-                                  width: `${careerMatchData.match_percentage}%`,
-                                  backgroundColor: careerMatchData.badge_color || '#15803d',
-                                  borderRadius: '4px'
-                                }}
-                              ></div>
-                            </div>
-                          </>
-                        )}
-                        <div className="mt-auto">
-                          <div className="fw-semibold small" style={{ color: careerMatchData.badge_color || '#15803d' }}>
-                            {careerMatchData.tier_badge}
-                          </div>
-                          <p className="small text-secondary mt-1 mb-0" style={{ lineHeight: '1.45', fontSize: '0.82rem' }}>
-                            {careerMatchData.alignment_tier}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Card 2: Competency Ratio */}
-                    <div className="col-lg-4 col-12">
-                      <div className="card shadow-sm border-0 p-4 h-100 bg-white" style={{ borderRadius: '16px', border: '1px solid #e2e8f0' }}>
-                        <div className="text-uppercase text-muted fw-bold small mb-2" style={{ fontSize: '0.72rem', letterSpacing: '0.04em' }}>
-                          Core Competencies
-                        </div>
-                        <div className="d-flex align-items-baseline gap-2 mb-2">
-                          <span className="display-5 fw-bold text-dark" style={{ lineHeight: 1 }}>
-                            {careerMatchData.acquired_count}
-                          </span>
-                          <span className="fs-5 text-muted">/ {careerMatchData.total_competencies}</span>
-                          <span className="text-muted small ms-1">With matching evidence</span>
-                        </div>
-                        <div className="d-flex gap-1.5 mb-3">
-                          {Array.from({ length: careerMatchData.total_competencies || 6 }).map((_, i) => (
-                            <div
-                              key={i}
-                              style={{
-                                height: '7px',
-                                flex: 1,
-                                borderRadius: '4px',
-                                backgroundColor: i < careerMatchData.acquired_count ? '#15803d' : '#e2e8f0'
-                              }}
-                            ></div>
-                          ))}
-                        </div>
-                        <div className="mt-auto">
-                          <div className="d-flex justify-content-between small">
-                            <span className="d-inline-flex align-items-center gap-1 text-success fw-bold">
-                              <i className="bi bi-check-circle-fill"></i> {careerMatchData.acquired_count} Matched
-                            </span>
-                            <span className="d-inline-flex align-items-center gap-1 text-secondary fw-semibold">
-                              <i className="bi bi-circle"></i> {careerMatchData.skill_gaps?.length || 0} To Practice
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Card 3: Target Role Details */}
-                    <div className="col-lg-4 col-12">
-                      <div className="card shadow-sm border-0 p-4 h-100 bg-white" style={{ borderRadius: '16px', border: '1px solid #e2e8f0' }}>
-                        <div className="text-uppercase text-muted fw-bold small mb-2" style={{ fontSize: '0.72rem', letterSpacing: '0.04em' }}>
-                          Active Career Track
-                        </div>
-                        <h5 className="fw-bold text-dark mb-1">{careerMatchData.target_role?.title}</h5>
-                        <div className="small text-muted mb-2">{careerMatchData.target_role?.category}</div>
-                        <div className="d-flex flex-wrap gap-1.5 mb-2.5">
-                          {careerMatchData.target_role?.psoc_code && (
-                            <span className="badge bg-light text-dark border rounded-1 px-2 py-0.5" style={{ fontSize: '0.68rem' }}>
-                              <i className="bi bi-shield-check text-success me-1"></i>{careerMatchData.target_role.psoc_code}
-                            </span>
-                          )}
-                        </div>
-                        <div className="p-2.5 rounded-3 mb-2" style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                          <div className="text-muted text-uppercase fw-bold mb-0.5" style={{ fontSize: '0.66rem' }}>Corresponding EARIST Credential</div>
-                          <div className="small fw-semibold text-dark d-flex align-items-center gap-1.5">
-                            <i className="bi bi-patch-check-fill text-danger fs-6"></i>
-                            <span>{careerMatchData.target_role?.sop_credential || 'EARIST Certificate of Training'}</span>
-                          </div>
-                        </div>
-                        <div className="small text-secondary mb-2">
-                          Suggested TESDA qualification · <strong className="text-dark">
-                            {careerMatchData.qualification_guidance?.suggestion || 'Qualification not specified'}
-                          </strong>
-                          {careerMatchData.qualification_guidance?.recorded?.length > 0 && (
-                            <div>On your record · {careerMatchData.qualification_guidance.recorded.join(', ')}</div>
-                          )}
-                        </div>
-                        <div className="small text-secondary mt-auto">
-                          SOP Track: <strong className="text-dark">{careerMatchData.target_role?.sop_track}</strong>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {careerMatchData.suggested_steps?.length > 0 && (
-                    <section className="card shadow-sm border-0 rounded-4 bg-white p-4 mb-4" aria-labelledby="career-next-steps">
-                      <h5 id="career-next-steps" className="fw-bold text-dark mb-3">Suggested next steps</h5>
-                      <ol className="text-secondary small ps-3 mb-0">
-                        {careerMatchData.suggested_steps.map(step => (
-                          <li key={step.label} className="mb-2">
-                            <strong className="text-dark d-block">{step.label}</strong>
-                            {step.text}
-                          </li>
-                        ))}
-                      </ol>
-                    </section>
-                  )}
-
-                  {/* Side-by-Side Competencies Matrix */}
-                  <div className="row g-4 mb-4">
-                    {/* Column A: Skills Covered in Training */}
-                    <div className="col-lg-6 col-12">
-                      <div className="card shadow-sm border-0 p-4 h-100 bg-white" style={{ borderRadius: '16px', border: '1px solid #e2e8f0' }}>
-                        <div className="border-bottom pb-2 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                          <h6 className="fw-bold text-dark m-0 d-flex align-items-center gap-2">
-                            <i className="bi bi-check2-circle text-success fs-5"></i>
-                            Competency Matches ({careerMatchData.acquired_count})
-                          </h6>
-                          {resumeSkills.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={handleExportSkillsToResume}
-                              className="btn btn-outline-success btn-sm py-1 px-2.5 rounded-2 fw-semibold d-inline-flex align-items-center gap-1.5 shadow-2xs"
-                              style={{ fontSize: '0.75rem' }}
-                              title="Copy curriculum and self-reported skills for review"
-                            >
-                              <i className="bi bi-file-earmark-check"></i>
-                              <span>Copy to ATS Resume</span>
-                            </button>
-                          )}
-                        </div>
-                        <div className="d-flex align-items-center gap-1.5 mb-3 text-muted" style={{ fontSize: '0.74rem' }}>
-                          <i className="bi bi-shield-check text-success"></i>
-                          <span>Check the evidence label for each competency. Text similarity suggests possible overlap.</span>
-                        </div>
-                        {careerMatchData.acquired_competencies && careerMatchData.acquired_competencies.length > 0 ? (
-                          <div className="d-flex flex-column gap-2">
-                            {careerMatchData.acquired_competencies.map((comp, idx) => {
-                              const isDirect = comp.evidence_source === 'curriculum';
-                              return (
-                                <div
-                                  key={idx}
-                                  className="p-2.5 rounded-3 d-flex justify-content-between align-items-center"
-                                  style={{
-                                    background: isDirect ? '#f0fdf4' : '#fffbeb',
-                                    border: isDirect ? '1px solid #bbf7d0' : '1px solid #fef08a'
-                                  }}
-                                >
-                                  <div className="d-flex align-items-center gap-2">
-                                    <i className={`bi ${isDirect ? 'bi-check-circle-fill text-success' : 'bi-check-circle text-warning'} fs-6`}></i>
-                                    <span className="small fw-semibold text-dark">{comp.competency}</span>
-                                  </div>
-                                  <span
-                                    className="badge px-2 py-0.5 rounded-1"
-                                    style={{
-                                      fontSize: '0.66rem',
-                                      backgroundColor: isDirect ? 'rgba(21, 128, 61, 0.1)' : 'rgba(180, 83, 9, 0.1)',
-                                      color: isDirect ? '#15803d' : '#b45309',
-                                      border: isDirect ? '1px solid rgba(21, 128, 61, 0.2)' : '1px solid rgba(180, 83, 9, 0.2)'
-                                    }}
-                                  >
-                                    {comp.tier_badge}
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="p-4 text-center rounded-3 border bg-light" style={{ borderColor: '#e2e8f0' }}>
-                            <i className="bi bi-info-circle text-secondary fs-3 d-block mb-2"></i>
-                            <span className="fw-bold text-dark d-block mb-1">No competency matches</span>
-                            <p className="text-muted small mb-3" style={{ fontSize: '0.8rem', maxWidth: '360px', margin: '0 auto' }}>
-                              This profile has no matching competency evidence for this role. Review the listed skills to see what the role calls for.
-                            </p>
-                            {careerMatchData.recommended_aligned_careers?.length > 0 && (
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-outline-danger px-3 py-1.5 rounded-2 fw-semibold"
-                                onClick={() => {
-                                  const topRec = careerMatchData.recommended_aligned_careers[0];
-                                  setSelectedTargetRole(topRec.id);
-                                  setCareerCustomQuery('');
-                                  fetchCareerMatch(topRec.id);
-                                }}
-                                style={{ fontSize: '0.78rem' }}
-                              >
-                                <i className="bi bi-arrow-repeat me-1.5"></i>
-                                Switch to Aligned Career: {careerMatchData.recommended_aligned_careers[0].title}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Column B: Skills to Practice */}
-                    <div className="col-lg-6 col-12">
-                      <div className="card shadow-sm border-0 p-4 h-100 bg-white" style={{ borderRadius: '16px', border: '1px solid #e2e8f0' }}>
-                        <div className="border-bottom pb-2 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                          <h6 className="fw-bold text-dark m-0 d-flex align-items-center gap-2">
-                            <i className="bi bi-arrow-up-right-circle text-primary fs-5"></i>
-                            Additional Skills to Practice ({careerMatchData.skill_gaps?.length || 0})
-                          </h6>
-                          <span className="text-muted small" style={{ fontSize: '0.72rem' }}>Tap any skill to see how to learn it</span>
-                        </div>
-                        {careerMatchData.skill_gaps && careerMatchData.skill_gaps.length > 0 ? (
-                          <div className="d-flex flex-column gap-2">
-                            {careerMatchData.skill_gaps.map((gap, idx) => {
-                              const isExpanded = expandedSkillIdx === idx;
-                              return (
-                                <div
-                                  key={idx}
-                                  className="rounded-3 border transition-all"
-                                  style={{
-                                    background: isExpanded ? '#ffffff' : '#f8fafc',
-                                    borderColor: isExpanded ? '#7f1d1d' : '#e2e8f0',
-                                    boxShadow: isExpanded ? '0 4px 12px rgba(127, 29, 29, 0.08)' : 'none'
-                                  }}
-                                >
-                                  <button
-                                    type="button"
-                                    className="w-100 p-2.5 d-flex justify-content-between align-items-center text-start border-0 bg-transparent rounded-3"
-                                    aria-expanded={isExpanded}
-                                    onClick={() => setExpandedSkillIdx(isExpanded ? null : idx)}
-                                  >
-                                    <span className="d-flex align-items-center gap-2">
-                                      <i className="bi bi-dash-circle text-secondary fs-6" aria-hidden="true"></i>
-                                      <span className="small fw-semibold text-dark">{gap.competency}</span>
-                                    </span>
-                                    <span className="d-flex align-items-center gap-1.5 text-muted small" style={{ fontSize: '0.72rem' }}>
-                                      <span className="d-none d-sm-inline fw-semibold text-danger">{isExpanded ? 'Close Guide' : 'How to learn'}</span>
-                                      <i className={`bi bi-chevron-${isExpanded ? 'up' : 'down'}`} aria-hidden="true"></i>
-                                    </span>
-                                  </button>
-
-                                  {isExpanded && (
-                                    <div className="p-3 border-top bg-light rounded-bottom-3" style={{ borderColor: '#f1f5f9', fontSize: '0.82rem' }}>
-                                      <div className="d-flex flex-column gap-2">
-                                        <div className="d-flex align-items-start gap-2">
-                                          <i className="bi bi-building text-danger mt-0.5 fs-6"></i>
-                                          <div>
-                                            <strong className="text-dark d-block">1. In-Campus EARIST Route:</strong>
-                                            <span className="text-secondary">
-                                              Offered through the <strong>{careerMatchData.target_role?.sop_track}</strong> module at the EARIST CSOP Laboratory.
-                                            </span>
-                                          </div>
-                                        </div>
-                                        <div className="d-flex align-items-start gap-2">
-                                          <i className="bi bi-laptop text-primary mt-0.5 fs-6"></i>
-                                          <div>
-                                            <strong className="text-dark d-block">2. Self-Paced Practice:</strong>
-                                            <span className="text-secondary">
-                                              Study free technical reference materials to prepare for practical trade tests and interviews.
-                                            </span>
-                                          </div>
-                                        </div>
-                                      </div>
-                                      <div className="mt-2.5 pt-2 border-top d-flex justify-content-end gap-2" style={{ borderColor: '#e2e8f0' }}>
-                                        <button
-                                          type="button"
-                                          className="btn btn-sm btn-outline-danger py-1 px-2.5 rounded-2 fw-semibold"
-                                          style={{ fontSize: '0.75rem' }}
-                                          onClick={() => setShowCsopModal(true)}
-                                        >
-                                          <i className="bi bi-geo-alt me-1"></i>Contact CSOP Office
-                                        </button>
-                                        <a
-                                          href={careerMatchData.upskilling_pathways?.open_courseware_url || "https://skillsforall.com/"}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="btn btn-sm btn-dark py-1 px-2.5 rounded-2 fw-semibold"
-                                          style={{ fontSize: '0.75rem', backgroundColor: '#7f1d1d', borderColor: '#7f1d1d' }}
-                                        >
-                                          <i className="bi bi-box-arrow-up-right me-1"></i>Open Free Guide
-                                        </a>
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="p-3 rounded-3 text-center" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
-                            <i className="bi bi-check-circle-fill text-success fs-4 d-block mb-1"></i>
-                            <span className="small fw-bold text-success">All Core Skills Covered!</span>
-                            <p className="text-muted small mb-0 mt-0.5" style={{ fontSize: '0.78rem' }}>Your completed training covers all standard competencies for this benchmark.</p>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 3 Concrete Ways to Acquire Missing Skills & Compete in the Industry */}
-                  <div className="card border-0 shadow-sm p-4 mb-4 bg-white" style={{ borderRadius: '16px', border: '1px solid #e2e8f0' }}>
-                    <div className="d-flex align-items-center gap-2 mb-1">
-                      <i className="bi bi-rocket-takeoff text-danger fs-5"></i>
-                      <h5 className="fw-bold text-dark m-0">How to Acquire Missing Skills &amp; Compete in the Job Market</h5>
-                    </div>
-                    <p className="text-muted small mb-3.5" style={{ maxWidth: '720px' }}>
-                      Explore these training and practice options for the listed competency gaps.
-                    </p>
-
-                    <div className="row g-3">
-                      {/* Pathway 1: In-Campus EARIST CSOP */}
-                      <div className="col-lg-4 col-12">
-                        <div className="p-3.5 rounded-3 border h-100 d-flex flex-column justify-content-between bg-light" style={{ borderColor: '#e2e8f0' }}>
-                          <div>
-                            <div className="d-flex align-items-center gap-2 mb-2">
-                              <div className="rounded-2 p-1.5 d-flex align-items-center justify-content-center text-white" style={{ background: '#7f1d1d', width: '32px', height: '32px' }}>
-                                <i className="bi bi-building"></i>
-                              </div>
-                              <div>
-                                <strong className="text-dark d-block small">1. In-Campus Workshop</strong>
-                                <span className="text-muted" style={{ fontSize: '0.72rem' }}>EARIST CSOP Labs</span>
-                              </div>
-                            </div>
-                            <p className="text-secondary small mb-3" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
-                              Enroll in targeted weekend or evening hands-on laboratory modules with campus faculty. Earn an official <strong>Certificate of Training</strong>.
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setShowCsopModal(true)}
-                            className="btn btn-sm btn-outline-danger w-100 rounded-2 fw-semibold py-1.5"
-                            style={{ fontSize: '0.78rem' }}
-                          >
-                            <i className="bi bi-info-circle me-1"></i>View CSOP Enrollment Info
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Pathway 2: TESDA National Certification */}
-                      <div className="col-lg-4 col-12">
-                        <div className="p-3.5 rounded-3 border h-100 d-flex flex-column justify-content-between bg-light" style={{ borderColor: '#e2e8f0' }}>
-                          <div>
-                            <div className="d-flex align-items-center gap-2 mb-2">
-                              <div className="rounded-2 p-1.5 d-flex align-items-center justify-content-center text-dark" style={{ background: '#facc15', width: '32px', height: '32px' }}>
-                                <i className="bi bi-award-fill"></i>
-                              </div>
-                              <div>
-                                <strong className="text-dark d-block small">2. National Certification</strong>
-                                <span className="text-muted" style={{ fontSize: '0.72rem' }}>TESDA Assessment</span>
-                              </div>
-                            </div>
-                            <p className="text-secondary small mb-3" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
-                              Take the 1-day practical competency evaluation at an accredited assessment center to earn an <strong>NC II / NC III credential</strong>.
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setShowTesdaGuideModal(true)}
-                            className="btn btn-sm btn-outline-dark w-100 rounded-2 fw-semibold py-1.5"
-                            style={{ fontSize: '0.78rem' }}
-                          >
-                            <i className="bi bi-file-text me-1"></i>TESDA Assessment Guide
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Pathway 3: Free Self-Paced Open Courseware */}
-                      <div className="col-lg-4 col-12">
-                        <div className="p-3.5 rounded-3 border h-100 d-flex flex-column justify-content-between bg-light" style={{ borderColor: '#e2e8f0' }}>
-                          <div>
-                            <div className="d-flex align-items-center gap-2 mb-2">
-                              <div className="rounded-2 p-1.5 d-flex align-items-center justify-content-center text-white bg-dark" style={{ width: '32px', height: '32px' }}>
-                                <i className="bi bi-laptop"></i>
-                              </div>
-                              <div>
-                                <strong className="text-dark d-block small">3. Free Self-Paced Labs</strong>
-                                <span className="text-muted" style={{ fontSize: '0.72rem' }}>Open-Access Reference</span>
-                              </div>
-                            </div>
-                            <p className="text-secondary small mb-3" style={{ fontSize: '0.8rem', lineHeight: '1.45' }}>
-                              Study free official technical manuals, video demos, and test simulations online at zero cost to prepare for job interviews.
-                            </p>
-                          </div>
-                          <a
-                            href={careerMatchData.upskilling_pathways?.open_courseware_url || "https://skillsforall.com/"}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn btn-sm btn-dark w-100 rounded-2 fw-semibold py-1.5 d-flex align-items-center justify-content-center gap-1"
-                            style={{ fontSize: '0.78rem', backgroundColor: '#7f1d1d', borderColor: '#7f1d1d' }}
-                          >
-                            <span>Open Online Guide</span>
-                            <i className="bi bi-box-arrow-up-right"></i>
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Transferable Career Pathways */}
-                  {alternativePathways.length > 0 && (
-                    <div className="card shadow-sm border-0 p-4 bg-white mb-4" style={{ borderRadius: '16px', border: '1px solid #e2e8f0' }}>
-                      <h6 className="fw-bold text-dark mb-3 d-flex align-items-center gap-2">
-                        <i className="bi bi-arrow-repeat text-secondary fs-5"></i>
-                        Other careers to explore
-                      </h6>
-                      <div className="row g-3">
-                        {alternativePathways.map(alt => (
-                          <div key={alt.id} className="col-md-4 col-12">
-                            <button
-                              type="button"
-                              className="btn text-start w-100 p-3 rounded-3 border h-100 d-flex flex-column justify-content-between align-items-stretch"
-                              style={{ background: '#f8fafc', borderColor: '#e2e8f0', cursor: 'pointer', transition: 'all 0.15s ease' }}
-                              onClick={() => {
-                                setSelectedTargetRole(alt.id);
-                                setCareerCustomQuery('');
-                                fetchCareerMatch(alt.id);
-                              }}
-                              onMouseOver={(e) => { e.currentTarget.style.borderColor = '#7f1d1d'; e.currentTarget.style.backgroundColor = '#ffffff'; }}
-                              onMouseOut={(e) => { e.currentTarget.style.borderColor = '#e2e8f0'; e.currentTarget.style.backgroundColor = '#f8fafc'; }}
-                            >
-                              <div>
-                                <div className="d-flex justify-content-between align-items-center mb-1">
-                                  <span className="small text-secondary fw-semibold" style={{ fontSize: '0.72rem' }}>{alt.category}</span>
-                                  <span className="fw-bold small" style={{ color: '#7f1d1d' }}>{alt.match_score} pts</span>
-                                </div>
-                                <div className="fw-bold text-dark small mb-1">{alt.title}</div>
-                                <div className="text-muted small" style={{ fontSize: '0.72rem' }}>Track: {alt.sop_track}</div>
-                              </div>
-                              <div className="small fw-semibold text-end mt-2" style={{ fontSize: '0.75rem', color: '#7f1d1d' }}>
-                                View Details <i className="bi bi-arrow-right"></i>
-                              </div>
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Technical Diagnostic & Vector Similarity Drawer (Collapsible via arrow) */}
-                  <div className="card shadow-sm border-0 bg-white mb-4" style={{ borderRadius: '16px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
-                    <button
-                      type="button"
-                      className="btn btn-link text-decoration-none w-100 p-3.5 d-flex justify-content-between align-items-center text-dark"
-                      onClick={() => setShowTechDetails(prev => !prev)}
-                      style={{ background: showTechDetails ? '#f8fafc' : '#ffffff', transition: 'background 0.2s' }}
-                    >
-                      <div className="d-flex align-items-center gap-2">
-                        <i className="bi bi-cpu text-danger fs-5"></i>
-                        <div className="text-start">
-                          <span className="fw-bold small d-block text-dark">Technical Diagnostic &amp; Vector Similarity Breakdown</span>
-                          <span className="text-muted" style={{ fontSize: '0.75rem' }}>View SentenceTransformer cosine metrics, formula weights, and verification parameters</span>
-                        </div>
-                      </div>
-                      <div className="d-flex align-items-center gap-2">
-                        <span className="text-muted small d-none d-sm-inline">
-                          {showTechDetails ? 'Hide Technical' : 'Inspect Technical'}
-                        </span>
-                        <i className={`bi bi-chevron-${showTechDetails ? 'up' : 'down'} text-secondary fs-6`}></i>
-                      </div>
-                    </button>
-
-                    {showTechDetails && (
-                      <div className="p-4 border-top bg-light" style={{ borderColor: '#e2e8f0' }}>
-                        <div className="row g-3">
-                          <div className="col-md-6 col-12">
-                            <div className="p-3 bg-white rounded-3 border h-100 shadow-2xs">
-                              <h6 className="fw-bold text-dark small mb-2 d-flex align-items-center gap-2">
-                                <i className="bi bi-diagram-3 text-primary"></i> Dense Vector Embedding Model
-                              </h6>
-                              <div className="text-muted small mb-3" style={{ fontSize: '0.78rem' }}>
-                                Architecture: <code>{careerMatchData.embedding_model || 'SentenceTransformer all-MiniLM-L6-v2 (384-d)'}</code>
-                              </div>
-                              <div className="d-flex justify-content-between py-2 border-bottom small">
-                                <span className="text-muted">Raw Cosine Similarity (cos θ):</span>
-                                <strong className="text-dark font-monospace">{careerMatchData.raw_cosine_similarity ?? '—'}</strong>
-                              </div>
-                              <div className="d-flex justify-content-between py-2 border-bottom small">
-                                <span className="text-muted">Rule-based alignment score</span>
-                                <strong className="text-success font-monospace">{careerMatchData.match_percentage} pts</strong>
-                              </div>
-                              <div className="d-flex justify-content-between py-2 small">
-                                <span className="text-muted">Embedding Space:</span>
-                                <span className="fw-semibold text-secondary">384 Dense Float32 Tensors</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="col-md-6 col-12">
-                            <div className="p-3 bg-white rounded-3 border h-100 shadow-2xs">
-                              <h6 className="fw-bold text-dark small mb-2 d-flex align-items-center gap-2">
-                                <i className="bi bi-calculator text-danger"></i> How the alignment score works
-                              </h6>
-                              <p className="small text-secondary">
-                                The scoring rules use competency evidence, course relationship, and any matching recorded certification.
-                                Strong matches get full weight and transferable matches get half weight. Role cosine similarity is shown separately.
-                              </p>
-                              <dl className="row g-2 small mb-0">
-                                <dt className="col-9">Mapped curriculum matches</dt>
-                                <dd className="col-3 text-end mb-0">{careerMatchData.formula_breakdown?.curriculum_matches ?? '—'}</dd>
-                                <dt className="col-9">Self-reported matches</dt>
-                                <dd className="col-3 text-end mb-0">{careerMatchData.formula_breakdown?.self_reported_matches ?? '—'}</dd>
-                                <dt className="col-9">Strong text-similarity matches</dt>
-                                <dd className="col-3 text-end mb-0">{careerMatchData.formula_breakdown?.semantic_matches ?? '—'}</dd>
-                                <dt className="col-9">Transferable matches</dt>
-                                <dd className="col-3 text-end mb-0">{careerMatchData.formula_breakdown?.foundational_matches ?? '—'}</dd>
-                                <dt className="col-9">Certification points added</dt>
-                                <dd className="col-3 text-end mb-0">{careerMatchData.formula_breakdown?.tesda_bonus_points ?? '—'}</dd>
-                              </dl>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </>
-              ) : null}
-            </div>
-          )
         )}
 
         {activeTab === 'leaderboard' && (
@@ -2586,31 +1739,31 @@ const AlumniProfile = () => {
                                     <div className="p-2.5 rounded-3 bg-light border border-light">
                                       <div className="d-flex justify-content-between align-items-center mb-1.5 small fw-bold text-dark" style={{ fontSize: '0.75rem' }}>
                                         <span><i className="bi bi-pie-chart-fill text-primary me-2"></i>Multi-Criteria Component Weighting</span>
-                                        <span className="text-muted">{item.score_source === 'heuristic' ? 'Heuristic score' : 'Model-weighted score'} · {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score} pts</span>
+                                        <span className="text-muted">{item.score_source === 'heuristic' ? 'Heuristic score' : 'Model-weighted score'} Â· {item.mcpii_score?.toFixed ? item.mcpii_score.toFixed(1) : item.mcpii_score} pts</span>
                                       </div>
                                       <div className="row g-1 text-center" style={{ fontSize: '0.7rem' }}>
                                         <div className="col-3">
                                           <div className="p-1 rounded bg-white border">
-                                            <div className="fw-bold text-primary">{item.pillar_contributions?.employment_yield ?? '—'}</div>
-                                            <div className="text-muted" style={{ fontSize: '0.62rem' }}>Yield (w₁)</div>
+                                            <div className="fw-bold text-primary">{item.pillar_contributions?.employment_yield ?? 'â€”'}</div>
+                                            <div className="text-muted" style={{ fontSize: '0.62rem' }}>Yield (wâ‚)</div>
                                           </div>
                                         </div>
                                         <div className="col-3">
                                           <div className="p-1 rounded bg-white border">
-                                            <div className="fw-bold text-success">{item.pillar_contributions?.field_alignment ?? '—'}</div>
-                                            <div className="text-muted" style={{ fontSize: '0.62rem' }}>Align (w₂)</div>
+                                            <div className="fw-bold text-success">{item.pillar_contributions?.field_alignment ?? 'â€”'}</div>
+                                            <div className="text-muted" style={{ fontSize: '0.62rem' }}>Align (wâ‚‚)</div>
                                           </div>
                                         </div>
                                         <div className="col-3">
                                           <div className="p-1 rounded bg-white border">
-                                            <div className="fw-bold text-warning">{item.pillar_contributions?.tesda_value ?? '—'}</div>
-                                            <div className="text-muted" style={{ fontSize: '0.62rem' }}>TESDA (w₃)</div>
+                                            <div className="fw-bold text-warning">{item.pillar_contributions?.tesda_value ?? 'â€”'}</div>
+                                            <div className="text-muted" style={{ fontSize: '0.62rem' }}>TESDA (wâ‚ƒ)</div>
                                           </div>
                                         </div>
                                         <div className="col-3">
                                           <div className="p-1 rounded bg-white border">
-                                            <div className="fw-bold text-info">{item.pillar_contributions?.timeframe_velocity ?? '—'}</div>
-                                            <div className="text-muted" style={{ fontSize: '0.62rem' }}>Speed (w₄)</div>
+                                            <div className="fw-bold text-info">{item.pillar_contributions?.timeframe_velocity ?? 'â€”'}</div>
+                                            <div className="text-muted" style={{ fontSize: '0.62rem' }}>Speed (wâ‚„)</div>
                                           </div>
                                         </div>
                                       </div>
@@ -2784,10 +1937,10 @@ const AlumniProfile = () => {
                             onChange={(e) => setEmpFormData({ ...empFormData, salaryRange: e.target.value })}
                             required
                           >
-                            <option value="under_10k">Under ₱10,000</option>
-                            <option value="10k_20k">₱10,000 - ₱20,000</option>
-                            <option value="20k_35k">₱20,000 - ₱35,000</option>
-                            <option value="above_35k">Above ₱35,000</option>
+                            <option value="under_10k">Under â‚±10,000</option>
+                            <option value="10k_20k">â‚±10,000 - â‚±20,000</option>
+                            <option value="20k_35k">â‚±20,000 - â‚±35,000</option>
+                            <option value="above_35k">Above â‚±35,000</option>
                           </select>
                         </div>
                       </div>
@@ -3015,7 +2168,7 @@ const AlumniProfile = () => {
                     )}
                     <div id="earned-tesda-help" className="form-text">
                       {selectedTraining && (
-                        <div>Catalog suggestion · {selectedTraining.qualificationSuggestion || 'Qualification not specified'}</div>
+                        <div>Catalog suggestion Â· {selectedTraining.qualificationSuggestion || 'Qualification not specified'}</div>
                       )}
                       Choose None if you have no certificate.
                     </div>
@@ -3121,7 +2274,7 @@ const AlumniProfile = () => {
                                 minHeight: '60px'
                               }}
                             >
-                              <span className="fw-bold fs-6 lh-1 mb-1">{item.val} ★</span>
+                              <span className="fw-bold fs-6 lh-1 mb-1">{item.val} â˜…</span>
                               <span style={{ fontSize: '0.65rem', lineHeight: '1.1', fontWeight: isSelected ? 700 : 500 }}>
                                 {item.label}
                               </span>
@@ -3243,10 +2396,10 @@ const AlumniProfile = () => {
                         onChange={(e) => setHistoryFormData({ ...historyFormData, salaryRange: e.target.value })}
                         required
                       >
-                        <option value="under_10k">Under ₱10,000</option>
-                        <option value="10k_20k">₱10,000 - ₱20,000</option>
-                        <option value="20k_35k">₱20,000 - ₱35,000</option>
-                        <option value="above_35k">Above ₱35,000</option>
+                        <option value="under_10k">Under â‚±10,000</option>
+                        <option value="10k_20k">â‚±10,000 - â‚±20,000</option>
+                        <option value="20k_35k">â‚±20,000 - â‚±35,000</option>
+                        <option value="above_35k">Above â‚±35,000</option>
                       </select>
                     </div>
                   </div>
@@ -3418,7 +2571,7 @@ const AlumniProfile = () => {
                     <i className="bi bi-file-earmark-word-fill text-danger fs-4"></i>
                     <div>
                       <div className="fw-bold fs-6 lh-1">SOP Resume Document Editor</div>
-                      <div className="mt-1 text-light text-opacity-75" style={{ fontSize: '0.75rem' }}>{profile?.firstName} {profile?.lastName} • Standard A4</div>
+                      <div className="mt-1 text-light text-opacity-75" style={{ fontSize: '0.75rem' }}>{profile?.firstName} {profile?.lastName} â€¢ Standard A4</div>
                     </div>
                   </div>
                   <span className="badge bg-secondary bg-opacity-25 text-light border border-secondary border-opacity-50 fw-normal d-none d-lg-inline-flex align-items-center gap-1">
@@ -3859,7 +3012,7 @@ const AlumniProfile = () => {
                       ></button>
                     </div>
                     <p className="text-secondary small mb-4" style={{ lineHeight: '1.6' }}>
-                      This résumé uses a single-column layout with clear section headings. <strong>Select text to format it using the toolbar.</strong>
+                      This rÃ©sumÃ© uses a single-column layout with clear section headings. <strong>Select text to format it using the toolbar.</strong>
                     </p>
                     <div className="row g-3">
                       <div className="col-md-4">
@@ -3902,7 +3055,7 @@ const AlumniProfile = () => {
 
               <div className="d-flex justify-content-between align-items-center text-white small mb-2 px-1" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.6)' }}>
                 <span className="fw-medium">
-                  <i className="bi bi-file-earmark-text-fill text-warning me-2"></i> Standard A4 Document (210 × 297 mm)
+                  <i className="bi bi-file-earmark-text-fill text-warning me-2"></i> Standard A4 Document (210 Ã— 297 mm)
                 </span>
                 <span className="badge bg-dark bg-opacity-75 border border-secondary text-light">
                   <i className="bi bi-cursor-text me-2 text-info"></i> Click text on sheet to edit with Word ribbon

@@ -3,7 +3,7 @@ import { useEffect, useState, useRef, useMemo } from 'react';
 import axios from 'axios';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement, LineElement, PointElement } from 'chart.js';
 import { Bar, Pie, Line } from 'react-chartjs-2';
-import toast, { Toaster } from 'react-hot-toast';
+import toast from 'react-hot-toast';
 import { SOP_PROGRAMS_METADATA } from '../data/programsData';
 import CareerPathwaysPicker from '../components/dashboard/CareerPathwaysPicker';
 import useAdminRegistry from '../components/dashboard/useAdminRegistry';
@@ -443,7 +443,7 @@ const Dashboard = () => {
         setMlError(false);
         if (notify && res.data.modelDiagnostics?.status === 'unavailable') toast.error('Model evaluation is unavailable.');
       }
-    } catch (err) {
+    } catch {
       if (signal?.aborted) return;
       setModelDiagnostics({ status: 'unavailable' });
       setLeaderboard([]);
@@ -560,7 +560,7 @@ const Dashboard = () => {
       });
       setMetrics(metricsRes.data);
       toast.success('Alumni record deleted successfully');
-    } catch (err) {
+    } catch {
       toast.error('Error deleting alumni record');
     }
   };
@@ -759,7 +759,7 @@ const Dashboard = () => {
       setShowAnnouncementModal(false);
       setAnnouncementForm({ title: '', content: '', imagePath: '', actionLink: '' });
       setIsEditingAnnouncement(null);
-    } catch (err) {
+    } catch {
       toast.error('Error saving announcement');
     }
   };
@@ -772,7 +772,7 @@ const Dashboard = () => {
       });
       setAnnouncements(announcements.map(a => a._id === id ? res.data : a));
       toast.success('Announcement status updated');
-    } catch (err) {
+    } catch {
       toast.error('Error toggling announcement');
     }
   };
@@ -786,7 +786,7 @@ const Dashboard = () => {
       });
       setAnnouncements(announcements.filter(a => a._id !== id));
       toast.success('Announcement deleted');
-    } catch (err) {
+    } catch {
       toast.error('Error deleting announcement');
     }
   };

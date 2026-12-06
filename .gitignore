@@ -45,8 +45,9 @@ SOP-Alumni.zip
 /data/
 !frontend/src/data/**
 
-# Agent Skill Reference Datasets (Optional cheatsheets, not needed for app runtime)
-.agents/**/data/
+# AI Agent Configs / Skills (keep local, do not push to GitHub)
+.agents/
+.claude/
 backend/uploads/*
 !backend/uploads/default-banner.png
 
